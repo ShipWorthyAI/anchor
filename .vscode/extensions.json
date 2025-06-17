@@ -1,0 +1,9 @@
+{
+  "recommendations": [
+    "biomejs.biome",
+    "bradlc.vscode-tailwindcss",
+    "vercel.turbo-vsc",
+    "dotenv.dotenv-vscode",
+    "vitest.explorer"
+  ]
+}

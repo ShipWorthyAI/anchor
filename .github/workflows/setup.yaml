@@ -1,0 +1,27 @@
+on:
+  workflow_call:
+
+env:
+  TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+  TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
+
+jobs:
+  # As its name stands for, this jobs will install the npm dependencies and cache them
+  # unless they have been cached in a previous workflow run and remained unchanged.
+  setup:
+    name: Setup
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # We need to fetch all branches and commits to compare against
+          fetch-depth: 0
+
+      - name: Node v22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install
+        uses: "./.github/actions/install"
