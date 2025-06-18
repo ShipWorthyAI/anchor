@@ -51,12 +51,10 @@ const sampleWindow: WindowAnchor = {
 };
 
 const sampleLayout: LayoutAnchor = {
-  id: "layout1",
   name: "test-layout",
   timestamp: new Date("2024-01-01T12:00:00Z"),
   monitors: [sampleMonitor],
   windows: [sampleWindow],
-  monitorHash: "abc123",
 };
 
 const mockHomeDirPath = "/mock/home";
@@ -103,7 +101,7 @@ describe("storage", () => {
           new RegExp(`${mockHomeDirPath}/.anchor/states/.+\\.json`)
         ),
         expect.objectContaining({
-          name: expect.stringMatching(/^\d{8}T\d{6}__abc123$/),
+          name: expect.stringMatching(/^\d{8}T\d{6}__11da8afcf$/),
         }),
         { spaces: 2 }
       );
@@ -200,13 +198,11 @@ describe("storage", () => {
         ...sampleLayout,
         name: "layout1",
         timestamp: "2024-01-01T12:00:00.000Z",
-        monitorHash: "abc123",
       };
       const layout2JSON = {
         ...sampleLayout,
         name: "layout2",
         timestamp: "2024-01-02T12:00:00.000Z",
-        monitorHash: "xyz789",
       };
 
       vi.mocked(fs.ensureDir).mockResolvedValue(undefined);
@@ -216,10 +212,10 @@ describe("storage", () => {
         .mockResolvedValueOnce(layout1JSON)
         .mockResolvedValueOnce(layout2JSON);
 
-      const result = await list({ monitorHash: "abc123" });
+      const result = await list({ monitors: [sampleMonitor] });
 
-      expect(result).toHaveLength(1);
-      expect(result[0].name).toBe("layout1");
+      expect(result).toHaveLength(2);
+      expect(result[0].name).toBe("layout2");
     });
 
     it("should skip invalid files and log warnings", async () => {

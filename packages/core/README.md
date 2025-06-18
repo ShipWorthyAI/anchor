@@ -1,6 +1,6 @@
 # `@shipworthy/anchor`
 
-TypeScript SDK that powers the [Anchor](../../README.md) ecosystem.  Import it in your own scripts or applications to programmatically query monitors, inspect window positions, and persist/restore layouts.
+TypeScript SDK that powers the [Anchor](https://github.com/lottamus/anchor) ecosystem.  Import it in your own scripts or applications to programmatically query monitors, inspect window positions, and persist/restore layouts.
 
 > The SDK is **macOS-only** for now – it relies on AppleScript under the hood.  A cross-platform backend is on the roadmap.
 
@@ -9,7 +9,9 @@ TypeScript SDK that powers the [Anchor](../../README.md) ecosystem.  Import it i
 ## Install
 
 ```bash
-npm i @shipworthy/anchor      # or yarn / pnpm
+yarn add @shipworthy/anchor
+# or
+pnpm install @shipworthy/anchor
 ```
 
 Because we publish ES Modules, make sure your `package.json` has `"type": "module"` **or** use dynamic `import()`.
@@ -18,37 +20,36 @@ Because we publish ES Modules, make sure your `package.json` has `"type": "modul
 
 ```ts
 import {
-  getWindowAnchors,
   applyWindowAnchors,
-  save,
-  load,
+  checkPermission,
+  getMonitorAnchors,
+  getWindowAnchors,
   list,
+  load,
   remove,
-  hashMonitorAnchors,
-  checkAccessibilityPermission,
+  save,
 } from "@shipworthy/anchor";
 
-// 0. Check/request accessibility permissions (required on macOS)
-const hasPermission = await checkAccessibilityPermission();
+// 0. Check/request accessibility permissions
+const hasPermission = await checkPermission();
 if (!hasPermission) {
   console.error("Please grant accessibility permissions and try again");
   process.exit(1);
 }
 
-// 1. Capture current layout and save it
+// 1. Capture current anchors and save them
+const monitors = await getMonitorAnchors();
 const windows = await getWindowAnchors();
 await save({
-  id: crypto.randomUUID(),
   name: "my-setup",
   timestamp: new Date(),
-  monitors: [/* fetched via monitorService (coming soon) */],
+  monitors,
   windows,
-  monitorHash: hashMonitorAnchors([]),
 });
 
 // 2. Restore later
-const layout = await load("my-setup");
-await applyWindowAnchors(layout.windows);
+const anchor = await load("my-setup");
+await applyWindowAnchors(anchor.windows);
 ```
 
 ### Services
@@ -66,11 +67,11 @@ Anchor requires accessibility permissions to read window information and control
 
 ```ts
 import { 
-  checkAccessibilityPermission,
+  checkPermission,
 } from "@shipworthy/anchor";
 
 // Check if permissions are granted
-const hasPermission = await checkAccessibilityPermission();
+const hasPermission = await checkPermission();
 ```
 
 ## Development

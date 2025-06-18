@@ -2,8 +2,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import fs from "fs-extra";
 import { z } from "zod/v4";
-import { MonitorAnchorSchema } from "./monitors.ts";
-import type { LayoutAnchor } from "./types.ts";
+import { hashMonitorAnchors, MonitorAnchorSchema } from "./monitors.ts";
+import type { LayoutAnchor, MonitorAnchor } from "./types.ts";
 import { generateLayoutName } from "./utils.ts";
 import { WindowAnchorSchema } from "./windows.ts";
 
@@ -11,12 +11,10 @@ import { WindowAnchorSchema } from "./windows.ts";
 
 // Internal schema for JSON serialization (with timestamp as string)
 const LayoutAnchorSchema = z.object({
-  id: z.string(),
   name: z.string(),
   timestamp: z.string(),
   monitors: z.array(MonitorAnchorSchema),
   windows: z.array(WindowAnchorSchema),
-  monitorHash: z.string(),
 });
 
 type LayoutAnchorJSON = z.infer<typeof LayoutAnchorSchema>;
@@ -112,13 +110,16 @@ export async function load(name: string): Promise<LayoutAnchor> {
  * @returns Array of layout states
  */
 export async function list(filter?: {
-  monitorHash?: string;
+  monitors?: MonitorAnchor[];
   name?: string;
 }): Promise<LayoutAnchor[]> {
   await ensureStatesDirectory();
 
   const statesDir = getStatesDirectory();
   const files = await fs.readdir(statesDir);
+  const monitorsHash = filter?.monitors
+    ? hashMonitorAnchors(filter.monitors)
+    : undefined;
 
   // Filter for .json files
   const jsonFiles = files.filter((file) => path.extname(file) === ".json");
@@ -131,9 +132,10 @@ export async function list(filter?: {
       const jsonData = await fs.readJSON(filePath);
       const validatedData = LayoutAnchorSchema.parse(jsonData);
       const layout = deserializeLayout(validatedData);
+      const layoutHash = hashMonitorAnchors(layout.monitors);
 
       // Apply filter if specified
-      if (filter?.monitorHash && layout.monitorHash !== filter.monitorHash) {
+      if (monitorsHash && layoutHash !== monitorsHash) {
         continue;
       }
 

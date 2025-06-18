@@ -1,8 +1,7 @@
 import {
   applyWindowAnchors,
-  checkAccessibilityPermission,
+  checkPermission,
   getMonitorAnchors,
-  hashMonitorAnchors,
   type LayoutAnchor,
   list,
   load,
@@ -21,7 +20,7 @@ export const restoreCommand = new Command("restore")
     ) => {
       try {
         // Check for accessibility permissions first
-        const hasPermission = await checkAccessibilityPermission();
+        const hasPermission = await checkPermission();
         if (!hasPermission) {
           console.log(
             "\n❌ Cannot restore layout without accessibility permissions."
@@ -43,10 +42,9 @@ export const restoreCommand = new Command("restore")
           );
 
           const monitors = await getMonitorAnchors();
-          const currentMonitorHash = hashMonitorAnchors(monitors);
 
           // Get all layouts for current monitor configuration
-          const layouts = await list({ monitorHash: currentMonitorHash });
+          const layouts = await list({ monitors });
 
           if (layouts.length === 0) {
             console.error(

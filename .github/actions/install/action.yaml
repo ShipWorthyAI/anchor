@@ -2,9 +2,6 @@ name: Install Cache
 
 description: "Installs and caches our key dependencies"
 
-# Good reference for yarn in GH action in general
-# https://gist.github.com/belgattitude/042f9caf10d029badbde6cf9d43e400a
-
 runs:
   using: composite
   steps:

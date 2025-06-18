@@ -179,6 +179,8 @@ export function getMonitorAnchorByCoordinates(
  * This is used to quickly identify if the monitor configuration has changed.
  */
 export function hashMonitorAnchors(monitors: MonitorAnchor[]): string {
+  if (!monitors.length) return "";
+
   // Sort monitors by ID for consistent hashing
   const sortedMonitors = [...monitors].sort((a, b) => a.id.localeCompare(b.id));
 

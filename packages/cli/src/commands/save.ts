@@ -1,20 +1,15 @@
+import type { MonitorAnchor } from "@shipworthy/anchor";
 import {
-  checkAccessibilityPermission,
+  checkPermission,
   generateLayoutName,
   getMonitorAnchors,
   getWindowAnchors,
-  hashMonitorAnchors,
   type LayoutAnchor,
   list,
   save,
   type WindowAnchor,
 } from "@shipworthy/anchor";
 import { Command } from "commander";
-
-// Simple ID generation function
-function generateId(): string {
-  return Math.random().toString(36).substring(2) + Date.now().toString(36);
-}
 
 // Compare two windows based on their properties (excluding id and title)
 function windowsMatch(a: WindowAnchor, b: WindowAnchor): boolean {
@@ -33,11 +28,14 @@ function windowsMatch(a: WindowAnchor, b: WindowAnchor): boolean {
 
 // Check if a layout already exists with the same monitor hash and windows
 async function findExistingLayout(
-  monitorHash: string,
+  monitors: MonitorAnchor[],
   windows: WindowAnchor[],
   name?: string
 ): Promise<LayoutAnchor | undefined> {
-  const existingLayouts = await list({ monitorHash, name });
+  const existingLayouts = await list({
+    monitors,
+    name,
+  });
 
   for (const existing of existingLayouts) {
     if (name && existing.name === name) {
@@ -79,7 +77,7 @@ export const saveCommand = new Command("save")
     ) => {
       try {
         // Check for accessibility permissions first
-        const hasPermission = await checkAccessibilityPermission();
+        const hasPermission = await checkPermission();
         if (!hasPermission) {
           console.log(
             "\n❌ Unable to save layout without accessibility permissions."
@@ -98,9 +96,8 @@ export const saveCommand = new Command("save")
         const windows = await getWindowAnchors();
 
         // 3. Check if this layout already exists
-        const monitorHash = hashMonitorAnchors(monitors);
         const existingLayout = await findExistingLayout(
-          monitorHash,
+          monitors,
           windows,
           name
         );
@@ -118,12 +115,10 @@ export const saveCommand = new Command("save")
         } else {
           // Create new layout
           layout = {
-            id: generateId(),
             name: name || "", // Will be auto-generated if empty
             timestamp: new Date(),
             monitors,
             windows,
-            monitorHash,
           };
 
           // If no name provided, generate one

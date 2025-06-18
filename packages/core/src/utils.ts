@@ -1,3 +1,4 @@
+import { hashMonitorAnchors } from "./monitors.ts";
 import type { LayoutAnchor, MonitorAnchor, WindowAnchor } from "./types.ts";
 
 /**
@@ -9,9 +10,8 @@ export function generateLayoutName(layout: LayoutAnchor): string {
     .toISOString()
     .replace(/[:.-]/g, "")
     .slice(0, 15); // YYYYMMDDTHHMMSS
-  const monitorHash = layout.monitorHash;
 
-  return `${timestamp}__${monitorHash}`;
+  return `${timestamp}__${hashMonitorAnchors(layout.monitors)}`;
 }
 
 /**

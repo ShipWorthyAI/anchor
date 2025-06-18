@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as applescript from "../applescript.ts";
 import {
-  checkAccessibilityPermission,
+  checkPermission,
   getExecutableName,
   getPermissionInstructions,
 } from "../permissions.ts";
@@ -11,11 +11,11 @@ vi.mock("../applescript.ts");
 vi.mock("node:child_process");
 
 describe("permissions", () => {
-  describe("checkAccessibilityPermission", () => {
+  describe("checkPermission", () => {
     it("should return true when AppleScript runs successfully", async () => {
       vi.mocked(applescript.runAppleScript).mockResolvedValueOnce("true");
 
-      const result = await checkAccessibilityPermission();
+      const result = await checkPermission();
       expect(result).toBe(true);
     });
 
@@ -26,7 +26,7 @@ describe("permissions", () => {
         )
       );
 
-      const result = await checkAccessibilityPermission();
+      const result = await checkPermission();
       expect(result).toBe(false);
     });
 
@@ -37,7 +37,7 @@ describe("permissions", () => {
         )
       );
 
-      const result = await checkAccessibilityPermission();
+      const result = await checkPermission();
       expect(result).toBe(false);
     });
 
@@ -45,7 +45,7 @@ describe("permissions", () => {
       const otherError = new Error("Some other error");
       vi.mocked(applescript.runAppleScript).mockRejectedValueOnce(otherError);
 
-      await expect(checkAccessibilityPermission()).rejects.toThrow(otherError);
+      await expect(checkPermission()).rejects.toThrow(otherError);
     });
   });
 

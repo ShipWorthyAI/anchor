@@ -1,5 +1,5 @@
 import {
-  checkAccessibilityPermission,
+  checkPermission,
   getPermissionInstructions,
   openAccessibilityPreferences,
 } from "@shipworthy/anchor";
@@ -10,7 +10,7 @@ export const permissionsCommand = new Command("permissions")
   .option("--check", "Check if permissions are granted without prompting")
   .action(async (options: { check?: boolean }) => {
     try {
-      const hasPermission = await checkAccessibilityPermission();
+      const hasPermission = await checkPermission();
 
       if (hasPermission) {
         console.log("✅ Accessibility permissions are granted!");

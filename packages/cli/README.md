@@ -1,6 +1,6 @@
-# `@shipworthy/anchor-cli`
+# @shipworthy/anchor-cli
 
-Command-line interface for the [Anchor](../../README.md) project.
+Command-line interface for the [Anchor](https://github.com/lottamus/anchor) project.
 
 ```text
 $ anchor <command> [options]
@@ -8,55 +8,47 @@ $ anchor <command> [options]
 
 ---
 
+## Features
+
+- 🛟 Save window anchors (positions & sizes) across all connected monitors
+- ⛵️ View saved anchors and monitor configurations
+- ⚓️ Restore windows to their saved anchors
+
+## Requirements
+
+- macOS 13 or later
+- Node.js 22+
+- Disk-access / accessibility permissions if prompted the first time you manipulate windows.
+
 ## Install
-
-### Local development (inside repo)
-
-```bash
-# From repo root
-yarn build         # compile packages
-# or run directly in ts-node during dev
-
-# Execute via the helper script
-yarn anchor --help
-```
-
-### Global install (coming with first npm release)
 
 ```bash
 npm i -g @shipworthy/anchor-cli
-anchor --help
 ```
 
-> The CLI bundles `@shipworthy/anchor` so you only need the single package globally.
+```bash
+anchor --help
+```
 
 ## Commands
 
 | Command | Description |
 |---------|-------------|
-| `anchor save [name]`    | Capture the current window layout (auto-names if omitted) |
-| `anchor list [--all]`   | List saved layouts (filtered to current monitors unless `--all`) |
-| `anchor restore <name>` | Restore a previously saved layout │
-| `anchor remove <name>`  | Delete a layout from disk │
-| `anchor permissions`    | Check and grant macOS accessibility permissions |
+| `anchor save [name]`    | Save window anchors for connected monitors |
+| `anchor list [--all]`   | List saved anchors for connected monitors. Use `--all` to list all anchors. |
+| `anchor restore [name]` | Restore windows to a saved anchor │
+| `anchor remove [name]`  | Delete an anchor from disk │
+| `anchor permissions [--check]`    | Check macOS accessibility permissions. Use `--check` to check without opening system preferences. |
 
 Run `anchor <command> --help` for per-command flags.
 
-## macOS Permissions
+## Examples
 
-Anchor requires accessibility permissions to control window positions on macOS:
+Check if permissions are granted:
 
 ```bash
-# Check if permissions are granted
-anchor permissions --check
-
-# Prompt to grant permissions (opens System Preferences)
 anchor permissions
 ```
-
-The CLI will automatically prompt for permissions when needed during `save`, `restore`, or `list --current` commands.
-
-## Examples
 
 Save the current layout with an automatic name:
 
@@ -67,7 +59,7 @@ anchor save
 Save with a custom name:
 
 ```bash
-anchor save "dual-monitor-work"
+anchor save dual-monitor-work
 ```
 
 List layouts that match the current monitor setup:
@@ -82,24 +74,22 @@ Force listing **all** layouts regardless of monitor configuration:
 anchor list --all
 ```
 
-## How it works (high-level)
-
-1. Delegates to the **SDK** (`@shipworthy/anchor`) for all logic.  
-2. Persists JSON snapshots under `~/.anchor/states`.  
-3. Uses AppleScript (`osascript`) to query and move windows (Phase 1).  
-4. Will optionally load a native addon for improved speed in Phase 2.
-
-## Development
+Restore last used anchor:
 
 ```bash
-# Watch-mode build (all packages)
-yarn dev
-
-# Run the built CLI
-node packages/cli/dist/index.js --help
+anchor restore
 ```
 
-Unit tests for core logic live in `packages/core`.  The CLI currently has lightweight e2e tests planned for macOS CI runners.
+Restore a specific anchor:
+
+```bash
+anchor restore dual-monitor-work
+```
+
+## Support
+
+If you have any questions or feedback, please open an issue on the [GitHub repository](https://github.com/lottamus/anchor/issues).
+
 
 ## License
 

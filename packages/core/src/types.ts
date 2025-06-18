@@ -43,8 +43,6 @@ export interface WindowAnchor {
 }
 
 export interface LayoutAnchor {
-  /** Unique identifier for this layout state */
-  id: string;
   /** Human-readable name for this layout */
   name: string;
   /** Timestamp when this layout was saved */
@@ -53,6 +51,4 @@ export interface LayoutAnchor {
   monitors: MonitorAnchor[];
   /** Window positions and states in this layout */
   windows: WindowAnchor[];
-  /** Hash of the monitor setup for quick comparison */
-  monitorHash: string;
 }

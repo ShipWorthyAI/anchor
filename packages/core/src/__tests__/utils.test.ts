@@ -6,32 +6,28 @@ describe("utils", () => {
   describe("generateLayoutName", () => {
     it("should generate name with timestamp and monitor hash", () => {
       const layout: LayoutAnchor = {
-        id: "layout1",
         name: "Test Layout",
         timestamp: new Date("2024-01-15T10:30:45.123Z"),
         monitors: [],
         windows: [],
-        monitorHash: "abc123",
       };
 
       const name = generateLayoutName(layout);
 
-      expect(name).toBe("20240115T103045__abc123");
+      expect(name).toBe("20240115T103045__");
     });
 
     it("should handle different timestamps and hashes", () => {
       const layout: LayoutAnchor = {
-        id: "layout2",
         name: "Another Layout",
         timestamp: new Date("2023-12-25T23:59:59.999Z"),
         monitors: [],
         windows: [],
-        monitorHash: "def456",
       };
 
       const name = generateLayoutName(layout);
 
-      expect(name).toBe("20231225T235959__def456");
+      expect(name).toBe("20231225T235959__");
     });
   });
 

@@ -8,7 +8,7 @@ const execAsync = promisify(exec);
  * Check if the current process has accessibility permissions
  * @returns Promise resolving to true if permissions are granted, false otherwise
  */
-export async function checkAccessibilityPermission(): Promise<boolean> {
+export async function checkPermission(): Promise<boolean> {
   try {
     // Try to run a simple AppleScript that requires accessibility permissions
     const testScript = `

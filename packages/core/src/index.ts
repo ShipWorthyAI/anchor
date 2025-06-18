@@ -11,7 +11,7 @@ export {
 } from "./monitors.ts";
 // Permission service
 export {
-  checkAccessibilityPermission,
+  checkPermission,
   getPermissionInstructions,
   openAccessibilityPreferences,
 } from "./permissions.ts";
