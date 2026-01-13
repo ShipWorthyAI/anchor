@@ -4,6 +4,9 @@
     "bradlc.vscode-tailwindcss",
     "vercel.turbo-vsc",
     "dotenv.dotenv-vscode",
-    "vitest.explorer"
+    "vitest.explorer",
+    "oven.bun-vscode",
+    "mylesmurphy.prettify-ts",
+    "yoavbls.pretty-ts-errors"
   ]
 }

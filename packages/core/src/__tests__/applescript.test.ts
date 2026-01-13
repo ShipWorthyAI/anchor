@@ -52,12 +52,7 @@ describe("applescript", () => {
       const result = await runAppleScript(mockScript);
 
       expect(result).toBe(mockOutput);
-      expect(mockedExeca).toHaveBeenCalledWith("osascript", [
-        "-s",
-        "s",
-        "-e",
-        mockScript,
-      ]);
+      expect(mockedExeca).toHaveBeenCalledWith("osascript", ["-e", mockScript]);
     });
 
     it("should execute AppleScript with JSON output", async () => {
@@ -76,12 +71,7 @@ describe("applescript", () => {
       const result = await runAppleScript(mockScript);
 
       expect(result).toBe(mockJsonOutput);
-      expect(mockedExeca).toHaveBeenCalledWith("osascript", [
-        "-s",
-        "s",
-        "-e",
-        mockScript,
-      ]);
+      expect(mockedExeca).toHaveBeenCalledWith("osascript", ["-e", mockScript]);
     });
 
     it("should throw error with stderr details on script failure", async () => {
@@ -97,12 +87,7 @@ describe("applescript", () => {
         "AppleScript execution failed: syntax error: Expected end of line but found unknown token."
       );
 
-      expect(mockedExeca).toHaveBeenCalledWith("osascript", [
-        "-s",
-        "s",
-        "-e",
-        mockScript,
-      ]);
+      expect(mockedExeca).toHaveBeenCalledWith("osascript", ["-e", mockScript]);
     });
 
     it("should throw error with message when stderr is not available", async () => {

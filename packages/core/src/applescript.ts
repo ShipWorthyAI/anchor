@@ -8,7 +8,7 @@ import { execa } from "execa";
  */
 export async function runAppleScript(script: string): Promise<string> {
   try {
-    const result = await execa("osascript", ["-s", "s", "-e", script]);
+    const result = await execa("osascript", ["-e", script]);
     return result.stdout;
   } catch (error) {
     // Re-throw with stderr details for better debugging

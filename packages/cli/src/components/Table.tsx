@@ -28,7 +28,7 @@ export type TableProps<T extends ScalarDict> = {
   /**
    * Header component.
    */
-  header: (props: React.PropsWithChildren<{}>) => React.JSX.Element;
+  header: (props: React.PropsWithChildren) => React.JSX.Element;
   /**
    * Component used to render a cell in the table.
    */
@@ -36,7 +36,7 @@ export type TableProps<T extends ScalarDict> = {
   /**
    * Component used to render the skeleton of the table.
    */
-  skeleton: (props: React.PropsWithChildren<{}>) => React.JSX.Element;
+  skeleton: (props: React.PropsWithChildren) => React.JSX.Element;
 };
 
 /* Table */
@@ -115,8 +115,11 @@ export default class Table<T extends ScalarDict> extends React.Component<
     const { columns } = this.getConfig();
 
     const headings: Partial<T> = columns.reduce(
-      (acc, column) => ({ ...acc, [column]: column }),
-      {}
+      (acc, column) => {
+        acc[column] = column as T[keyof T];
+        return acc;
+      },
+      {} as Partial<T>
     );
 
     return headings;
@@ -244,7 +247,7 @@ type RowConfig = {
    * Component used to render skeleton in the row.
    */
   skeleton: {
-    component: (props: React.PropsWithChildren<{}>) => React.JSX.Element;
+    component: (props: React.PropsWithChildren) => React.JSX.Element;
     /**
      * Characters used in skeleton.
      *    |             |
@@ -333,7 +336,7 @@ function row<T extends ScalarDict>(
 /**
  * Renders the header of a table.
  */
-export function Header(props: React.PropsWithChildren<{}>) {
+export function Header(props: React.PropsWithChildren) {
   return (
     <Text bold color="blue">
       {props.children}
@@ -351,7 +354,7 @@ export function Cell(props: CellProps) {
 /**
  * Redners the scaffold of the table.
  */
-export function Skeleton(props: React.PropsWithChildren<{}>) {
+export function Skeleton(props: React.PropsWithChildren) {
   return <Text bold>{props.children}</Text>;
 }
 
@@ -370,7 +373,9 @@ function intersperse<T, I>(
       // Only add element if it's the first one.
       if (acc.length === 0) return [element];
       // Add the intersparser as well otherwise.
-      return [...acc, intersperser(index), element];
+      acc.push(intersperser(index));
+      acc.push(element);
+      return acc;
     },
     [] as (T | I)[]
   );

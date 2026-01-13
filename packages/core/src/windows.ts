@@ -41,8 +41,9 @@ tell application "System Events"
           set winTitle to name of w
           
           -- Try to get minimized and visible properties, use defaults if not supported
+          -- Use AXMinimized attribute which is more reliable than the minimized property
           try
-            set isMin to minimized of w
+            set isMin to value of attribute "AXMinimized" of w
           on error
             set isMin to false
           end try
@@ -53,8 +54,15 @@ tell application "System Events"
             set isVis to true
           end try
           
+          -- Use AXFullScreen attribute to detect maximized/full screen state
+          try
+            set isMax to value of attribute "AXFullScreen" of w
+          on error
+            set isMax to false
+          end try
+          
           -- Format as comma-separated values with quoted strings
-          set windowLine to "\\"" & procName & "\\", " & procId & ", \\"" & winTitle & "\\", " & posX & ", " & posY & ", " & sizeX & ", " & sizeY & ", " & isMin & ", " & isVis
+          set windowLine to "\\"" & procName & "\\", " & procId & ", \\"" & winTitle & "\\", " & posX & ", " & posY & ", " & sizeX & ", " & sizeY & ", " & isMin & ", " & isVis & ", " & isMax
           set end of outputLines to windowLine
         on error errMsg
           -- Skip windows that can't be accessed
@@ -183,7 +191,7 @@ function parseWindowData(rawData: string): WindowAnchor[] {
       // Parse CSV line that may contain quoted strings
       const parts = parseCSVLine(line);
 
-      if (parts.length >= 9) {
+      if (parts.length >= 10) {
         const [
           appName,
           pid,
@@ -194,6 +202,7 @@ function parseWindowData(rawData: string): WindowAnchor[] {
           height,
           isMinimized,
           isVisible,
+          isMaximized,
         ] = parts;
 
         const windowAnchor = WindowAnchorSchema.parse({
@@ -205,7 +214,7 @@ function parseWindowData(rawData: string): WindowAnchor[] {
           width: Number.parseInt(width, 10) || 100,
           height: Number.parseInt(height, 10) || 100,
           isMinimized: isMinimized === "true",
-          isMaximized: false, // AppleScript doesn't provide this directly
+          isMaximized: isMaximized === "true",
           isVisible: isVisible === "true",
           monitorId: "primary", // Will be derived properly later
         });

@@ -46,9 +46,9 @@ describe("windows", () => {
   describe("getWindowAnchors", () => {
     it("should parse AppleScript output into WindowAnchor objects", async () => {
       const mockAppleScriptOutput = `
-"Code", 1234, "main.js", 100, 50, 800, 600, false, true
-"Safari", 5678, "Google", 200, 100, 1000, 700, false, true
-"Terminal", 9012, "zsh", 300, 150, 600, 400, true, true
+Code, 1234, "main.js", 100, 50, 800, 600, false, true, false
+Safari, 5678, "Google", 200, 100, 1000, 700, false, true, true
+Terminal, 9012, "zsh", 300, 150, 600, 400, true, true, false
       `;
 
       mockedRunAppleScript.mockResolvedValueOnce(mockAppleScriptOutput);
@@ -80,7 +80,7 @@ describe("windows", () => {
         width: 1000,
         height: 700,
         isMinimized: false,
-        isMaximized: false,
+        isMaximized: true,
         isVisible: true,
         monitorId: "primary",
       });
@@ -132,7 +132,7 @@ invalid data
 
     it("should handle numeric parsing errors gracefully", async () => {
       const mockAppleScriptOutput = `
-"Code", "invalid-pid", "main.js", "invalid-x", "invalid-y", "invalid-width", "invalid-height", false, true
+"Code", "invalid-pid", "main.js", "invalid-x", "invalid-y", "invalid-width", "invalid-height", false, true, false
       `;
 
       mockedRunAppleScript.mockResolvedValueOnce(mockAppleScriptOutput);

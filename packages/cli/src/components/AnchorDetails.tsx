@@ -2,35 +2,6 @@ import type { LayoutAnchor, WindowAnchor } from "@shipworthy/anchor";
 import { Box, Text } from "ink";
 import Table from "./Table.js";
 
-interface AnchorDetailsProps {
-  anchor: LayoutAnchor;
-}
-
-type AnchorDetailsRow = {
-  App: string;
-  Title: string;
-  Position: string;
-  Size: string;
-};
-
-function transformWindowsToTableData(
-  windows: WindowAnchor[]
-): AnchorDetailsRow[] {
-  return windows.map((window) => {
-    const truncatedTitle =
-      window.title.length > 40
-        ? `${window.title.slice(0, 39)}…`
-        : `${window.title}`;
-
-    return {
-      App: `${window.appName}`,
-      Title: truncatedTitle,
-      Position: `${window.x}, ${window.y}`,
-      Size: `${window.width} x ${window.height}`,
-    };
-  });
-}
-
 function formatDate(date: Date): string {
   return `${date.toLocaleDateString()} ${date.toLocaleTimeString()}`;
 }
@@ -54,7 +25,57 @@ function AnchorDetailsHeader({
   );
 }
 
-export function AnchorDetails({ anchor }: AnchorDetailsProps) {
+function AnchorDetailsTable({ windows }: { windows: WindowAnchor[] }) {
+  const data = windows
+    .sort((a, b) => {
+      const appCompare = a.appName.localeCompare(b.appName);
+      if (appCompare === 0) {
+        return a.title.localeCompare(b.title);
+      }
+
+      return appCompare;
+    })
+    .map((window) => {
+      const truncatedTitle =
+        window.title.length > 40
+          ? `${window.title.slice(0, 39)}…`
+          : `${window.title}`;
+
+      let state = "";
+      if (window.isVisible) {
+        if (window.isMinimized) {
+          state = "Minimized";
+        } else if (window.isMaximized) {
+          state = "Maximized";
+        }
+      } else {
+        state = "Hidden";
+      }
+
+      return {
+        App: `${window.appName}`,
+        Title: truncatedTitle,
+        Position: `${window.x}, ${window.y}`,
+        Size: `${window.width} x ${window.height}`,
+        State: state,
+      };
+    });
+
+  const hasState = data.some((window) => window.State !== "");
+
+  return (
+    <Table
+      columns={
+        hasState
+          ? ["App", "Title", "Position", "Size", "State"]
+          : ["App", "Title", "Position", "Size"]
+      }
+      data={data}
+    />
+  );
+}
+
+export function AnchorDetails({ anchor }: { anchor: LayoutAnchor }) {
   if (anchor.windows.length === 0) {
     return (
       <Box>
@@ -99,10 +120,7 @@ export function AnchorDetails({ anchor }: AnchorDetailsProps) {
                 </Box>
               ) : (
                 <Box marginLeft={2}>
-                  <Table
-                    data={transformWindowsToTableData(monitorWindows)}
-                    columns={["App", "Title", "Position", "Size"]}
-                  />
+                  <AnchorDetailsTable windows={monitorWindows} />
                 </Box>
               )}
             </Box>
@@ -115,10 +133,7 @@ export function AnchorDetails({ anchor }: AnchorDetailsProps) {
   // Simple list without monitor grouping
   return (
     <AnchorDetailsHeader name={anchor.name} timestamp={anchor.timestamp}>
-      <Table
-        data={transformWindowsToTableData(anchor.windows)}
-        columns={["App", "Title", "Position", "Size"]}
-      />
+      <AnchorDetailsTable windows={anchor.windows} />
     </AnchorDetailsHeader>
   );
 }

@@ -55,7 +55,7 @@ type SaveState =
   | { status: "no_permission" }
   | { status: "saving"; message: string }
   | { status: "dry_run"; layout: LayoutAnchor }
-  | { status: "success"; layoutName: string; isUpdate: boolean }
+  | { status: "success"; layout: LayoutAnchor; isUpdate: boolean }
   | { status: "error"; message: string };
 
 interface SaveCommandProps {
@@ -147,7 +147,7 @@ function SaveCommand({ name, dryRun, verbose }: SaveCommandProps) {
         await save(layout);
 
         // 5. Success
-        setState({ status: "success", layoutName: layout.name, isUpdate });
+        setState({ status: "success", layout, isUpdate });
       } catch (error) {
         setState({
           status: "error",
@@ -189,9 +189,13 @@ function SaveCommand({ name, dryRun, verbose }: SaveCommandProps) {
 
     case "success":
       return (
-        <StatusMessage type="success">
-          Layout {state.isUpdate ? "saved" : "saved as"}: {state.layoutName}
-        </StatusMessage>
+        <Box flexDirection="column" gap={1}>
+          <StatusMessage type="success">
+            Layout {state.isUpdate ? "updated" : "saved"}!
+          </StatusMessage>
+
+          <AnchorDetails anchor={state.layout} />
+        </Box>
       );
 
     case "error":
