@@ -35,7 +35,7 @@ anchor --help
 | Command | Description |
 |---------|-------------|
 | `anchor save [name]`    | Save window anchors for connected monitors |
-| `anchor list [--all]`   | List saved anchors for connected monitors. Use `--all` to list all anchors. |
+| `anchor list [name] [--all]`   | List saved anchors for connected monitors. Use `--all` to list all anchors. |
 | `anchor restore [name]` | Restore windows to a saved anchor │
 | `anchor remove [name]`  | Delete an anchor from disk │
 | `anchor permissions [--check]`    | Check macOS accessibility permissions. Use `--check` to check without opening system preferences. |
@@ -66,6 +66,12 @@ List layouts that match the current monitor setup:
 
 ```bash
 anchor list
+```
+
+List a specific layout:
+
+```bash
+anchor list dual-monitor-work
 ```
 
 Force listing **all** layouts regardless of monitor configuration:

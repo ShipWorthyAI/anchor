@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 
 import { Command } from "commander";
-import { listCommand } from "./commands/list.ts";
-import { permissionsCommand } from "./commands/permissions.ts";
-import { removeCommand } from "./commands/remove.ts";
-import { restoreCommand } from "./commands/restore.ts";
-import { saveCommand } from "./commands/save.ts";
+import { listCommand } from "./commands/list.tsx";
+import { permissionsCommand } from "./commands/permissions.tsx";
+import { removeCommand } from "./commands/remove.tsx";
+import { restoreCommand } from "./commands/restore.tsx";
+import { saveCommand } from "./commands/save.tsx";
 
 const program = new Command();
 

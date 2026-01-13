@@ -14,136 +14,85 @@ export const MonitorAnchorSchema = z.object({
 });
 
 /**
+ * JXA script to get monitor information from NSScreen.
+ *
+ * This uses JavaScript for Automation (JXA) to access the AppKit framework
+ * directly, which provides accurate screen positions unlike system_profiler.
+ *
+ * Returns JSON array with screen info including proper x,y coordinates.
+ */
+const GET_SCREENS_JXA = `
+ObjC.import("AppKit");
+const screens = $.NSScreen.screens.js;
+const result = screens.map((s, i) => {
+  const f = s.frame;
+  const desc = s.deviceDescription;
+  const screenNumber = ObjC.unwrap(desc.objectForKey($("NSScreenNumber")));
+  return {
+    id: String(screenNumber),
+    name: ObjC.unwrap(s.localizedName),
+    x: f.origin.x,
+    y: f.origin.y,
+    width: f.size.width,
+    height: f.size.height,
+    isPrimary: i === 0,
+    scaleFactor: s.backingScaleFactor
+  };
+});
+JSON.stringify(result);
+`.trim();
+
+/**
+ * Raw screen data returned from the JXA script
+ */
+interface RawScreenData {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  isPrimary: boolean;
+  scaleFactor: number;
+}
+
+/**
  * Get information about currently connected monitors on macOS.
  *
- * This implementation shells out to:
- *   system_profiler SPDisplaysDataType -json
- * and then massages the resulting JSON into the canonical `MonitorAnchor` shape
- * used throughout the SDK.
+ * This implementation uses JavaScript for Automation (JXA) to access
+ * NSScreen from the AppKit framework, which provides accurate screen
+ * positions and dimensions.
  *
- * NOTE: `system_profiler` output differs slightly between macOS versions. For
- * that reason the parsing logic is intentionally defensive – it relies only on
- * the handful of properties that have been stable for years and falls back to
- * sensible defaults whenever a datum cannot be found.
+ * The first screen in NSScreen.screens is always the primary display
+ * (the one with the menu bar).
  */
 export async function getMonitorAnchors(): Promise<MonitorAnchor[]> {
   try {
-    const { stdout } = await execa("system_profiler", [
-      "SPDisplaysDataType",
-      "-json",
+    const { stdout } = await execa("osascript", [
+      "-l",
+      "JavaScript",
+      "-e",
+      GET_SCREENS_JXA,
     ]);
 
-    const profilerJson = JSON.parse(stdout) as Record<string, unknown>;
+    const rawScreens = JSON.parse(stdout) as RawScreenData[];
 
-    const gpuBlocks: unknown[] = Array.isArray(
-      (profilerJson as { SPDisplaysDataType?: unknown }).SPDisplaysDataType
-    )
-      ? ((profilerJson as { SPDisplaysDataType?: unknown })
-          .SPDisplaysDataType as unknown[])
-      : [];
-
-    const monitors: MonitorAnchor[] = [];
-
-    for (const gpu of gpuBlocks) {
-      if (!gpu || typeof gpu !== "object") continue;
-      // Each GPU block may expose one or more attached displays under
-      // `spdisplays_ndrvs` (the naming is… historical).
-      const ndrvsRaw = (gpu as { spdisplays_ndrvs?: unknown }).spdisplays_ndrvs;
-      const ndrvs: unknown[] | undefined = Array.isArray(ndrvsRaw)
-        ? ndrvsRaw
-        : undefined;
-      if (!Array.isArray(ndrvs)) continue;
-
-      for (const display of ndrvs) {
-        if (!display || typeof display !== "object") continue;
-        const d = display as {
-          spdisplays_display_id?: unknown;
-          spdisplays_alias_id?: unknown;
-          _name?: unknown;
-          spdisplays_resolution?: unknown;
-          spdisplays_origin?: unknown;
-          spdisplays_ui_bounds?: unknown;
-          spdisplays_main?: unknown;
-          spdisplays_pixels?: unknown;
-        };
-
-        // 1. Identifier – use the numeric `spdisplays_display_id` when
-        // available.  Fallback to `spdisplays_alias_id` or, ultimately, the
-        // current monitors.length index to guarantee uniqueness.
-        const rawId =
-          d.spdisplays_display_id ?? d.spdisplays_alias_id ?? undefined;
-        const id = rawId ? String(rawId) : `display-${monitors.length + 1}`;
-
-        // 2. Name – taken directly from the internal `_name` field.
-        const name: string = d._name ? String(d._name) : id;
-
-        // 3. Resolution – reported as a string, e.g. "2560 x 1440",
-        // "3024 x 1964 Retina" … we only care about the two integers.
-        let width = 0;
-        let height = 0;
-        const resolutionString = d.spdisplays_resolution;
-        if (typeof resolutionString === "string") {
-          const resMatch = resolutionString.match(/(\d+)\s*x\s*(\d+)/);
-          if (resMatch) {
-            width = Number.parseInt(resMatch[1], 10);
-            height = Number.parseInt(resMatch[2], 10);
-          }
-        }
-
-        // 4. Origin – modern macOS versions expose `spdisplays_origin` in the
-        // form "(x,y)"; older versions expose `spdisplays_ui_bounds` e.g.
-        // "{{x, y}, {w, h}}".  We try to pull the numbers out in the simplest
-        // possible way: grab the first two integers we see.
-        let x = 0;
-        let y = 0;
-        const originCandidate1 = d.spdisplays_origin;
-        const originCandidate2 = d.spdisplays_ui_bounds;
-        const originString: string | undefined =
-          typeof originCandidate1 === "string"
-            ? originCandidate1
-            : typeof originCandidate2 === "string"
-              ? originCandidate2
-              : undefined;
-        if (originString) {
-          const nums = originString.match(/-?\d+/g);
-          if (nums && nums.length >= 2) {
-            x = Number.parseInt(nums[0], 10);
-            y = Number.parseInt(nums[1], 10);
-          }
-        }
-
-        // 5. Primary flag – presence of `spdisplays_main` with value
-        // "spdisplays_yes" seems to be consistent.
-        const isPrimary = d.spdisplays_main === "spdisplays_yes";
-
-        // 6. Scale factor – Retina displays usually expose
-        // `spdisplays_pixels` containing the word "Retina".  We treat those as
-        // 2×, everything else as 1×.
-        const pixelsString = d.spdisplays_pixels;
-        const scaleFactor: number =
-          typeof pixelsString === "string" &&
-          pixelsString.toLowerCase().includes("retina")
-            ? 2
-            : 1;
-
-        const monitorAnchor = MonitorAnchorSchema.parse({
-          id,
-          name,
-          width,
-          height,
-          x,
-          y,
-          isPrimary,
-          scaleFactor,
-        });
-
-        monitors.push(monitorAnchor);
-      }
-    }
-
-    if (monitors.length === 0) {
+    if (!Array.isArray(rawScreens) || rawScreens.length === 0) {
       throw new Error("No monitors detected");
     }
+
+    const monitors: MonitorAnchor[] = rawScreens.map((screen) =>
+      MonitorAnchorSchema.parse({
+        id: screen.id,
+        name: screen.name,
+        width: screen.width,
+        height: screen.height,
+        x: screen.x,
+        y: screen.y,
+        isPrimary: screen.isPrimary,
+        scaleFactor: screen.scaleFactor,
+      })
+    );
 
     return monitors;
   } catch (error) {

@@ -74,7 +74,26 @@ end tell
 
   try {
     const result = await runAppleScript(script);
-    return parseWindowData(result);
+    const windows = parseWindowData(result);
+
+    // Assign proper monitorId based on window coordinates
+    const monitors = await getMonitorAnchors();
+    for (const window of windows) {
+      const monitor = getMonitorAnchorByCoordinates(
+        window.x,
+        window.y,
+        monitors
+      );
+      if (monitor) {
+        window.monitorId = monitor.id;
+      } else if (monitors.length > 0) {
+        // Fallback to primary monitor or first monitor if coordinates don't match
+        const primaryMonitor = monitors.find((m) => m.isPrimary) || monitors[0];
+        window.monitorId = primaryMonitor.id;
+      }
+    }
+
+    return windows;
   } catch (error) {
     // Check for permission errors
     const errorMessage = error instanceof Error ? error.message : String(error);
@@ -199,4 +218,22 @@ function parseWindowData(rawData: string): WindowAnchor[] {
   }
 
   return windows;
+}
+
+// Compare two window anchors based on their properties (excluding id and title)
+export function compareWindowAnchors(
+  a: WindowAnchor,
+  b: WindowAnchor
+): boolean {
+  return (
+    a.appName === b.appName &&
+    a.x === b.x &&
+    a.y === b.y &&
+    a.width === b.width &&
+    a.height === b.height &&
+    a.isMinimized === b.isMinimized &&
+    a.isMaximized === b.isMaximized &&
+    a.isVisible === b.isVisible &&
+    a.monitorId === b.monitorId
+  );
 }

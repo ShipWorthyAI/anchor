@@ -20,13 +20,16 @@
   },
   "dependencies": {
     "@shipworthy/anchor": "workspace:*",
-    "commander": "^14.0.0"
+    "commander": "^14.0.2",
+    "ink": "^6.6.0",
+    "react": "^19.2.3"
   },
   "devDependencies": {
-    "tsup": "^8.5.0",
-    "typescript": "^5.8.3"
+    "@types/react": "^19.2.8",
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   }
 }
