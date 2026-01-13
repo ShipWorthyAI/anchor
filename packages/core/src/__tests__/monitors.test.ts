@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { hashMonitorAnchors } from "../monitors.ts";
+import {
+  getMonitorAnchorByCoordinates,
+  hashMonitorAnchors,
+} from "../monitors.ts";
 import type { MonitorAnchor } from "../types.ts";
 
 describe("monitors", () => {
@@ -98,6 +101,95 @@ describe("monitors", () => {
       const hash2 = hashMonitorAnchors(monitors2);
 
       expect(hash1).toBe(hash2);
+    });
+  });
+
+  describe("getMonitorAnchorByCoordinates", () => {
+    const builtInDisplay: MonitorAnchor = {
+      id: "1",
+      name: "Built-in Retina Display",
+      width: 1728,
+      height: 1117,
+      x: 0,
+      y: 0,
+      isPrimary: true,
+      scaleFactor: 2,
+    };
+
+    const lgUltraFine: MonitorAnchor = {
+      id: "2",
+      name: "LG UltraFine",
+      width: 3200,
+      height: 1800,
+      x: -3200,
+      y: -683,
+      isPrimary: false,
+      scaleFactor: 2,
+    };
+
+    const monitors = [builtInDisplay, lgUltraFine];
+
+    it("should return null for empty monitors array", () => {
+      expect(getMonitorAnchorByCoordinates(100, 100, [])).toBeNull();
+    });
+
+    it("should find monitor when coordinates are inside bounds", () => {
+      // Inside Built-in Retina Display
+      expect(getMonitorAnchorByCoordinates(100, 100, monitors)).toBe(
+        builtInDisplay
+      );
+      expect(getMonitorAnchorByCoordinates(0, 0, monitors)).toBe(
+        builtInDisplay
+      );
+      expect(getMonitorAnchorByCoordinates(1000, 500, monitors)).toBe(
+        builtInDisplay
+      );
+
+      // Inside LG UltraFine
+      expect(getMonitorAnchorByCoordinates(-1907, 31, monitors)).toBe(
+        lgUltraFine
+      );
+      expect(getMonitorAnchorByCoordinates(-3200, -683, monitors)).toBe(
+        lgUltraFine
+      );
+      expect(getMonitorAnchorByCoordinates(-1, -100, monitors)).toBe(
+        lgUltraFine
+      );
+    });
+
+    it("should find closest monitor when coordinates are slightly outside bounds", () => {
+      // Arc window at -3201, 31 - 1 pixel left of LG UltraFine
+      // Should match LG UltraFine (1px away) not Built-in (3201px away)
+      expect(getMonitorAnchorByCoordinates(-3201, 31, monitors)).toBe(
+        lgUltraFine
+      );
+    });
+
+    it("should find closest monitor for off-screen coordinates", () => {
+      // Far to the left of LG UltraFine - should still match LG
+      expect(getMonitorAnchorByCoordinates(-5000, 0, monitors)).toBe(
+        lgUltraFine
+      );
+
+      // Far to the right of Built-in - should match Built-in
+      expect(getMonitorAnchorByCoordinates(3000, 500, monitors)).toBe(
+        builtInDisplay
+      );
+
+      // Above both monitors - should find closest by distance
+      expect(getMonitorAnchorByCoordinates(-1600, -2000, monitors)).toBe(
+        lgUltraFine
+      );
+    });
+
+    it("should handle edge cases at monitor boundaries", () => {
+      // Exactly at the right edge of LG UltraFine (x = -1, just before 0)
+      expect(getMonitorAnchorByCoordinates(-1, 0, monitors)).toBe(lgUltraFine);
+
+      // Exactly at left edge of Built-in (x = 0)
+      expect(getMonitorAnchorByCoordinates(0, 100, monitors)).toBe(
+        builtInDisplay
+      );
     });
   });
 });

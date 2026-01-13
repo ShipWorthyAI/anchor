@@ -103,13 +103,20 @@ export async function getMonitorAnchors(): Promise<MonitorAnchor[]> {
 }
 
 /**
- * Find which monitor contains the given coordinates
+ * Find which monitor contains the given coordinates.
+ *
+ * First checks for exact containment. If no monitor strictly contains the
+ * coordinates (e.g., window is slightly off-screen), finds the closest
+ * monitor by calculating the minimum distance to each monitor's bounds.
  */
 export function getMonitorAnchorByCoordinates(
   x: number,
   y: number,
   monitors: MonitorAnchor[]
 ): MonitorAnchor | null {
+  if (monitors.length === 0) return null;
+
+  // First, check for exact containment
   for (const monitor of monitors) {
     if (
       x >= monitor.x &&
@@ -120,7 +127,24 @@ export function getMonitorAnchorByCoordinates(
       return monitor;
     }
   }
-  return null;
+
+  // No exact match - find the closest monitor by distance to bounds
+  let closestMonitor: MonitorAnchor | null = null;
+  let minDistance = Number.POSITIVE_INFINITY;
+
+  for (const monitor of monitors) {
+    // Calculate distance to monitor bounds (0 if inside)
+    const dx = Math.max(monitor.x - x, 0, x - (monitor.x + monitor.width - 1));
+    const dy = Math.max(monitor.y - y, 0, y - (monitor.y + monitor.height - 1));
+    const distance = Math.sqrt(dx * dx + dy * dy);
+
+    if (distance < minDistance) {
+      minDistance = distance;
+      closestMonitor = monitor;
+    }
+  }
+
+  return closestMonitor;
 }
 
 /**
