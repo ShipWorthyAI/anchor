@@ -21,46 +21,46 @@ export const WindowAnchorSchema = z.object({
   monitorId: z.string(),
 });
 
-const GET_WINDOWS_JXA = `
+// Batched script: fetches all windows from all processes in a single call
+const GET_WINDOWS_BATCHED = `
 tell application "System Events"
   set outputLines to {}
-  repeat with proc in (every process whose background only is false)
+  set allProcs to every process whose background only is false
+  
+  repeat with proc in allProcs
     try
       set procName to name of proc
       set procId to unix id of proc
-      repeat with w in windows of proc
+      set procWindows to windows of proc
+      
+      repeat with w in procWindows
         try
-          -- Get position and size (these are usually supported)
+          -- Batch property access: get position, size, and name together
           set {posX, posY} to position of w
           set {sizeX, sizeY} to size of w
           set winTitle to name of w
           
-          -- Try to get minimized and visible properties, use defaults if not supported
-          -- Use AXMinimized attribute which is more reliable than the minimized property
+          -- Get accessibility attributes in one batch where possible
+          -- Default values for properties that may not be supported
+          set isMin to false
+          set isVis to true
+          set isMax to false
+          
           try
             set isMin to value of attribute "AXMinimized" of w
-          on error
-            set isMin to false
           end try
           
           try
             set isVis to visible of w
-          on error
-            set isVis to true
           end try
           
-          -- Use AXFullScreen attribute to detect maximized/full screen state
           try
             set isMax to value of attribute "AXFullScreen" of w
-          on error
-            set isMax to false
           end try
           
           -- Format as comma-separated values with quoted strings
           set windowLine to "\\"" & procName & "\\", " & procId & ", \\"" & winTitle & "\\", " & posX & ", " & posY & ", " & sizeX & ", " & sizeY & ", " & isMin & ", " & isVis & ", " & isMax
           set end of outputLines to windowLine
-        on error errMsg
-          -- Skip windows that can't be accessed
         end try
       end repeat
     end try
@@ -75,18 +75,153 @@ tell application "System Events"
 end tell
   `;
 
+// Script to get list of foreground processes (name and pid)
+const GET_PROCESSES = `
+tell application "System Events"
+  set outputLines to {}
+  set allProcs to every process whose background only is false
+  
+  repeat with proc in allProcs
+    try
+      set procName to name of proc
+      set procId to unix id of proc
+      set end of outputLines to procName & "," & procId
+    end try
+  end repeat
+  
+  set AppleScript's text item delimiters to "\\n"
+  set output to outputLines as string
+  set AppleScript's text item delimiters to ""
+  
+  return output
+end tell
+  `;
+
+// Script to get windows for a specific process by name
+function getWindowsForProcessScript(processName: string): string {
+  const escapedName = escapeAppleScriptString(processName);
+  return `
+tell application "System Events"
+  set outputLines to {}
+  try
+    set targetProc to first process whose name is "${escapedName}"
+    set procName to name of targetProc
+    set procId to unix id of targetProc
+    set procWindows to windows of targetProc
+    
+    repeat with w in procWindows
+      try
+        set {posX, posY} to position of w
+        set {sizeX, sizeY} to size of w
+        set winTitle to name of w
+        
+        set isMin to false
+        set isVis to true
+        set isMax to false
+        
+        try
+          set isMin to value of attribute "AXMinimized" of w
+        end try
+        
+        try
+          set isVis to visible of w
+        end try
+        
+        try
+          set isMax to value of attribute "AXFullScreen" of w
+        end try
+        
+        set windowLine to "\\"" & procName & "\\", " & procId & ", \\"" & winTitle & "\\", " & posX & ", " & posY & ", " & sizeX & ", " & sizeY & ", " & isMin & ", " & isVis & ", " & isMax
+        set end of outputLines to windowLine
+      end try
+    end repeat
+  end try
+  
+  set AppleScript's text item delimiters to "\\n"
+  set output to outputLines as string
+  set AppleScript's text item delimiters to ""
+  
+  return output
+end tell
+  `.trim();
+}
+
+export interface GetWindowAnchorsOptions {
+  /**
+   * If true, uses parallel execution (fetches process list, then queries each process in parallel).
+   * If false, uses batched execution (single AppleScript fetches all windows).
+   * Default: false (batched)
+   */
+  parallel?: boolean;
+}
+
+/**
+ * Get windows using batched execution (single AppleScript)
+ */
+async function getWindowAnchorsBatched(): Promise<WindowAnchor[]> {
+  const result = await runAppleScript(GET_WINDOWS_BATCHED.trim());
+  return parseWindowData(result);
+}
+
+/**
+ * Get windows using parallel execution (fetch processes, then query each in parallel)
+ */
+async function getWindowAnchorsParallel(): Promise<WindowAnchor[]> {
+  // First, get the list of all foreground processes
+  const processesResult = await runAppleScript(GET_PROCESSES.trim());
+  const processLines = processesResult
+    .split("\n")
+    .filter((line) => line.trim());
+
+  const processNames = processLines
+    .map((line) => {
+      const commaIndex = line.lastIndexOf(",");
+      if (commaIndex > 0) {
+        return line.substring(0, commaIndex).trim();
+      }
+      return null;
+    })
+    .filter((name): name is string => name !== null);
+
+  // Query each process in parallel
+  const results = await Promise.all(
+    processNames.map(async (processName) => {
+      try {
+        const script = getWindowsForProcessScript(processName);
+        const result = await runAppleScript(script);
+        return parseWindowData(result);
+      } catch {
+        // Process may have exited, skip it
+        return [];
+      }
+    })
+  );
+
+  // Flatten results
+  return results.flat();
+}
+
 /**
  * Get the list of currently open windows using AppleScript
+ * @param monitors Optional array of monitors to use for coordinate mapping
+ * @param options Configuration options
+ * @param options.parallel If true, uses parallel execution. If false (default), uses batched execution.
  * @returns Promise resolving to array of WindowAnchor objects
  */
 export async function getWindowAnchors(
-  monitors?: MonitorAnchor[]
+  monitors?: MonitorAnchor[],
+  options: GetWindowAnchorsOptions = {}
 ): Promise<WindowAnchor[]> {
+  const { parallel = false } = options;
   const monitorsToUse = monitors ? monitors : await getMonitorAnchors();
 
+  // const start = performance.now();
+  // const mode = parallel ? "parallel" : "batched";
+
   try {
-    const result = await runAppleScript(GET_WINDOWS_JXA.trim());
-    const windows = parseWindowData(result);
+    const windows = parallel
+      ? await getWindowAnchorsParallel()
+      : await getWindowAnchorsBatched();
 
     // Assign proper monitorId based on window coordinates
     for (const window of windows) {
@@ -105,6 +240,11 @@ export async function getWindowAnchors(
       }
     }
 
+    // const elapsed = performance.now() - start;
+    // console.log(
+    //   `[getWindowAnchors] ${mode} execution found ${windows.length} windows: ${elapsed.toFixed(2)}ms`
+    // );
+
     return windows;
   } catch (error) {
     // Check for permission errors
@@ -118,33 +258,29 @@ export async function getWindowAnchors(
   }
 }
 
+export interface ApplyWindowAnchorsOptions {
+  /**
+   * If true, uses parallel execution (Promise.all with separate osascript processes).
+   * If false, uses batched execution (single osascript with all commands).
+   * Default: true (parallel)
+   */
+  parallel?: boolean;
+}
+
 /**
- * Apply a window layout by moving and resizing windows to their specified positions
- * @param windows Array of WindowAnchor objects with target positions
+ * Generate AppleScript command for positioning a single window
  */
-export async function applyWindowAnchors(
-  anchors: WindowAnchor[]
-): Promise<void> {
-  // Get current monitors to validate bounds
-  const monitors = await getMonitorAnchors();
+function generateWindowScript(
+  window: WindowAnchor,
+  monitors: MonitorAnchor[]
+): string {
+  const targetMonitor =
+    getMonitorAnchorByCoordinates(window.x, window.y, monitors) || monitors[0]!;
+  const clampedBounds = clampBounds(window, targetMonitor);
+  const escapedTitle = escapeAppleScriptString(window.title);
+  const escapedAppName = escapeAppleScriptString(window.appName);
 
-  for (const window of anchors) {
-    try {
-      // Find the target monitor for this window
-      const targetMonitor =
-        getMonitorAnchorByCoordinates(window.x, window.y, monitors) ||
-        monitors[0]!;
-
-      // Clamp the window bounds to ensure it stays on screen
-      const clampedBounds = clampBounds(window, targetMonitor);
-
-      // Escape window title and app name for AppleScript
-      const escapedTitle = escapeAppleScriptString(window.title);
-      const escapedAppName = escapeAppleScriptString(window.appName);
-
-      // Generate AppleScript to move and resize the window
-      // First try to find window by exact title, then fall back to any window of the app
-      const script = `
+  return `
 tell application "System Events"
   try
     set targetApp to first process whose name is "${escapedAppName}"
@@ -170,15 +306,125 @@ tell application "System Events"
     end tell
   end try
 end tell
-      `.trim();
+  `.trim();
+}
 
+/**
+ * Generate a per-window command block for batched execution (no outer tell block)
+ */
+function generateWindowCommandBlock(
+  window: WindowAnchor,
+  monitors: MonitorAnchor[]
+): string {
+  const targetMonitor =
+    getMonitorAnchorByCoordinates(window.x, window.y, monitors) || monitors[0]!;
+  const clampedBounds = clampBounds(window, targetMonitor);
+  const escapedTitle = escapeAppleScriptString(window.title);
+  const escapedAppName = escapeAppleScriptString(window.appName);
+
+  return `
+    try
+      set targetApp to first process whose name is "${escapedAppName}"
+      tell targetApp
+        set windowMoved to false
+
+        try
+          set targetWindow to first window whose name is "${escapedTitle}"
+          set position of targetWindow to {${clampedBounds.x}, ${clampedBounds.y}}
+          set size of targetWindow to {${clampedBounds.width}, ${clampedBounds.height}}
+          set windowMoved to true
+        end try
+
+        if not windowMoved then
+          try
+            if (count of windows) > 0 then
+              set targetWindow to window 1
+              set position of targetWindow to {${clampedBounds.x}, ${clampedBounds.y}}
+              set size of targetWindow to {${clampedBounds.width}, ${clampedBounds.height}}
+            end if
+          end try
+        end if
+      end tell
+    end try`;
+}
+
+/**
+ * Apply window layout using parallel execution (Promise.all with separate osascript processes)
+ */
+async function applyWindowAnchorsParallel(
+  anchors: WindowAnchor[],
+  monitors: MonitorAnchor[]
+): Promise<void> {
+  const promises = anchors.map(async (window) => {
+    try {
+      const script = generateWindowScript(window, monitors);
       await runAppleScript(script);
     } catch (error) {
       console.warn(
         `Failed to move window "${window.title}" for app "${window.appName}": ${error}`
       );
     }
+  });
+
+  await Promise.all(promises);
+}
+
+/**
+ * Apply window layout using batched execution (single osascript with all commands)
+ */
+async function applyWindowAnchorsBatched(
+  anchors: WindowAnchor[],
+  monitors: MonitorAnchor[]
+): Promise<void> {
+  const windowCommands = anchors.map((window) =>
+    generateWindowCommandBlock(window, monitors)
+  );
+
+  const script = `
+tell application "System Events"
+${windowCommands.join("\n")}
+end tell
+  `.trim();
+
+  try {
+    await runAppleScript(script);
+  } catch (error) {
+    console.warn(`Failed to apply window layout: ${error}`);
   }
+}
+
+/**
+ * Apply a window layout by moving and resizing windows to their specified positions.
+ * @param anchors Array of WindowAnchor objects with target positions
+ * @param options Configuration options
+ * @param options.parallel If true (default), uses parallel execution. If false, uses batched execution.
+ */
+export async function applyWindowAnchors(
+  anchors: WindowAnchor[],
+  options: ApplyWindowAnchorsOptions = {}
+): Promise<void> {
+  const { parallel = true } = options;
+
+  if (anchors.length === 0) {
+    return;
+  }
+
+  // Get current monitors to validate bounds
+  const monitors = await getMonitorAnchors();
+
+  // const start = performance.now();
+  // const mode = parallel ? "parallel" : "batched";
+
+  if (parallel) {
+    await applyWindowAnchorsParallel(anchors, monitors);
+  } else {
+    await applyWindowAnchorsBatched(anchors, monitors);
+  }
+
+  // const elapsed = performance.now() - start;
+  // console.log(
+  //   `[applyWindowAnchors] ${mode} execution for ${anchors.length} windows: ${elapsed.toFixed(2)}ms`
+  // );
 }
 
 /**

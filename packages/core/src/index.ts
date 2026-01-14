@@ -32,7 +32,9 @@ export type {
 export { clampBounds, generateLayoutName } from "./utils.ts";
 // Window service
 export {
+  type ApplyWindowAnchorsOptions,
   applyWindowAnchors,
   compareWindowAnchors,
+  type GetWindowAnchorsOptions,
   getWindowAnchors,
 } from "./windows.ts";
