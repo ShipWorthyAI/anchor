@@ -1,4 +1,4 @@
-import { execa } from "execa";
+import { $ } from "bun";
 
 /**
  * Execute AppleScript code via osascript and return the result
@@ -8,13 +8,19 @@ import { execa } from "execa";
  */
 export async function runAppleScript(script: string): Promise<string> {
   try {
-    const result = await execa("osascript", ["-e", script]);
-    return result.stdout;
+    const result = await $`osascript -e ${script}`.quiet();
+    return result.text().trim();
   } catch (error) {
     // Re-throw with stderr details for better debugging
     if (error instanceof Error && "stderr" in error) {
-      const execaError = error as { stderr?: string; message: string };
-      const errorMessage = execaError.stderr || execaError.message;
+      const shellError = error as { stderr?: Buffer | string; message: string };
+      let stderrText: string | undefined;
+      if (shellError.stderr instanceof Buffer) {
+        stderrText = shellError.stderr.toString().trim();
+      } else if (typeof shellError.stderr === "string") {
+        stderrText = shellError.stderr.trim();
+      }
+      const errorMessage = stderrText || shellError.message;
       throw new Error(`AppleScript execution failed: ${errorMessage}`);
     }
     throw error;

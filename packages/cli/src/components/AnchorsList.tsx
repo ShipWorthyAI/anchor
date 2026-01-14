@@ -41,7 +41,7 @@ export function AnchorsList({ anchors }: AnchorsListProps) {
     <Box flexDirection="column">
       <Box marginBottom={1}>
         <Text color="cyan" bold>
-          ⚓ Saved Anchors:
+          ⚓ Anchors:
         </Text>
       </Box>
       <Table

@@ -1,46 +1,38 @@
-import {
-  beforeEach,
-  describe,
-  expect,
-  it,
-  type MockedFunction,
-  vi,
-} from "vitest";
+import { beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
+
 import type { WindowAnchor } from "../types.ts";
 import { applyWindowAnchors, getWindowAnchors } from "../windows.ts";
 
 // Mock the applescript module
-vi.mock("../applescript.ts", async (importOriginal) => ({
-  ...(await importOriginal()),
-  runAppleScript: vi.fn(),
+const mockRunAppleScript = mock<() => Promise<string>>(() =>
+  Promise.resolve("")
+);
+
+mock.module("../applescript.ts", () => ({
+  runAppleScript: mockRunAppleScript,
 }));
 
 // Mock the monitorService module
-vi.mock("../monitors.ts", async (importOriginal) => ({
-  ...(await importOriginal()),
-  getMonitorAnchors: vi.fn().mockResolvedValue([
-    {
-      id: "primary",
-      name: "Primary Monitor",
-      width: 1920,
-      height: 1080,
-      x: 0,
-      y: 0,
-      isPrimary: true,
-      scaleFactor: 1,
-    },
-  ]),
+mock.module("../monitors.ts", () => ({
+  getMonitorAnchors: mock(() =>
+    Promise.resolve([
+      {
+        id: "primary",
+        name: "Primary Monitor",
+        width: 1920,
+        height: 1080,
+        x: 0,
+        y: 0,
+        isPrimary: true,
+        scaleFactor: 1,
+      },
+    ])
+  ),
 }));
-
-import { runAppleScript } from "../applescript.ts";
-
-const mockedRunAppleScript = vi.mocked(runAppleScript) as MockedFunction<
-  typeof runAppleScript
->;
 
 describe("windows", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    mockRunAppleScript.mockClear();
   });
 
   describe("getWindowAnchors", () => {
@@ -51,7 +43,7 @@ Safari, 5678, "Google", 200, 100, 1000, 700, false, true, true
 Terminal, 9012, "zsh", 300, 150, 600, 400, true, true, false
       `;
 
-      mockedRunAppleScript.mockResolvedValueOnce(mockAppleScriptOutput);
+      mockRunAppleScript.mockResolvedValueOnce(mockAppleScriptOutput);
 
       const result = await getWindowAnchors();
 
@@ -101,7 +93,7 @@ Terminal, 9012, "zsh", 300, 150, 600, 400, true, true, false
     });
 
     it("should handle empty AppleScript output", async () => {
-      mockedRunAppleScript.mockResolvedValueOnce("");
+      mockRunAppleScript.mockResolvedValueOnce("");
 
       const result = await getWindowAnchors();
 
@@ -114,7 +106,7 @@ Terminal, 9012, "zsh", 300, 150, 600, 400, true, true, false
 invalid data
       `;
 
-      mockedRunAppleScript.mockResolvedValueOnce(mockAppleScriptOutput);
+      mockRunAppleScript.mockResolvedValueOnce(mockAppleScriptOutput);
 
       const result = await getWindowAnchors();
 
@@ -123,7 +115,7 @@ invalid data
 
     it("should throw error when AppleScript fails", async () => {
       const mockError = new Error("AppleScript failed");
-      mockedRunAppleScript.mockRejectedValueOnce(mockError);
+      mockRunAppleScript.mockRejectedValueOnce(mockError);
 
       await expect(getWindowAnchors()).rejects.toThrow(
         "Failed to list open windows: AppleScript failed"
@@ -135,7 +127,7 @@ invalid data
 "Code", "invalid-pid", "main.js", "invalid-x", "invalid-y", "invalid-width", "invalid-height", false, true, false
       `;
 
-      mockedRunAppleScript.mockResolvedValueOnce(mockAppleScriptOutput);
+      mockRunAppleScript.mockResolvedValueOnce(mockAppleScriptOutput);
 
       const result = await getWindowAnchors();
 
@@ -187,52 +179,52 @@ invalid data
     ];
 
     it("should generate correct AppleScript for each window", async () => {
-      mockedRunAppleScript.mockResolvedValue("");
+      mockRunAppleScript.mockResolvedValue("");
 
       await applyWindowAnchors(mockWindows);
 
-      expect(mockedRunAppleScript).toHaveBeenCalledTimes(2);
+      expect(mockRunAppleScript).toHaveBeenCalledTimes(2);
 
       // Check first window's AppleScript
-      expect(mockedRunAppleScript).toHaveBeenNthCalledWith(
+      expect(mockRunAppleScript).toHaveBeenNthCalledWith(
         1,
         expect.stringContaining(
           'set targetApp to first process whose name is "Code"'
         )
       );
       // Should try exact title match first
-      expect(mockedRunAppleScript).toHaveBeenNthCalledWith(
+      expect(mockRunAppleScript).toHaveBeenNthCalledWith(
         1,
         expect.stringContaining(
           'set targetWindow to first window whose name is "main.js"'
         )
       );
       // Should have fallback logic
-      expect(mockedRunAppleScript).toHaveBeenNthCalledWith(
+      expect(mockRunAppleScript).toHaveBeenNthCalledWith(
         1,
         expect.stringContaining("if not windowMoved then")
       );
-      expect(mockedRunAppleScript).toHaveBeenNthCalledWith(
+      expect(mockRunAppleScript).toHaveBeenNthCalledWith(
         1,
         expect.stringContaining("set targetWindow to window 1")
       );
-      expect(mockedRunAppleScript).toHaveBeenNthCalledWith(
+      expect(mockRunAppleScript).toHaveBeenNthCalledWith(
         1,
         expect.stringContaining("set position of targetWindow to {100, 50}")
       );
-      expect(mockedRunAppleScript).toHaveBeenNthCalledWith(
+      expect(mockRunAppleScript).toHaveBeenNthCalledWith(
         1,
         expect.stringContaining("set size of targetWindow to {800, 600}")
       );
 
       // Check second window's AppleScript
-      expect(mockedRunAppleScript).toHaveBeenNthCalledWith(
+      expect(mockRunAppleScript).toHaveBeenNthCalledWith(
         2,
         expect.stringContaining(
           'set targetApp to first process whose name is "Safari"'
         )
       );
-      expect(mockedRunAppleScript).toHaveBeenNthCalledWith(
+      expect(mockRunAppleScript).toHaveBeenNthCalledWith(
         2,
         expect.stringContaining(
           'set targetWindow to first window whose name is "Google"'
@@ -241,11 +233,11 @@ invalid data
     });
 
     it("should handle AppleScript failures gracefully", async () => {
-      const consoleWarnSpy = vi
-        .spyOn(console, "warn")
-        .mockImplementation(() => {});
+      const consoleWarnSpy = spyOn(console, "warn").mockImplementation(
+        () => {}
+      );
 
-      mockedRunAppleScript
+      mockRunAppleScript
         .mockResolvedValueOnce("") // First window succeeds
         .mockRejectedValueOnce(new Error("Window not found")); // Second window fails
 
@@ -275,15 +267,15 @@ invalid data
         monitorId: "primary",
       };
 
-      mockedRunAppleScript.mockResolvedValue("");
+      mockRunAppleScript.mockResolvedValue("");
 
       await applyWindowAnchors([oversizedWindow]);
 
       // The window should be clamped to fit within the default monitor (1920x1080)
-      expect(mockedRunAppleScript).toHaveBeenCalledWith(
+      expect(mockRunAppleScript).toHaveBeenCalledWith(
         expect.stringContaining("set position of targetWindow to {0, 0}")
       );
-      expect(mockedRunAppleScript).toHaveBeenCalledWith(
+      expect(mockRunAppleScript).toHaveBeenCalledWith(
         expect.stringContaining("set size of targetWindow to {1920, 1080}")
       );
     });
@@ -291,7 +283,7 @@ invalid data
     it("should handle empty layout array", async () => {
       await applyWindowAnchors([]);
 
-      expect(mockedRunAppleScript).not.toHaveBeenCalled();
+      expect(mockRunAppleScript).not.toHaveBeenCalled();
     });
   });
 });

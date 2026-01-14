@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import { Box, Text } from "ink";
 import React from "react";
 
@@ -199,7 +198,7 @@ export default class Table<T extends ScalarDict> extends React.Component<
 
   /* Render */
 
-  render() {
+  override render() {
     /* Data */
     const columns = this.getColumns();
     const headings = this.getHeadings();
@@ -215,7 +214,7 @@ export default class Table<T extends ScalarDict> extends React.Component<
         {/* Data */}
         {this.props.data.map((row, index) => {
           // Calculate the hash of the row based on its value and position
-          const key = `row-${crypto.createHash("sha1").update(JSON.stringify(row)).digest("hex")}-${index}`;
+          const key = `row-${Bun.hash(JSON.stringify(row)).toString()}-${index}`;
 
           // Construct a row.
           return (

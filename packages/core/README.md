@@ -9,7 +9,7 @@ TypeScript SDK that powers the [Anchor](https://github.com/lottamus/anchor) ecos
 ## Install
 
 ```bash
-yarn add @shipworthy/anchor
+bun install @shipworthy/anchor
 # or
 pnpm install @shipworthy/anchor
 ```
@@ -77,15 +77,9 @@ const hasPermission = await checkPermission();
 ## Development
 
 ```bash
-# At repo root
-yarn dev       # incremental build in watch mode
-
 # Unit tests
-yarn test -F core
+bun test --filter @shipworthy/anchor
 ```
-
-All source lives in `src/` and is compiled with **tsup** to ESM + d.ts
-files in `dist/`.
 
 ## License
 

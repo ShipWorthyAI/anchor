@@ -1,8 +1,7 @@
 {
-  "extends": "../../tsconfig.base.json",
+  "extends": "../../tsconfig.json",
   "compilerOptions": {
     "outDir": "./dist",
-    "customConditions": ["development", "default"],
     "jsx": "react-jsx"
   },
   "include": ["**/*.ts", "**/*.tsx"],

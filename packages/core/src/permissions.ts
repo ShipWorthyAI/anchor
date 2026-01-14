@@ -1,8 +1,5 @@
-import { exec } from "node:child_process";
-import { promisify } from "node:util";
+import { $ } from "bun";
 import { runAppleScript } from "./applescript.ts";
-
-const execAsync = promisify(exec);
 
 /**
  * Check if the current process has accessibility permissions
@@ -38,19 +35,15 @@ end tell
 export async function openAccessibilityPreferences(): Promise<void> {
   try {
     // Open System Preferences to the Accessibility pane
-    await execAsync(
-      `open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"`
-    );
+    await $`open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"`.quiet();
   } catch (error) {
     console.error("Failed to open System Preferences:", error);
     // Fallback to opening just Security & Privacy
     try {
-      await execAsync(
-        `open "x-apple.systempreferences:com.apple.preference.security"`
-      );
+      await $`open "x-apple.systempreferences:com.apple.preference.security"`.quiet();
     } catch {
       // Last resort - just open System Preferences
-      await execAsync(`open -a "System Preferences"`);
+      await $`open -a "System Preferences"`.quiet();
     }
   }
 }

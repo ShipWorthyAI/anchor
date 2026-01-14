@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
+
 import type { LayoutAnchor, MonitorAnchor } from "../types.ts";
 import { clampBounds, generateLayoutName } from "../utils.ts";
 
@@ -14,7 +15,7 @@ describe("utils", () => {
 
       const name = generateLayoutName(layout);
 
-      expect(name).toBe("20240115T103045__");
+      expect(name).toBe("20240115_");
     });
 
     it("should handle different timestamps and hashes", () => {
@@ -27,7 +28,7 @@ describe("utils", () => {
 
       const name = generateLayoutName(layout);
 
-      expect(name).toBe("20231225T235959__");
+      expect(name).toBe("20231225_");
     });
   });
 

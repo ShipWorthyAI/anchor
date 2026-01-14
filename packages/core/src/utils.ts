@@ -3,15 +3,15 @@ import type { LayoutAnchor, MonitorAnchor, WindowAnchor } from "./types.ts";
 
 /**
  * Generates an automatic name for a layout state using timestamp and monitor hash.
- * Format: <timestamp>__<monitorHash>
+ * Format: <timestamp>_<monitorHash>
  */
 export function generateLayoutName(layout: LayoutAnchor): string {
   const timestamp = layout.timestamp
     .toISOString()
-    .replace(/[:.-]/g, "")
-    .slice(0, 15); // YYYYMMDDTHHMMSS
+    .split("T")[0]!
+    .replace(/-/g, "");
 
-  return `${timestamp}__${hashMonitorAnchors(layout.monitors)}`;
+  return `${timestamp}_${hashMonitorAnchors(layout.monitors)}`;
 }
 
 /**

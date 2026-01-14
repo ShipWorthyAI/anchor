@@ -1,4 +1,4 @@
-import { execa } from "execa";
+import { $ } from "bun";
 import { z } from "zod/v4";
 import type { MonitorAnchor } from "./types.ts";
 
@@ -68,12 +68,9 @@ interface RawScreenData {
  */
 export async function getMonitorAnchors(): Promise<MonitorAnchor[]> {
   try {
-    const { stdout } = await execa("osascript", [
-      "-l",
-      "JavaScript",
-      "-e",
-      GET_SCREENS_JXA,
-    ]);
+    const result =
+      await $`osascript -l JavaScript -e ${GET_SCREENS_JXA}`.quiet();
+    const stdout = result.text().trim();
 
     const rawScreens = JSON.parse(stdout) as RawScreenData[];
 
@@ -154,23 +151,14 @@ export function getMonitorAnchorByCoordinates(
 export function hashMonitorAnchors(monitors: MonitorAnchor[]): string {
   if (!monitors.length) return "";
 
-  // Sort monitors by ID for consistent hashing
-  const sortedMonitors = [...monitors].sort((a, b) => a.id.localeCompare(b.id));
-
   // Create a string representation of the monitor setup
-  const monitorSignature = sortedMonitors
+  const monitorSignature = monitors
     .map(
       (monitor) =>
         `${monitor.id}:${monitor.width}x${monitor.height}@${monitor.x},${monitor.y}`
     )
+    .sort()
     .join("|");
 
-  // Simple hash function (djb2 algorithm)
-  let hash = 5381;
-  for (let i = 0; i < monitorSignature.length; i++) {
-    hash = (hash << 5) + hash + monitorSignature.charCodeAt(i);
-  }
-
-  // Convert to positive hex string
-  return Math.abs(hash).toString(16);
+  return Bun.hash.xxHash32(monitorSignature).toString(16);
 }

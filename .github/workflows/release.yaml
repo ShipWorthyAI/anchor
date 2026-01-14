@@ -12,40 +12,43 @@ permissions:
   contents: read # for checkout
 
 jobs:
-  setup:
-    uses: ./.github/workflows/setup.yaml
-    secrets: inherit
-
   test:
     name: Test
-    needs: [setup]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      - name: Setup
-        uses: ./.github/actions/setup
+      - name: Install bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install
+
+      - name: Typecheck
+        run: bun run typecheck
 
       - name: Lint
-        run: yarn lint
+        run: bun run lint
 
-      - name: Unit tests
-        run: yarn test
+      - name: Test
+        run: bun run test
 
   build:
     name: Build
-    needs: [setup]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@6
 
-      - name: Setup
-        uses: ./.github/actions/setup
+      - name: Install bun
+        uses: oven-sh/setup-bun@v2
 
-      - name: Build
-        run: yarn build
+      - name: Install dependencies
+        run: bun install
+
+      - name: Typecheck
+        run: bun run build
 
   publish:
     name: Publish
@@ -60,22 +63,24 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      - name: Setup
-        uses: ./.github/actions/setup
+      - name: Install bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install
 
       - name: Build
-        run: yarn build
+        run: bun run build
 
       - name: Create Release Pull Request or Publish to NPM
         id: changesets
         uses: changesets/action@v1
         with:
-          publish: yarn release
+          publish: bun run release
           commit: 'ci: release packages'
           title: 'ci: release packages'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 

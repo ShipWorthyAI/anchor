@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
+
 import {
   getMonitorAnchorByCoordinates,
   hashMonitorAnchors,
@@ -72,7 +73,7 @@ describe("monitors", () => {
     });
 
     it("should generate same hash regardless of monitor order", () => {
-      const monitors1: MonitorAnchor[] = [
+      const monitors1 = [
         {
           id: "monitor1",
           name: "Primary",
@@ -95,10 +96,8 @@ describe("monitors", () => {
         },
       ];
 
-      const monitors2: MonitorAnchor[] = [monitors1[1], monitors1[0]]; // Reversed order
-
       const hash1 = hashMonitorAnchors(monitors1);
-      const hash2 = hashMonitorAnchors(monitors2);
+      const hash2 = hashMonitorAnchors(monitors1.toReversed());
 
       expect(hash1).toBe(hash2);
     });

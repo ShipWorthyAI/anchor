@@ -82,7 +82,7 @@ function RestoreCommand({ name, dryRun, verbose }: RestoreCommandProps) {
 
           if (layouts.length === 1) {
             // Only one layout, use it directly
-            await handleLayoutSelected(layouts[0]);
+            await handleLayoutSelected(layouts[0]!);
           } else {
             // Multiple layouts, let user select
             setState({ status: "select_layout", layouts });

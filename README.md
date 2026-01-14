@@ -26,39 +26,42 @@ git clone https://github.com/lottamus/anchor.git
 cd anchor
 
 # Install dependencies
-yarn install
+bun install
 
 # Build all packages
-yarn build
+bun run build
 ```
 
 ## Usage
 
 ```bash
 # Save current window anchors (positions & sizes)
-yarn anchor save <name>
+bun anchor save <name>
 
 # List saved anchors
-yarn anchor list
+bun anchor list
+
+# List a specific saved anchor
+bun anchor list <name>
 
 # Restore a saved anchor
-yarn anchor restore <name>
+bun anchor restore <name>
 
 # Remove a saved anchor
-yarn anchor remove <name>
+bun anchor remove <name>
 ```
 
 ### Scripts
 
-Run all commands **from the repo root** (Yarn Workspaces / Turborepo will fan-out):
+Run all commands **from the repo root**:
 
 | Script | What it does |
 |--------|--------------|
-| `yarn dev`        | Watch-mode build of all packages |
-| `yarn build`      | Production build (via **tsup**) |
-| `yarn lint`       | Lint all packages with **Biome** |
-| `yarn test`       | Run unit tests with **Vitest** |
-| `yarn clean`      | Wipe previous builds |
+| `bun run build`      | Production build |
+| `bun lint`       | Lint all packages |
+| `bun typecheck`       | Lint all packages |
+| `bun test`       | Run unit tests |
+| `bun clean`      | Wipe previous builds |
 
 
 ## Troubleshooting
@@ -66,7 +69,7 @@ Run all commands **from the repo root** (Yarn Workspaces / Turborepo will fan-ou
 ### Requirements
 
 • macOS 13 or later (uses AppleScript in Phase 1).  
-• Node.js 22+.  (Other versions may work but are not CI-tested.)  
+• Bun 1.3+.  (Other versions may work but are not CI-tested.)  
 • Full disk-access / accessibility permissions if prompted the first time you manipulate windows.
 
 ### macOS Permission Required
@@ -86,8 +89,8 @@ Note: If running from VS Code's integrated terminal, you'll need to grant permis
 Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full guidelines (Coming soon).
 
 1. Fork & clone this repo.
-2. `yarn install` – install dependencies.
-3. Follow the existing coding style (`biome.json`).  Auto-fix with `yarn lint.fix`.
+2. `bun install` – install dependencies.
+3. Follow the existing coding style (`biome.json`).  Auto-fix with `bun lint.fix`.
 4. Add/adjust unit tests in the affected package.
 5. Create a PR – CI must be green.
 

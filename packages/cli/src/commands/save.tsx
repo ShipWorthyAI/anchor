@@ -97,7 +97,7 @@ function SaveCommand({ name, dryRun, verbose }: SaveCommandProps) {
         setState({ status: "saving", message: "Getting current windows..." });
 
         // 2. Get current windows
-        const windows = await getWindowAnchors();
+        const windows = await getWindowAnchors(monitors);
 
         setState({
           status: "saving",

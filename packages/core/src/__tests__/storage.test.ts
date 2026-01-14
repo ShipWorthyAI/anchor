@@ -1,28 +1,58 @@
-import * as os from "node:os";
-import fs from "fs-extra";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  mock,
+  spyOn,
+} from "bun:test";
 import { list, load, remove, save } from "../storage.ts";
 import type { LayoutAnchor, MonitorAnchor, WindowAnchor } from "../types.ts";
 
-// Mock fs-extra
-vi.mock("fs-extra", async (importOriginal) => ({
-  ...(await importOriginal()),
+// Mock node:fs/promises
+const mockMkdir = mock<() => Promise<void>>(() => Promise.resolve());
+const mockReaddir = mock<() => Promise<string[]>>(() => Promise.resolve([]));
+const mockUnlink = mock<() => Promise<void>>(() => Promise.resolve());
 
-  default: {
-    ensureDir: vi.fn(),
-    writeJSON: vi.fn(),
-    readJSON: vi.fn(),
-    pathExists: vi.fn(),
-    readdir: vi.fn(),
-    remove: vi.fn(),
-  },
+mock.module("node:fs/promises", () => ({
+  mkdir: mockMkdir,
+  readdir: mockReaddir,
+  unlink: mockUnlink,
 }));
 
 // Mock os.homedir
-vi.mock("node:os", async (importOriginal) => ({
-  ...(await importOriginal()),
-  homedir: vi.fn(),
+const mockHomedir = mock(() => "/mock/home");
+mock.module("node:os", () => ({
+  homedir: mockHomedir,
 }));
+
+// Mock Bun.file and Bun.write
+const mockFileExists = mock<() => Promise<boolean>>(() =>
+  Promise.resolve(false)
+);
+// biome-ignore lint/suspicious/noExplicitAny: mock return type
+const mockFileJson = mock<() => Promise<any>>(() => Promise.resolve({}));
+const mockBunWrite = mock<() => Promise<number>>(() => Promise.resolve(0));
+
+// Store mock file for inspection
+let lastWrittenPath = "";
+let lastWrittenContent = "";
+
+// Override Bun globals
+Bun.file = mock((path: string) => ({
+  exists: mockFileExists,
+  json: mockFileJson,
+  path,
+  // biome-ignore lint/suspicious/noExplicitAny: mock return type
+})) as any;
+
+Bun.write = mock((path: string | URL, content: string) => {
+  lastWrittenPath = path.toString();
+  lastWrittenContent = content;
+  return mockBunWrite();
+  // biome-ignore lint/suspicious/noExplicitAny: mock return type
+}) as any;
 
 // Sample test data
 const sampleMonitor: MonitorAnchor = {
@@ -61,54 +91,63 @@ const mockHomeDirPath = "/mock/home";
 
 describe("storage", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(os.homedir).mockReturnValue(mockHomeDirPath);
+    mockMkdir.mockClear();
+    mockReaddir.mockClear();
+    mockUnlink.mockClear();
+    mockFileExists.mockClear();
+    mockFileJson.mockClear();
+    mockBunWrite.mockClear();
+    mockHomedir.mockReturnValue(mockHomeDirPath);
+    lastWrittenPath = "";
+    lastWrittenContent = "";
   });
 
   afterEach(() => {
-    vi.restoreAllMocks();
+    mockMkdir.mockReset();
+    mockReaddir.mockReset();
+    mockUnlink.mockReset();
+    mockFileExists.mockReset();
+    mockFileJson.mockReset();
+    mockBunWrite.mockReset();
   });
 
   describe("save", () => {
     it("should save a layout state to disk", async () => {
-      vi.mocked(fs.ensureDir).mockResolvedValue(undefined);
-      vi.mocked(fs.writeJSON).mockResolvedValue(undefined);
+      mockMkdir.mockResolvedValue(undefined);
+      mockBunWrite.mockResolvedValue(0);
 
       await save(sampleLayout);
 
-      expect(fs.ensureDir).toHaveBeenCalledWith(
-        `${mockHomeDirPath}/.anchor/states`
+      expect(mockMkdir).toHaveBeenCalledWith(
+        `${mockHomeDirPath}/.anchor/states`,
+        { recursive: true }
       );
-      expect(fs.writeJSON).toHaveBeenCalledWith(
-        `${mockHomeDirPath}/.anchor/states/test-layout.json`,
-        {
-          ...sampleLayout,
-          timestamp: "2024-01-01T12:00:00.000Z",
-        },
-        { spaces: 2 }
+      expect(lastWrittenPath).toBe(
+        `${mockHomeDirPath}/.anchor/states/test-layout.json`
       );
+      const writtenData = JSON.parse(lastWrittenContent);
+      expect(writtenData).toEqual({
+        ...sampleLayout,
+        timestamp: "2024-01-01T12:00:00.000Z",
+      });
     });
 
     it("should generate auto name if layout name is empty", async () => {
-      vi.mocked(fs.ensureDir).mockResolvedValue(undefined);
-      vi.mocked(fs.writeJSON).mockResolvedValue(undefined);
+      mockMkdir.mockResolvedValue(undefined);
+      mockBunWrite.mockResolvedValue(0);
 
       const layoutWithoutName = { ...sampleLayout, name: "" };
       await save(layoutWithoutName);
 
-      expect(fs.writeJSON).toHaveBeenCalledWith(
-        expect.stringMatching(
-          new RegExp(`${mockHomeDirPath}/.anchor/states/.+\\.json`)
-        ),
-        expect.objectContaining({
-          name: expect.stringMatching(/^\d{8}T\d{6}__11da8afcf$/),
-        }),
-        { spaces: 2 }
+      expect(lastWrittenPath).toMatch(
+        new RegExp(`${mockHomeDirPath}/.anchor/states/.+\\.json`)
       );
+      const writtenData = JSON.parse(lastWrittenContent);
+      expect(writtenData.name).toMatch(/^\d{8}_f8dedd8$/);
     });
 
     it("should handle file system errors", async () => {
-      vi.mocked(fs.ensureDir).mockRejectedValue(new Error("Permission denied"));
+      mockMkdir.mockRejectedValue(new Error("Permission denied"));
 
       await expect(save(sampleLayout)).rejects.toThrow("Permission denied");
     });
@@ -121,25 +160,19 @@ describe("storage", () => {
         timestamp: "2024-01-01T12:00:00.000Z",
       };
 
-      // @ts-expect-error
-      vi.mocked(fs.pathExists).mockResolvedValue(true);
-      vi.mocked(fs.readJSON).mockResolvedValue(jsonData);
+      mockFileExists.mockResolvedValue(true);
+      mockFileJson.mockResolvedValue(jsonData);
 
       const result = await load("test-layout");
 
-      expect(fs.pathExists).toHaveBeenCalledWith(
-        `${mockHomeDirPath}/.anchor/states/test-layout.json`
-      );
-      expect(fs.readJSON).toHaveBeenCalledWith(
-        `${mockHomeDirPath}/.anchor/states/test-layout.json`
-      );
+      expect(mockFileExists).toHaveBeenCalled();
+      expect(mockFileJson).toHaveBeenCalled();
       expect(result).toEqual(sampleLayout);
       expect(result.timestamp).toBeInstanceOf(Date);
     });
 
     it("should throw error if layout state does not exist", async () => {
-      // @ts-expect-error
-      vi.mocked(fs.pathExists).mockResolvedValue(false);
+      mockFileExists.mockResolvedValue(false);
 
       await expect(load("non-existent")).rejects.toThrow(
         "Layout state 'non-existent' not found"
@@ -147,9 +180,8 @@ describe("storage", () => {
     });
 
     it("should handle invalid JSON data", async () => {
-      // @ts-expect-error
-      vi.mocked(fs.pathExists).mockResolvedValue(true);
-      vi.mocked(fs.readJSON).mockResolvedValue({ invalid: "data" });
+      mockFileExists.mockResolvedValue(true);
+      mockFileJson.mockResolvedValue({ invalid: "data" });
 
       await expect(load("invalid-layout")).rejects.toThrow();
     });
@@ -169,28 +201,29 @@ describe("storage", () => {
         monitorHash: "xyz789",
       };
 
-      vi.mocked(fs.ensureDir).mockResolvedValue(undefined);
+      mockMkdir.mockResolvedValue(undefined);
 
-      // @ts-expect-error
-      vi.mocked(fs.readdir).mockResolvedValue([
+      mockReaddir.mockResolvedValue([
         "layout1.json",
         "layout2.json",
         "other.txt",
       ]);
-      vi.mocked(fs.readJSON).mockResolvedValueOnce(layout1JSON);
-      vi.mocked(fs.readJSON).mockResolvedValueOnce(layout2JSON);
+      mockFileJson
+        .mockResolvedValueOnce(layout1JSON)
+        .mockResolvedValueOnce(layout2JSON);
 
       const result = await list();
 
-      expect(fs.ensureDir).toHaveBeenCalledWith(
-        `${mockHomeDirPath}/.anchor/states`
+      expect(mockMkdir).toHaveBeenCalledWith(
+        `${mockHomeDirPath}/.anchor/states`,
+        { recursive: true }
       );
-      expect(fs.readdir).toHaveBeenCalledWith(
+      expect(mockReaddir).toHaveBeenCalledWith(
         `${mockHomeDirPath}/.anchor/states`
       );
       expect(result).toHaveLength(2);
-      expect(result[0].name).toBe("layout2"); // Newer first
-      expect(result[1].name).toBe("layout1");
+      expect(result[0]?.name).toBe("layout2"); // Newer first
+      expect(result[1]?.name).toBe("layout1");
     });
 
     it("should list layout states filtered by monitor hash", async () => {
@@ -205,17 +238,16 @@ describe("storage", () => {
         timestamp: "2024-01-02T12:00:00.000Z",
       };
 
-      vi.mocked(fs.ensureDir).mockResolvedValue(undefined);
-      // @ts-expect-error
-      vi.mocked(fs.readdir).mockResolvedValue(["layout1.json", "layout2.json"]);
-      vi.mocked(fs.readJSON)
+      mockMkdir.mockResolvedValue(undefined);
+      mockReaddir.mockResolvedValue(["layout1.json", "layout2.json"]);
+      mockFileJson
         .mockResolvedValueOnce(layout1JSON)
         .mockResolvedValueOnce(layout2JSON);
 
       const result = await list({ monitors: [sampleMonitor] });
 
       expect(result).toHaveLength(2);
-      expect(result[0].name).toBe("layout2");
+      expect(result[0]?.name).toBe("layout2");
     });
 
     it("should skip invalid files and log warnings", async () => {
@@ -224,19 +256,18 @@ describe("storage", () => {
         timestamp: "2024-01-01T12:00:00.000Z",
       };
 
-      vi.mocked(fs.ensureDir).mockResolvedValue(undefined);
-      // @ts-expect-error
-      vi.mocked(fs.readdir).mockResolvedValue(["valid.json", "invalid.json"]);
-      vi.mocked(fs.readJSON)
+      mockMkdir.mockResolvedValue(undefined);
+      mockReaddir.mockResolvedValue(["valid.json", "invalid.json"]);
+      mockFileJson
         .mockResolvedValueOnce(validLayout)
         .mockRejectedValueOnce(new Error("Invalid JSON"));
 
-      const consoleSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const consoleSpy = spyOn(console, "warn").mockImplementation(() => {});
 
       const result = await list();
 
       expect(result).toHaveLength(1);
-      expect(result[0].name).toBe("test-layout");
+      expect(result[0]?.name).toBe("test-layout");
       expect(consoleSpy).toHaveBeenCalledWith(
         "Skipping invalid layout file: invalid.json",
         expect.any(Error)
@@ -246,9 +277,8 @@ describe("storage", () => {
     });
 
     it("should return empty array when no files exist", async () => {
-      vi.mocked(fs.ensureDir).mockResolvedValue(undefined);
-      // @ts-expect-error
-      vi.mocked(fs.readdir).mockResolvedValue([]);
+      mockMkdir.mockResolvedValue(undefined);
+      mockReaddir.mockResolvedValue([]);
 
       const result = await list();
 
@@ -258,35 +288,30 @@ describe("storage", () => {
 
   describe("remove", () => {
     it("should remove a layout state from disk", async () => {
-      // @ts-expect-error
-      vi.mocked(fs.pathExists).mockResolvedValue(true);
-      vi.mocked(fs.remove).mockResolvedValue(undefined);
+      mockFileExists.mockResolvedValue(true);
+      mockUnlink.mockResolvedValue(undefined);
 
       await remove("test-layout");
 
-      expect(fs.pathExists).toHaveBeenCalledWith(
-        `${mockHomeDirPath}/.anchor/states/test-layout.json`
-      );
-      expect(fs.remove).toHaveBeenCalledWith(
+      expect(mockFileExists).toHaveBeenCalled();
+      expect(mockUnlink).toHaveBeenCalledWith(
         `${mockHomeDirPath}/.anchor/states/test-layout.json`
       );
     });
 
     it("should throw error if layout state does not exist", async () => {
-      // @ts-expect-error
-      vi.mocked(fs.pathExists).mockResolvedValue(false);
+      mockFileExists.mockResolvedValue(false);
 
       await expect(remove("non-existent")).rejects.toThrow(
         "Layout state 'non-existent' not found"
       );
 
-      expect(fs.remove).not.toHaveBeenCalled();
+      expect(mockUnlink).not.toHaveBeenCalled();
     });
 
     it("should handle file system errors during removal", async () => {
-      // @ts-expect-error
-      vi.mocked(fs.pathExists).mockResolvedValue(true);
-      vi.mocked(fs.remove).mockRejectedValue(new Error("Permission denied"));
+      mockFileExists.mockResolvedValue(true);
+      mockUnlink.mockRejectedValue(new Error("Permission denied"));
 
       await expect(remove("test-layout")).rejects.toThrow("Permission denied");
     });
@@ -300,8 +325,8 @@ describe("storage", () => {
         timestamp: undefined as any,
       };
 
-      vi.mocked(fs.ensureDir).mockResolvedValue(undefined);
-      vi.mocked(fs.writeJSON).mockResolvedValue(undefined);
+      mockMkdir.mockResolvedValue(undefined);
+      mockBunWrite.mockResolvedValue(0);
 
       await expect(save(layoutWithoutTimestamp)).rejects.toThrow();
     });
@@ -313,8 +338,8 @@ describe("storage", () => {
         monitors: [{ ...sampleMonitor, width: "invalid" as any }],
       };
 
-      vi.mocked(fs.ensureDir).mockResolvedValue(undefined);
-      vi.mocked(fs.writeJSON).mockResolvedValue(undefined);
+      mockMkdir.mockResolvedValue(undefined);
+      mockBunWrite.mockResolvedValue(0);
 
       await expect(save(layoutWithInvalidMonitor)).rejects.toThrow();
     });
@@ -326,8 +351,8 @@ describe("storage", () => {
         windows: [{ ...sampleWindow, x: "invalid" as any }],
       };
 
-      vi.mocked(fs.ensureDir).mockResolvedValue(undefined);
-      vi.mocked(fs.writeJSON).mockResolvedValue(undefined);
+      mockMkdir.mockResolvedValue(undefined);
+      mockBunWrite.mockResolvedValue(0);
 
       await expect(save(layoutWithInvalidWindow)).rejects.toThrow();
     });

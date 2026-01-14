@@ -4,7 +4,7 @@ import {
   getMonitorAnchorByCoordinates,
   getMonitorAnchors,
 } from "./monitors.ts";
-import type { WindowAnchor } from "./types.ts";
+import type { MonitorAnchor, WindowAnchor } from "./types.ts";
 import { clampBounds, parseCSVLine } from "./utils.ts";
 
 export const WindowAnchorSchema = z.object({
@@ -21,12 +21,7 @@ export const WindowAnchorSchema = z.object({
   monitorId: z.string(),
 });
 
-/**
- * Get the list of currently open windows using AppleScript
- * @returns Promise resolving to array of WindowAnchor objects
- */
-export async function getWindowAnchors(): Promise<WindowAnchor[]> {
-  const script = `
+const GET_WINDOWS_JXA = `
 tell application "System Events"
   set outputLines to {}
   repeat with proc in (every process whose background only is false)
@@ -78,25 +73,34 @@ tell application "System Events"
   
   return output
 end tell
-  `.trim();
+  `;
+
+/**
+ * Get the list of currently open windows using AppleScript
+ * @returns Promise resolving to array of WindowAnchor objects
+ */
+export async function getWindowAnchors(
+  monitors?: MonitorAnchor[]
+): Promise<WindowAnchor[]> {
+  const monitorsToUse = monitors ? monitors : await getMonitorAnchors();
 
   try {
-    const result = await runAppleScript(script);
+    const result = await runAppleScript(GET_WINDOWS_JXA.trim());
     const windows = parseWindowData(result);
 
     // Assign proper monitorId based on window coordinates
-    const monitors = await getMonitorAnchors();
     for (const window of windows) {
       const monitor = getMonitorAnchorByCoordinates(
         window.x,
         window.y,
-        monitors
+        monitorsToUse
       );
       if (monitor) {
         window.monitorId = monitor.id;
-      } else if (monitors.length > 0) {
+      } else if (monitorsToUse.length > 0) {
         // Fallback to primary monitor or first monitor if coordinates don't match
-        const primaryMonitor = monitors.find((m) => m.isPrimary) || monitors[0];
+        const primaryMonitor =
+          monitorsToUse.find((m) => m.isPrimary) || monitorsToUse[0]!;
         window.monitorId = primaryMonitor.id;
       }
     }
@@ -129,7 +133,7 @@ export async function applyWindowAnchors(
       // Find the target monitor for this window
       const targetMonitor =
         getMonitorAnchorByCoordinates(window.x, window.y, monitors) ||
-        monitors[0];
+        monitors[0]!;
 
       // Clamp the window bounds to ensure it stays on screen
       const clampedBounds = clampBounds(window, targetMonitor);
@@ -209,10 +213,10 @@ function parseWindowData(rawData: string): WindowAnchor[] {
           id: `${pid}-${title}`, // Simple ID generation
           title: title,
           appName: appName,
-          x: Number.parseInt(x, 10) || 0,
-          y: Number.parseInt(y, 10) || 0,
-          width: Number.parseInt(width, 10) || 100,
-          height: Number.parseInt(height, 10) || 100,
+          x: Number.parseInt(x!, 10) || 0,
+          y: Number.parseInt(y!, 10) || 0,
+          width: Number.parseInt(width!, 10) || 100,
+          height: Number.parseInt(height!, 10) || 100,
           isMinimized: isMinimized === "true",
           isMaximized: isMaximized === "true",
           isVisible: isVisible === "true",

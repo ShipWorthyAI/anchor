@@ -1,26 +1,32 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import * as applescript from "../applescript.ts";
+import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import {
   checkPermission,
   getExecutableName,
   getPermissionInstructions,
 } from "../permissions.ts";
 
-// Mock modules
-vi.mock("../applescript.ts");
-vi.mock("node:child_process");
+// Mock applescript module
+const mockRunAppleScript = mock(() => Promise.resolve("true"));
+
+mock.module("../applescript.ts", () => ({
+  runAppleScript: mockRunAppleScript,
+}));
 
 describe("permissions", () => {
   describe("checkPermission", () => {
+    beforeEach(() => {
+      mockRunAppleScript.mockClear();
+    });
+
     it("should return true when AppleScript runs successfully", async () => {
-      vi.mocked(applescript.runAppleScript).mockResolvedValueOnce("true");
+      mockRunAppleScript.mockResolvedValueOnce("true");
 
       const result = await checkPermission();
       expect(result).toBe(true);
     });
 
     it("should return false when assistive access error occurs", async () => {
-      vi.mocked(applescript.runAppleScript).mockRejectedValueOnce(
+      mockRunAppleScript.mockRejectedValueOnce(
         new Error(
           "System Events got an error: osascript is not allowed assistive access"
         )
@@ -31,7 +37,7 @@ describe("permissions", () => {
     });
 
     it("should return false when not allowed error occurs", async () => {
-      vi.mocked(applescript.runAppleScript).mockRejectedValueOnce(
+      mockRunAppleScript.mockRejectedValueOnce(
         new Error(
           "execution error: System Events got an error: anchor is not allowed"
         )
@@ -43,7 +49,7 @@ describe("permissions", () => {
 
     it("should rethrow non-permission errors", async () => {
       const otherError = new Error("Some other error");
-      vi.mocked(applescript.runAppleScript).mockRejectedValueOnce(otherError);
+      mockRunAppleScript.mockRejectedValueOnce(otherError);
 
       await expect(checkPermission()).rejects.toThrow(otherError);
     });

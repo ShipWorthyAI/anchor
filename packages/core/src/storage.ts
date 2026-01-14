@@ -1,6 +1,6 @@
+import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import fs from "fs-extra";
 import { z } from "zod/v4";
 import { hashMonitorAnchors, MonitorAnchorSchema } from "./monitors.ts";
 import type { LayoutAnchor, MonitorAnchor } from "./types.ts";
@@ -31,7 +31,7 @@ function getStatesDirectory(): string {
  */
 async function ensureStatesDirectory(): Promise<void> {
   const statesDir = getStatesDirectory();
-  await fs.ensureDir(statesDir);
+  await fs.mkdir(statesDir, { recursive: true });
 }
 
 /**
@@ -79,7 +79,7 @@ export async function save(layout: LayoutAnchor): Promise<void> {
 
   // Write to file
   const filePath = getStatePath(name);
-  await fs.writeJSON(filePath, validatedData, { spaces: 2 });
+  await Bun.write(filePath, JSON.stringify(validatedData, null, 2));
 }
 
 /**
@@ -92,12 +92,13 @@ export async function load(name: string): Promise<LayoutAnchor> {
   const filePath = getStatePath(name);
 
   // Check if file exists
-  if (!(await fs.pathExists(filePath))) {
+  const file = Bun.file(filePath);
+  if (!(await file.exists())) {
     throw new Error(`Layout state '${name}' not found`);
   }
 
   // Read and validate the JSON data
-  const jsonData = await fs.readJSON(filePath);
+  const jsonData = await file.json();
   const validatedData = LayoutAnchorSchema.parse(jsonData);
 
   // Convert back to LayoutAnchor format
@@ -129,7 +130,8 @@ export async function list(filter?: {
   for (const file of jsonFiles) {
     try {
       const filePath = path.join(statesDir, file);
-      const jsonData = await fs.readJSON(filePath);
+      const bunFile = Bun.file(filePath);
+      const jsonData = await bunFile.json();
       const validatedData = LayoutAnchorSchema.parse(jsonData);
       const layout = deserializeLayout(validatedData);
       const layoutHash = hashMonitorAnchors(layout.monitors);
@@ -163,10 +165,11 @@ export async function remove(name: string): Promise<void> {
   const filePath = getStatePath(name);
 
   // Check if file exists
-  if (!(await fs.pathExists(filePath))) {
+  const file = Bun.file(filePath);
+  if (!(await file.exists())) {
     throw new Error(`Layout state '${name}' not found`);
   }
 
   // Remove the file
-  await fs.remove(filePath);
+  await fs.unlink(filePath);
 }
