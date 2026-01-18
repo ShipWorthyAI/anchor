@@ -57,9 +57,7 @@ type Props<V> = {
 
 function Indicator({ isSelected = false }: { isSelected: boolean }) {
   return (
-    <Box marginRight={1}>
-      {isSelected ? <Text color="blue">👆</Text> : <Text> </Text>}
-    </Box>
+    <Box>{isSelected ? <Text color="blue">👉</Text> : <Text>{"  "}</Text>}</Box>
   );
 }
 
@@ -70,7 +68,12 @@ function Item({
   isSelected: boolean;
   label: string;
 }) {
-  return <Text color={isSelected ? "blue" : undefined}>{label}</Text>;
+  return (
+    <Text underline={isSelected} color={isSelected ? "blue" : undefined}>
+      {" "}
+      {label}
+    </Text>
+  );
 }
 
 export type Item<V> = {
@@ -207,8 +210,7 @@ export function SelectInput<V>({
         const isSelected = index === selectedIndex;
 
         return (
-          // @ts-expect-error - `key` can't be optional but `item.value` is generic T
-          <Box key={item.key ?? item.value}>
+          <Box key={item.key ?? item.label}>
             {React.createElement(indicatorComponent, { isSelected })}
             {React.createElement(itemComponent, { ...item, isSelected })}
           </Box>
