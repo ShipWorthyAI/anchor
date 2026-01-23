@@ -20,7 +20,7 @@
     "build": "bun build ./src/index.ts --outfile ./dist/index.js --external zod --target bun",
     "publish": "bun publish",
     "clean": "rm -rf dist",
-    "typecheck": "tsc --noEmit",
+    "check": "tsc --noEmit",
     "test": "bun test"
   },
   "dependencies": {

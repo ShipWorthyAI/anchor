@@ -1,4 +1,4 @@
-import type { LayoutAnchor, WindowAnchor } from "@shipworthy/anchor";
+import type { Anchor, AnchorWindow } from "@shipworthy/anchor";
 import { Box, Text } from "ink";
 import Table from "./Table.js";
 
@@ -25,7 +25,7 @@ function AnchorDetailsHeader({
   );
 }
 
-function AnchorDetailsTable({ windows }: { windows: WindowAnchor[] }) {
+function AnchorDetailsTable({ windows }: { windows: AnchorWindow[] }) {
   const data = windows
     .sort((a, b) => {
       const appCompare = a.appName.localeCompare(b.appName);
@@ -75,7 +75,7 @@ function AnchorDetailsTable({ windows }: { windows: WindowAnchor[] }) {
   );
 }
 
-export function AnchorDetails({ anchor }: { anchor: LayoutAnchor }) {
+export function AnchorDetails({ anchor }: { anchor: Anchor }) {
   if (anchor.windows.length === 0) {
     return (
       <Box>
@@ -86,7 +86,7 @@ export function AnchorDetails({ anchor }: { anchor: LayoutAnchor }) {
 
   // Group windows by monitor if we have monitor info
   if (anchor.monitors.length > 0) {
-    const windowsByMonitor = new Map<string, WindowAnchor[]>();
+    const windowsByMonitor = new Map<string, AnchorWindow[]>();
     for (const window of anchor.windows) {
       const existing = windowsByMonitor.get(window.monitorId) || [];
       existing.push(window);

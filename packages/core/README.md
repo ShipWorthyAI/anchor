@@ -1,6 +1,6 @@
 # `@shipworthy/anchor`
 
-TypeScript SDK that powers the [Anchor](https://github.com/lottamus/anchor) ecosystem.  Import it in your own scripts or applications to programmatically query monitors, inspect window positions, and persist/restore layouts.
+TypeScript SDK that powers the [Anchor](https://github.com/shipworthyai/anchor) ecosystem.  Import it in your own scripts or applications to programmatically query monitors, inspect window positions, and persist/restore layouts.
 
 > The SDK is **macOS-only** for now – it relies on AppleScript under the hood.  A cross-platform backend is on the roadmap.
 
@@ -20,10 +20,10 @@ Because we publish ES Modules, make sure your `package.json` has `"type": "modul
 
 ```ts
 import {
-  applyWindowAnchors,
+  restoreAnchorWindows,
   checkPermission,
-  getMonitorAnchors,
-  getWindowAnchors,
+  getMonitors,
+  getWindows,
   list,
   load,
   remove,
@@ -38,8 +38,8 @@ if (!hasPermission) {
 }
 
 // 1. Capture current anchors and save them
-const monitors = await getMonitorAnchors();
-const windows = await getWindowAnchors();
+const monitors = await getMonitors();
+const windows = await getWindows();
 await save({
   name: "my-setup",
   timestamp: new Date(),
@@ -49,7 +49,7 @@ await save({
 
 // 2. Restore later
 const anchor = await load("my-setup");
-await applyWindowAnchors(anchor.windows);
+await restoreAnchorWindows(anchor.windows);
 ```
 
 ### Services

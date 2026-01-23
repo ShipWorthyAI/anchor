@@ -1,61 +1,21 @@
-import type { MonitorAnchor, WindowAnchor } from "@shipworthy/anchor";
 import {
+  Anchor,
   checkPermission,
-  compareWindowAnchors,
-  generateLayoutName,
-  getMonitorAnchors,
-  getWindowAnchors,
-  type LayoutAnchor,
-  list,
-  save,
+  getAnchors,
+  getMonitors,
+  getWindows,
 } from "@shipworthy/anchor";
 import { Command } from "commander";
 import { Box, render, Text, useApp } from "ink";
 import { useEffect, useState } from "react";
 import { AnchorDetails, Spinner, StatusMessage } from "../components/index.ts";
 
-// Check if a layout already exists with the same monitor hash and windows
-async function findExistingLayout(
-  monitors: MonitorAnchor[],
-  windows: WindowAnchor[],
-  name?: string
-): Promise<LayoutAnchor | undefined> {
-  const existingLayouts = await list({
-    monitors,
-    name,
-  });
-
-  for (const existing of existingLayouts) {
-    if (name && existing.name === name) {
-      return existing;
-    }
-
-    // Check if window counts match
-    if (existing.windows.length !== windows.length) {
-      continue;
-    }
-
-    // Check if all windows match (order doesn't matter)
-    const allWindowsMatch = windows.every((window) =>
-      existing.windows.some((existingWindow) =>
-        compareWindowAnchors(window, existingWindow)
-      )
-    );
-
-    if (allWindowsMatch) {
-      return existing;
-    }
-  }
-
-  return undefined;
-}
-
 type SaveState =
   | { status: "checking_permissions" }
   | { status: "no_permission" }
   | { status: "saving"; message: string }
-  | { status: "dry_run"; layout: LayoutAnchor }
-  | { status: "success"; layout: LayoutAnchor; isUpdate: boolean }
+  | { status: "dry_run"; anchor: Anchor }
+  | { status: "success"; anchor: Anchor; isUpdate: boolean }
   | { status: "error"; message: string };
 
 interface SaveCommandProps {
@@ -92,12 +52,12 @@ function SaveCommand({ name, dryRun, verbose }: SaveCommandProps) {
         setState({ status: "saving", message: "Getting current monitors..." });
 
         // 1. Get current monitors
-        const monitors = await getMonitorAnchors();
+        const monitors = await getMonitors();
 
         setState({ status: "saving", message: "Getting current windows..." });
 
         // 2. Get current windows
-        const windows = await getWindowAnchors(monitors);
+        const windows = await getWindows(monitors);
 
         setState({
           status: "saving",
@@ -105,49 +65,41 @@ function SaveCommand({ name, dryRun, verbose }: SaveCommandProps) {
         });
 
         // 3. Check if this layout already exists
-        const existingLayout = await findExistingLayout(
+        const existingAnchors = await getAnchors({
           monitors,
           windows,
-          name
-        );
+          name,
+        });
+        let anchor = existingAnchors[0];
 
-        let layout: LayoutAnchor;
-        const isUpdate = !!existingLayout;
+        const isUpdate = !!anchor;
 
-        if (existingLayout) {
+        if (anchor) {
           // Update existing layout
-          layout = {
-            ...existingLayout,
-            name: name || existingLayout.name,
-            timestamp: new Date(),
-          };
+          anchor.name = name || anchor.name;
+          anchor.timestamp = new Date();
         } else {
           // Create new layout
-          layout = {
-            name: name || "",
+          anchor = new Anchor({
+            name,
             timestamp: new Date(),
             monitors,
             windows,
-          };
-
-          // If no name provided, generate one
-          if (!layout.name) {
-            layout.name = generateLayoutName(layout);
-          }
+          });
         }
 
         if (dryRun || verbose) {
-          setState({ status: "dry_run", layout });
+          setState({ status: "dry_run", anchor });
           return;
         }
 
         setState({ status: "saving", message: "Saving layout..." });
 
         // 4. Save via stateService
-        await save(layout);
+        await anchor.save();
 
         // 5. Success
-        setState({ status: "success", layout, isUpdate });
+        setState({ status: "success", anchor, isUpdate });
       } catch (error) {
         setState({
           status: "error",
@@ -183,7 +135,7 @@ function SaveCommand({ name, dryRun, verbose }: SaveCommandProps) {
             Dry run mode - no changes will be applied.
           </StatusMessage>
 
-          <AnchorDetails anchor={state.layout} />
+          <AnchorDetails anchor={state.anchor} />
         </Box>
       );
 
@@ -194,7 +146,7 @@ function SaveCommand({ name, dryRun, verbose }: SaveCommandProps) {
             Layout {state.isUpdate ? "updated" : "saved"}!
           </StatusMessage>
 
-          <AnchorDetails anchor={state.layout} />
+          <AnchorDetails anchor={state.anchor} />
         </Box>
       );
 

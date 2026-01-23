@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 
-import type { WindowAnchor } from "../types.ts";
-import { applyWindowAnchors, getWindowAnchors } from "../windows.ts";
+import type { AnchorWindow } from "../types.ts";
+import { getWindows, restoreAnchorWindows } from "../windows.ts";
 
 // Mock the applescript module
 const mockRunAppleScript = mock<() => Promise<string>>(() =>
@@ -14,7 +14,7 @@ mock.module("../applescript.ts", () => ({
 
 // Mock the monitorService module
 mock.module("../monitors.ts", () => ({
-  getMonitorAnchors: mock(() =>
+  getMonitors: mock(() =>
     Promise.resolve([
       {
         id: "primary",
@@ -35,9 +35,9 @@ describe("windows", () => {
     mockRunAppleScript.mockClear();
   });
 
-  describe("getWindowAnchors", () => {
+  describe("getWindows", () => {
     describe("batched mode (default)", () => {
-      it("should parse AppleScript output into WindowAnchor objects", async () => {
+      it("should parse AppleScript output into AnchorWindow objects", async () => {
         const mockAppleScriptOutput = `
 Code, 1234, "main.js", 100, 50, 800, 600, false, true, false
 Safari, 5678, "Google", 200, 100, 1000, 700, false, true, true
@@ -46,7 +46,7 @@ Terminal, 9012, "zsh", 300, 150, 600, 400, true, true, false
 
         mockRunAppleScript.mockResolvedValueOnce(mockAppleScriptOutput);
 
-        const result = await getWindowAnchors();
+        const result = await getWindows();
 
         // Batched mode uses a single call
         expect(mockRunAppleScript).toHaveBeenCalledTimes(1);
@@ -99,7 +99,7 @@ Terminal, 9012, "zsh", 300, 150, 600, 400, true, true, false
       it("should handle empty AppleScript output", async () => {
         mockRunAppleScript.mockResolvedValueOnce("");
 
-        const result = await getWindowAnchors();
+        const result = await getWindows();
 
         expect(result).toEqual([]);
       });
@@ -112,7 +112,7 @@ invalid data
 
         mockRunAppleScript.mockResolvedValueOnce(mockAppleScriptOutput);
 
-        const result = await getWindowAnchors();
+        const result = await getWindows();
 
         expect(result).toEqual([]);
       });
@@ -121,7 +121,7 @@ invalid data
         const mockError = new Error("AppleScript failed");
         mockRunAppleScript.mockRejectedValueOnce(mockError);
 
-        await expect(getWindowAnchors()).rejects.toThrow(
+        await expect(getWindows()).rejects.toThrow(
           "Failed to list open windows: AppleScript failed"
         );
       });
@@ -133,7 +133,7 @@ invalid data
 
         mockRunAppleScript.mockResolvedValueOnce(mockAppleScriptOutput);
 
-        const result = await getWindowAnchors();
+        const result = await getWindows();
 
         expect(result).toHaveLength(1);
         expect(result[0]).toEqual({
@@ -167,7 +167,7 @@ Safari,5678`;
           .mockResolvedValueOnce(mockCodeWindows)
           .mockResolvedValueOnce(mockSafariWindows);
 
-        const result = await getWindowAnchors(undefined, { parallel: true });
+        const result = await getWindows(undefined, { parallel: true });
 
         // Parallel mode: 1 call for processes + 1 call per process
         expect(mockRunAppleScript).toHaveBeenCalledTimes(3);
@@ -214,7 +214,7 @@ Safari,5678`;
           .mockResolvedValueOnce(mockCodeWindows)
           .mockRejectedValueOnce(new Error("Process exited")); // Safari fails
 
-        const result = await getWindowAnchors(undefined, { parallel: true });
+        const result = await getWindows(undefined, { parallel: true });
 
         // Should still return windows from successful queries
         expect(result).toHaveLength(1);
@@ -224,7 +224,7 @@ Safari,5678`;
       it("should handle empty process list", async () => {
         mockRunAppleScript.mockResolvedValueOnce("");
 
-        const result = await getWindowAnchors(undefined, { parallel: true });
+        const result = await getWindows(undefined, { parallel: true });
 
         expect(result).toEqual([]);
         expect(mockRunAppleScript).toHaveBeenCalledTimes(1);
@@ -232,8 +232,8 @@ Safari,5678`;
     });
   });
 
-  describe("applyWindowAnchors", () => {
-    const mockWindows: WindowAnchor[] = [
+  describe("restoreAnchorWindows", () => {
+    const mockWindows: AnchorWindow[] = [
       {
         id: "1234-main.js",
         title: "main.js",
@@ -266,7 +266,7 @@ Safari,5678`;
       it("should execute AppleScript for each window in parallel", async () => {
         mockRunAppleScript.mockResolvedValue("");
 
-        await applyWindowAnchors(mockWindows);
+        await restoreAnchorWindows(mockWindows);
 
         // Uses parallel execution - one call per window
         expect(mockRunAppleScript).toHaveBeenCalledTimes(2);
@@ -311,7 +311,7 @@ Safari,5678`;
           .mockResolvedValueOnce("") // First window succeeds
           .mockRejectedValueOnce(new Error("Window not found")); // Second window fails
 
-        await applyWindowAnchors(mockWindows);
+        await restoreAnchorWindows(mockWindows);
 
         expect(consoleWarnSpy).toHaveBeenCalledWith(
           expect.stringContaining(
@@ -327,7 +327,7 @@ Safari,5678`;
       it("should execute a single batched AppleScript for all windows", async () => {
         mockRunAppleScript.mockResolvedValue("");
 
-        await applyWindowAnchors(mockWindows, { parallel: false });
+        await restoreAnchorWindows(mockWindows, { parallel: false });
 
         // Uses batched execution - single call for all windows
         expect(mockRunAppleScript).toHaveBeenCalledTimes(1);
@@ -358,7 +358,7 @@ Safari,5678`;
 
         mockRunAppleScript.mockRejectedValueOnce(new Error("Script failed"));
 
-        await applyWindowAnchors(mockWindows, { parallel: false });
+        await restoreAnchorWindows(mockWindows, { parallel: false });
 
         expect(consoleWarnSpy).toHaveBeenCalledWith(
           expect.stringContaining("Failed to apply window layout")
@@ -369,7 +369,7 @@ Safari,5678`;
     });
 
     it("should clamp window bounds to monitor size", async () => {
-      const oversizedWindow: WindowAnchor = {
+      const oversizedWindow: AnchorWindow = {
         id: "oversized",
         title: "Oversized Window",
         appName: "TestApp",
@@ -385,7 +385,7 @@ Safari,5678`;
 
       mockRunAppleScript.mockResolvedValue("");
 
-      await applyWindowAnchors([oversizedWindow]);
+      await restoreAnchorWindows([oversizedWindow]);
 
       // The window should be clamped to fit within the default monitor (1920x1080)
       expect(mockRunAppleScript).toHaveBeenCalledWith(
@@ -397,7 +397,7 @@ Safari,5678`;
     });
 
     it("should handle empty layout array", async () => {
-      await applyWindowAnchors([]);
+      await restoreAnchorWindows([]);
 
       expect(mockRunAppleScript).not.toHaveBeenCalled();
     });

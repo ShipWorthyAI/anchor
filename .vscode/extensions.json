@@ -7,6 +7,8 @@
     "oven.bun-vscode",
     "mylesmurphy.prettify-ts",
     "yoavbls.pretty-ts-errors",
-    "tamasfe.even-better-toml"
+    "tamasfe.even-better-toml",
+    "rust-lang.rust-analyzer",
+    "tauri-apps.tauri-vscode"
   ]
 }

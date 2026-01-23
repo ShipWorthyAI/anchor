@@ -1,6 +1,6 @@
 # Anchor ⚓️ – macOS Window Layout Manager
 
-<!-- ![anchor banner](https://raw.githubusercontent.com/lottamus/anchor/main/.github/banner.png) -->
+<!-- ![anchor banner](https://raw.githubusercontent.com/shipworthyai/anchor/main/.github/banner.png) -->
 
 Anchor is a **developer-friendly CLI, SDK and Desktop App** that lets you save, list and restore window layouts on macOS.  Whether you regularly switch between a laptop screen and a multi-monitor desk setup, or you simply want to script your ideal workspace, Anchor keeps your windows exactly where you want them.
 
@@ -20,79 +20,87 @@ Anchor is a **developer-friendly CLI, SDK and Desktop App** that lets you save, 
 
 ## Installation
 
+### Desktop App (Recommended)
+
+The desktop app includes the CLI and provides a graphical interface for managing your window layouts.
+
+**Homebrew:**
+
 ```bash
-# Clone the repository
-git clone https://github.com/lottamus/anchor.git
-cd anchor
+brew install shipworthyai/tap/anchor-desktop
+```
 
-# Install dependencies
-bun install
+**Manual Download:**
 
-# Build all packages
-bun run build
+Download the latest `.dmg` from the [GitHub Releases](https://github.com/shipworthyai/anchor/releases) page.
+
+### CLI Only
+
+If you prefer just the command-line interface:
+
+**Homebrew:**
+
+```bash
+brew install shipworthyai/tap/anchor-cli
+```
+
+**npm / bun / pnpm / yarn:**
+
+```bash
+# npm
+npm install -g @shipworthy/anchor-cli
+
+# bun
+bun install -g @shipworthy/anchor-cli
+
+# pnpm
+pnpm add -g @shipworthy/anchor-cli
+
+# yarn
+yarn global add @shipworthy/anchor-cli
 ```
 
 ## Usage
 
 ```bash
 # Save current window anchors (positions & sizes)
-bun anchor save <name>
+anchor save <name>
 
 # List saved anchors
-bun anchor list
+anchor list
 
 # List a specific saved anchor
-bun anchor list <name>
+anchor list <name>
 
 # Restore a saved anchor
-bun anchor restore <name>
+anchor restore <name>
 
 # Remove a saved anchor
-bun anchor remove <name>
+anchor remove <name>
 ```
 
-### Scripts
+## Requirements
 
-Run all commands **from the repo root**:
+- macOS 13 or later
+- Accessibility permissions (see below)
 
-| Script | What it does |
-|--------|--------------|
-| `bun run build`      | Production build |
-| `bun lint`       | Lint all packages |
-| `bun typecheck`       | Lint all packages |
-| `bun test`       | Run unit tests |
-| `bun clean`      | Wipe previous builds |
-
-
-## Troubleshooting
-
-### Requirements
-
-• macOS 13 or later (uses AppleScript in Phase 1).  
-• Bun 1.3+.  (Other versions may work but are not CI-tested.)  
-• Full disk-access / accessibility permissions if prompted the first time you manipulate windows.
-
-### macOS Permission Required
+### macOS Accessibility Permission
 
 Anchor requires permission to access window information through System Events. If you see an error about "assistive access", follow these steps:
 
 1. Open **System Preferences** > **Privacy & Security** > **Accessibility**
 2. Click the lock icon to make changes
-3. Find and add your terminal application (Terminal, iTerm2, or VS Code)
-4. Make sure the checkbox next to your terminal is checked
-5. You may need to restart your terminal for changes to take effect
+3. Add the application that needs access:
+   - **Desktop app:** Add `Anchor.app`
+   - **CLI:** Add your terminal (Terminal, iTerm2, Warp, etc.)
+4. Make sure the checkbox next to the app is checked
+5. You may need to restart the app for changes to take effect
 
-Note: If running from VS Code's integrated terminal, you'll need to grant permission to VS Code itself, not just Terminal.
+> **Note:** If using the CLI from VS Code's integrated terminal, grant permission to VS Code itself.
 
 ## Contributing
 
-Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full guidelines (Coming soon).
-
-1. Fork & clone this repo.
-2. `bun install` – install dependencies.
-3. Follow the existing coding style (`biome.json`).  Auto-fix with `bun lint.fix`.
-4. Add/adjust unit tests in the affected package.
-5. Create a PR – CI must be green.
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full guidelines on setting up the project, running dev servers, testing, linting, and more.
 
 ## License
 

@@ -1,8 +1,8 @@
 import {
-  getMonitorAnchors,
-  type LayoutAnchor,
-  list,
-  load,
+  type Anchor,
+  getAnchor,
+  getAnchors,
+  getMonitors,
 } from "@shipworthy/anchor";
 import { Command } from "commander";
 import { render, useApp } from "ink";
@@ -14,14 +14,10 @@ import {
   StatusMessage,
 } from "../components/index.ts";
 
-function _formatDate(date: Date): string {
-  return `${date.toLocaleDateString()} ${date.toLocaleTimeString()}`;
-}
-
 type ListState =
   | { status: "loading" }
-  | { status: "summary"; layouts: LayoutAnchor[] }
-  | { status: "detailed"; layout: LayoutAnchor }
+  | { status: "summary"; anchors: Anchor[] }
+  | { status: "detailed"; anchor: Anchor }
   | { status: "error"; message: string };
 
 interface ListCommandProps {
@@ -45,23 +41,23 @@ function ListCommand({ name, all }: ListCommandProps) {
     async function run() {
       try {
         if (name) {
-          // Show detailed view for that layout
-          const layout = await load(name);
-          setState({ status: "detailed", layout });
+          // Show detailed view for that anchor
+          const anchor = await getAnchor(name);
+          setState({ status: "detailed", anchor });
           return;
         }
 
         // Otherwise, show summary table
-        let layouts: LayoutAnchor[];
+        let anchors: Anchor[];
 
         if (all) {
-          layouts = await list();
+          anchors = await getAnchors();
         } else {
-          const monitors = await getMonitorAnchors();
-          layouts = await list({ monitors });
+          const monitors = await getMonitors();
+          anchors = await getAnchors({ monitors });
         }
 
-        setState({ status: "summary", layouts });
+        setState({ status: "summary", anchors });
       } catch (error) {
         setState({
           status: "error",
@@ -75,18 +71,18 @@ function ListCommand({ name, all }: ListCommandProps) {
 
   switch (state.status) {
     case "loading":
-      return <Spinner message="Loading layouts..." />;
+      return <Spinner message="Loading anchors..." />;
 
     case "summary":
-      return <AnchorsList anchors={state.layouts} />;
+      return <AnchorsList anchors={state.anchors} />;
 
     case "detailed":
-      return <AnchorDetails anchor={state.layout} />;
+      return <AnchorDetails anchor={state.anchor} />;
 
     case "error":
       return (
         <StatusMessage type="error">
-          Failed to list layouts: {state.message}
+          Failed to list anchors: {state.message}
         </StatusMessage>
       );
   }
@@ -94,7 +90,7 @@ function ListCommand({ name, all }: ListCommandProps) {
 
 export const listCommand = new Command("list")
   .description("List saved window anchors")
-  .argument("[name]", "Layout name to show detailed view")
+  .argument("[name]", "anchor name to show detailed view")
   .option("--all", "List all anchors regardless of monitor configuration")
   .action(async (name: string | undefined, options: { all?: boolean }) => {
     const { waitUntilExit } = render(

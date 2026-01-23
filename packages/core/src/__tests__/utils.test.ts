@@ -1,39 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
-import type { LayoutAnchor, MonitorAnchor } from "../types.ts";
-import { clampBounds, generateLayoutName } from "../utils.ts";
+import type { AnchorMonitor } from "../types.ts";
+import { clampBounds } from "../utils.ts";
 
 describe("utils", () => {
-  describe("generateLayoutName", () => {
-    it("should generate name with timestamp and monitor hash", () => {
-      const layout: LayoutAnchor = {
-        name: "Test Layout",
-        timestamp: new Date("2024-01-15T10:30:45.123Z"),
-        monitors: [],
-        windows: [],
-      };
-
-      const name = generateLayoutName(layout);
-
-      expect(name).toBe("20240115_");
-    });
-
-    it("should handle different timestamps and hashes", () => {
-      const layout: LayoutAnchor = {
-        name: "Another Layout",
-        timestamp: new Date("2023-12-25T23:59:59.999Z"),
-        monitors: [],
-        windows: [],
-      };
-
-      const name = generateLayoutName(layout);
-
-      expect(name).toBe("20231225_");
-    });
-  });
-
   describe("clampBounds", () => {
-    const monitor: MonitorAnchor = {
+    const monitor: AnchorMonitor = {
       id: "monitor1",
       name: "Test Monitor",
       width: 1920,
@@ -92,7 +64,7 @@ describe("utils", () => {
     });
 
     it("should handle monitor with offset position", () => {
-      const offsetMonitor: MonitorAnchor = {
+      const offsetMonitor: AnchorMonitor = {
         ...monitor,
         x: 1920,
         y: 100,

@@ -1,13 +1,13 @@
 import z from "zod/v4";
 import { escapeAppleScriptString, runAppleScript } from "./applescript.ts";
 import {
-  getMonitorAnchorByCoordinates,
-  getMonitorAnchors,
+  type AnchorMonitor,
+  getMonitorByCoordinates,
+  getMonitors,
 } from "./monitors.ts";
-import type { MonitorAnchor, WindowAnchor } from "./types.ts";
 import { clampBounds, parseCSVLine } from "./utils.ts";
 
-export const WindowAnchorSchema = z.object({
+export const AnchorWindowSchema = z.object({
   id: z.string(),
   title: z.string(),
   appName: z.string(),
@@ -20,6 +20,8 @@ export const WindowAnchorSchema = z.object({
   isVisible: z.boolean(),
   monitorId: z.string(),
 });
+
+export type AnchorWindow = z.infer<typeof AnchorWindowSchema>;
 
 // Batched script: fetches all windows from all processes in a single call
 const GET_WINDOWS_BATCHED = `
@@ -146,7 +148,7 @@ end tell
   `.trim();
 }
 
-export interface GetWindowAnchorsOptions {
+export interface GetAnchorWindowsOptions {
   /**
    * If true, uses parallel execution (fetches process list, then queries each process in parallel).
    * If false, uses batched execution (single AppleScript fetches all windows).
@@ -158,7 +160,7 @@ export interface GetWindowAnchorsOptions {
 /**
  * Get windows using batched execution (single AppleScript)
  */
-async function getWindowAnchorsBatched(): Promise<WindowAnchor[]> {
+async function getWindowsBatched(): Promise<AnchorWindow[]> {
   const result = await runAppleScript(GET_WINDOWS_BATCHED.trim());
   return parseWindowData(result);
 }
@@ -166,7 +168,7 @@ async function getWindowAnchorsBatched(): Promise<WindowAnchor[]> {
 /**
  * Get windows using parallel execution (fetch processes, then query each in parallel)
  */
-async function getWindowAnchorsParallel(): Promise<WindowAnchor[]> {
+async function getWindowsParallel(): Promise<AnchorWindow[]> {
   // First, get the list of all foreground processes
   const processesResult = await runAppleScript(GET_PROCESSES.trim());
   const processLines = processesResult
@@ -206,26 +208,26 @@ async function getWindowAnchorsParallel(): Promise<WindowAnchor[]> {
  * @param monitors Optional array of monitors to use for coordinate mapping
  * @param options Configuration options
  * @param options.parallel If true, uses parallel execution. If false (default), uses batched execution.
- * @returns Promise resolving to array of WindowAnchor objects
+ * @returns Promise resolving to array of AnchorWindow objects
  */
-export async function getWindowAnchors(
-  monitors?: MonitorAnchor[],
-  options: GetWindowAnchorsOptions = {}
-): Promise<WindowAnchor[]> {
+export async function getWindows(
+  monitors?: AnchorMonitor[],
+  options: GetAnchorWindowsOptions = {}
+): Promise<AnchorWindow[]> {
   const { parallel = false } = options;
-  const monitorsToUse = monitors ? monitors : await getMonitorAnchors();
+  const monitorsToUse = monitors ? monitors : await getMonitors();
 
   // const start = performance.now();
   // const mode = parallel ? "parallel" : "batched";
 
   try {
     const windows = parallel
-      ? await getWindowAnchorsParallel()
-      : await getWindowAnchorsBatched();
+      ? await getWindowsParallel()
+      : await getWindowsBatched();
 
     // Assign proper monitorId based on window coordinates
     for (const window of windows) {
-      const monitor = getMonitorAnchorByCoordinates(
+      const monitor = getMonitorByCoordinates(
         window.x,
         window.y,
         monitorsToUse
@@ -242,7 +244,7 @@ export async function getWindowAnchors(
 
     // const elapsed = performance.now() - start;
     // console.log(
-    //   `[getWindowAnchors] ${mode} execution found ${windows.length} windows: ${elapsed.toFixed(2)}ms`
+    //   `[getWindows] ${mode} execution found ${windows.length} windows: ${elapsed.toFixed(2)}ms`
     // );
 
     return windows;
@@ -258,24 +260,15 @@ export async function getWindowAnchors(
   }
 }
 
-export interface ApplyWindowAnchorsOptions {
-  /**
-   * If true, uses parallel execution (Promise.all with separate osascript processes).
-   * If false, uses batched execution (single osascript with all commands).
-   * Default: true (parallel)
-   */
-  parallel?: boolean;
-}
-
 /**
  * Generate AppleScript command for positioning a single window
  */
 function generateWindowScript(
-  window: WindowAnchor,
-  monitors: MonitorAnchor[]
+  window: AnchorWindow,
+  monitors: AnchorMonitor[]
 ): string {
   const targetMonitor =
-    getMonitorAnchorByCoordinates(window.x, window.y, monitors) || monitors[0]!;
+    getMonitorByCoordinates(window.x, window.y, monitors) || monitors[0]!;
   const clampedBounds = clampBounds(window, targetMonitor);
   const escapedTitle = escapeAppleScriptString(window.title);
   const escapedAppName = escapeAppleScriptString(window.appName);
@@ -313,11 +306,11 @@ end tell
  * Generate a per-window command block for batched execution (no outer tell block)
  */
 function generateWindowCommandBlock(
-  window: WindowAnchor,
-  monitors: MonitorAnchor[]
+  window: AnchorWindow,
+  monitors: AnchorMonitor[]
 ): string {
   const targetMonitor =
-    getMonitorAnchorByCoordinates(window.x, window.y, monitors) || monitors[0]!;
+    getMonitorByCoordinates(window.x, window.y, monitors) || monitors[0]!;
   const clampedBounds = clampBounds(window, targetMonitor);
   const escapedTitle = escapeAppleScriptString(window.title);
   const escapedAppName = escapeAppleScriptString(window.appName);
@@ -348,12 +341,21 @@ function generateWindowCommandBlock(
     end try`;
 }
 
+export interface restoreAnchorWindowsOptions {
+  /**
+   * If true, uses parallel execution (Promise.all with separate osascript processes).
+   * If false, uses batched execution (single osascript with all commands).
+   * Default: true (parallel)
+   */
+  parallel?: boolean;
+}
+
 /**
  * Apply window layout using parallel execution (Promise.all with separate osascript processes)
  */
-async function applyWindowAnchorsParallel(
-  anchors: WindowAnchor[],
-  monitors: MonitorAnchor[]
+async function restoreAnchorWindowsParallel(
+  anchors: AnchorWindow[],
+  monitors: AnchorMonitor[]
 ): Promise<void> {
   const promises = anchors.map(async (window) => {
     try {
@@ -372,9 +374,9 @@ async function applyWindowAnchorsParallel(
 /**
  * Apply window layout using batched execution (single osascript with all commands)
  */
-async function applyWindowAnchorsBatched(
-  anchors: WindowAnchor[],
-  monitors: MonitorAnchor[]
+async function restoreAnchorWindowsBatched(
+  anchors: AnchorWindow[],
+  monitors: AnchorMonitor[]
 ): Promise<void> {
   const windowCommands = anchors.map((window) =>
     generateWindowCommandBlock(window, monitors)
@@ -395,13 +397,13 @@ end tell
 
 /**
  * Apply a window layout by moving and resizing windows to their specified positions.
- * @param anchors Array of WindowAnchor objects with target positions
+ * @param anchors Array of AnchorWindow objects with target positions
  * @param options Configuration options
  * @param options.parallel If true (default), uses parallel execution. If false, uses batched execution.
  */
-export async function applyWindowAnchors(
-  anchors: WindowAnchor[],
-  options: ApplyWindowAnchorsOptions = {}
+export async function restoreAnchorWindows(
+  anchors: AnchorWindow[],
+  options: restoreAnchorWindowsOptions = {}
 ): Promise<void> {
   const { parallel = true } = options;
 
@@ -410,28 +412,28 @@ export async function applyWindowAnchors(
   }
 
   // Get current monitors to validate bounds
-  const monitors = await getMonitorAnchors();
+  const monitors = await getMonitors();
 
   // const start = performance.now();
   // const mode = parallel ? "parallel" : "batched";
 
   if (parallel) {
-    await applyWindowAnchorsParallel(anchors, monitors);
+    await restoreAnchorWindowsParallel(anchors, monitors);
   } else {
-    await applyWindowAnchorsBatched(anchors, monitors);
+    await restoreAnchorWindowsBatched(anchors, monitors);
   }
 
   // const elapsed = performance.now() - start;
   // console.log(
-  //   `[applyWindowAnchors] ${mode} execution for ${anchors.length} windows: ${elapsed.toFixed(2)}ms`
+  //   `[restoreAnchorWindows] ${mode} execution for ${anchors.length} windows: ${elapsed.toFixed(2)}ms`
   // );
 }
 
 /**
- * Parse the AppleScript output into WindowAnchor objects
+ * Parse the AppleScript output into AnchorWindow objects
  */
-function parseWindowData(rawData: string): WindowAnchor[] {
-  const windows: WindowAnchor[] = [];
+function parseWindowData(rawData: string): AnchorWindow[] {
+  const windows: AnchorWindow[] = [];
 
   // Split by newlines to get individual window records
   const lines = rawData.split("\n").filter((line) => line.trim());
@@ -455,7 +457,7 @@ function parseWindowData(rawData: string): WindowAnchor[] {
           isMaximized,
         ] = parts;
 
-        const windowAnchor = WindowAnchorSchema.parse({
+        const AnchorWindow = AnchorWindowSchema.parse({
           id: `${pid}-${title}`, // Simple ID generation
           title: title,
           appName: appName,
@@ -469,7 +471,7 @@ function parseWindowData(rawData: string): WindowAnchor[] {
           monitorId: "primary", // Will be derived properly later
         });
 
-        windows.push(windowAnchor);
+        windows.push(AnchorWindow);
       }
     } catch (error) {
       console.warn(`Failed to parse window data line: ${line}`, error);
@@ -480,19 +482,31 @@ function parseWindowData(rawData: string): WindowAnchor[] {
 }
 
 // Compare two window anchors based on their properties (excluding id and title)
-export function compareWindowAnchors(
-  a: WindowAnchor,
-  b: WindowAnchor
+export function compareAnchorWindows(
+  a: AnchorWindow,
+  b: AnchorWindow
 ): boolean {
-  return (
-    a.appName === b.appName &&
-    a.x === b.x &&
-    a.y === b.y &&
-    a.width === b.width &&
-    a.height === b.height &&
-    a.isMinimized === b.isMinimized &&
-    a.isMaximized === b.isMaximized &&
-    a.isVisible === b.isVisible &&
-    a.monitorId === b.monitorId
-  );
+  return hashWindow(a) === hashWindow(b);
+}
+
+/**
+ * Creates a deterministic hash from window properties.
+ * This is used to quickly identify if the window configuration has changed.
+ */
+export function hashWindow(window: AnchorWindow): string {
+  return Bun.hash
+    .xxHash32(
+      JSON.stringify({
+        appName: window.appName,
+        x: window.x,
+        y: window.y,
+        width: window.width,
+        height: window.height,
+        isMinimized: window.isMinimized,
+        isMaximized: window.isMaximized,
+        isVisible: window.isVisible,
+        monitorId: window.monitorId,
+      })
+    )
+    .toString(16);
 }

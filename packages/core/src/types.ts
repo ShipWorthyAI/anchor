@@ -1,4 +1,4 @@
-export type MonitorAnchor = {
+export type AnchorMonitor = {
   /** Unique identifier for the monitor */
   id: string;
   /** Display name of the monitor */
@@ -17,7 +17,7 @@ export type MonitorAnchor = {
   scaleFactor: number;
 };
 
-export type WindowAnchor = {
+export type AnchorWindow = {
   /** Unique identifier for the window */
   id: string;
   /** Title of the window */
@@ -42,13 +42,13 @@ export type WindowAnchor = {
   monitorId: string;
 };
 
-export type LayoutAnchor = {
+export type Anchor = {
   /** Human-readable name for this layout */
   name: string;
   /** Timestamp when this layout was saved */
   timestamp: Date;
   /** Configuration of monitors when this layout was saved */
-  monitors: MonitorAnchor[];
+  monitors: AnchorMonitor[];
   /** Window positions and states in this layout */
-  windows: WindowAnchor[];
+  windows: AnchorWindow[];
 };

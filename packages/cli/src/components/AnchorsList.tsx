@@ -1,9 +1,9 @@
-import type { LayoutAnchor } from "@shipworthy/anchor";
+import type { Anchor } from "@shipworthy/anchor";
 import { Box, Text } from "ink";
 import Table from "./Table.js";
 
 interface AnchorsListProps {
-  anchors: LayoutAnchor[];
+  anchors: Anchor[];
 }
 
 type AnchorsListRow = {
@@ -17,9 +17,7 @@ function formatDate(date: Date): string {
   return `${date.toLocaleDateString()} ${date.toLocaleTimeString()}`;
 }
 
-function transformAnchorsToTableData(
-  anchors: LayoutAnchor[]
-): AnchorsListRow[] {
+function transformAnchorsToTableData(anchors: Anchor[]): AnchorsListRow[] {
   return anchors.map((anchor) => ({
     Name: anchor.name,
     Date: formatDate(anchor.timestamp),

@@ -1,4 +1,4 @@
-import { type LayoutAnchor, list, remove } from "@shipworthy/anchor";
+import { Anchor, getAnchors } from "@shipworthy/anchor";
 import { Command } from "commander";
 import { Box, render, Text, useApp } from "ink";
 import { useCallback, useEffect, useState } from "react";
@@ -7,8 +7,8 @@ import { SelectInput } from "../components/SelectInput.tsx";
 
 type RemoveState =
   | { status: "loading" }
-  | { status: "select_layout"; layouts: LayoutAnchor[] }
-  | { status: "no_layouts" }
+  | { status: "select_anchor"; anchors: Anchor[] }
+  | { status: "no_anchors" }
   | { status: "confirm"; name: string }
   | { status: "removing"; name: string }
   | { status: "success"; name: string }
@@ -30,10 +30,10 @@ function RemoveCommand({ name, force }: RemoveCommandProps) {
       : { status: "loading" }
   );
 
-  const performRemove = useCallback(async (layoutName: string) => {
+  const performRemove = useCallback(async (anchorName: string) => {
     try {
-      await remove(layoutName);
-      setState({ status: "success", name: layoutName });
+      await Anchor.remove(anchorName);
+      setState({ status: "success", name: anchorName });
     } catch (error) {
       setState({
         status: "error",
@@ -42,26 +42,26 @@ function RemoveCommand({ name, force }: RemoveCommandProps) {
     }
   }, []);
 
-  // Exit after terminal states are rendered (except select_layout which needs user input)
+  // Exit after terminal states are rendered (except select_anchor which needs user input)
   useEffect(() => {
-    const terminalStates = ["success", "cancelled", "error", "no_layouts"];
+    const terminalStates = ["success", "cancelled", "error", "no_anchors"];
     if (terminalStates.includes(state.status)) {
       const timer = setTimeout(exit, 50);
       return () => clearTimeout(timer);
     }
   }, [state.status, exit]);
 
-  // Load layouts if no name provided
+  // Load anchors if no name provided
   useEffect(() => {
     if (state.status !== "loading") return;
 
-    async function loadLayouts() {
+    async function loadanchors() {
       try {
-        const layouts = await list();
-        if (layouts.length === 0) {
-          setState({ status: "no_layouts" });
+        const anchors = await getAnchors();
+        if (anchors.length === 0) {
+          setState({ status: "no_anchors" });
         } else {
-          setState({ status: "select_layout", layouts });
+          setState({ status: "select_anchor", anchors });
         }
       } catch (error) {
         setState({
@@ -71,7 +71,7 @@ function RemoveCommand({ name, force }: RemoveCommandProps) {
       }
     }
 
-    loadLayouts();
+    loadanchors();
   }, [state.status]);
 
   // If force mode, start removal immediately
@@ -81,13 +81,13 @@ function RemoveCommand({ name, force }: RemoveCommandProps) {
     }
   }, [force, state, performRemove]);
 
-  const handleSelect = (item: { value: LayoutAnchor }) => {
-    const layout = item.value;
+  const handleSelect = (item: { value: Anchor }) => {
+    const anchor = item.value;
     if (force) {
-      setState({ status: "removing", name: layout.name });
-      performRemove(layout.name);
+      setState({ status: "removing", name: anchor.name });
+      performRemove(anchor.name);
     } else {
-      setState({ status: "confirm", name: layout.name });
+      setState({ status: "confirm", name: anchor.name });
     }
   };
 
@@ -105,30 +105,30 @@ function RemoveCommand({ name, force }: RemoveCommandProps) {
 
   switch (state.status) {
     case "loading":
-      return <Spinner message="Loading layouts..." />;
+      return <Spinner message="Loading anchors..." />;
 
-    case "select_layout": {
-      const items = state.layouts.map((layout) => ({
-        label: `${layout.name} (${layout.windows.length} windows, ${layout.timestamp.toLocaleString()})`,
-        value: layout,
+    case "select_anchor": {
+      const items = state.anchors.map((anchor) => ({
+        label: `${anchor.name} (${anchor.windows.length} windows, ${anchor.timestamp.toLocaleString()})`,
+        value: anchor,
       }));
 
       return (
         <Box flexDirection="column" gap={1}>
-          <Text bold>Select a layout to remove:</Text>
+          <Text bold>Select a anchor to remove:</Text>
           <SelectInput items={items} onSelect={handleSelect} />
         </Box>
       );
     }
 
-    case "no_layouts":
-      return <StatusMessage type="info">No saved layouts found.</StatusMessage>;
+    case "no_anchors":
+      return <StatusMessage type="info">No saved anchors found.</StatusMessage>;
 
     case "confirm":
       return (
         <Box flexDirection="column" gap={1}>
           <Text>
-            Are you sure you want to remove layout{" "}
+            Are you sure you want to remove anchor{" "}
             <Text bold color="yellow">
               {state.name}
             </Text>
@@ -146,12 +146,12 @@ function RemoveCommand({ name, force }: RemoveCommandProps) {
       );
 
     case "removing":
-      return <Spinner message={`Removing layout: ${state.name}`} />;
+      return <Spinner message={`Removing anchor: ${state.name}`} />;
 
     case "success":
       return (
         <StatusMessage type="success">
-          Layout removed: {state.name}
+          anchor removed: {state.name}
         </StatusMessage>
       );
 
@@ -161,15 +161,15 @@ function RemoveCommand({ name, force }: RemoveCommandProps) {
     case "error":
       return (
         <StatusMessage type="error">
-          Failed to remove layout: {state.message}
+          Failed to remove anchor: {state.message}
         </StatusMessage>
       );
   }
 }
 
 export const removeCommand = new Command("remove")
-  .description("Remove a saved window layout")
-  .argument("[name]", "Name of the layout to remove (optional)")
+  .description("Remove a saved window anchor")
+  .argument("[name]", "Name of the anchor to remove (optional)")
   .option("-f, --force", "Skip confirmation prompt")
   .action(async (name?: string, options?: { force?: boolean }) => {
     const { waitUntilExit } = render(

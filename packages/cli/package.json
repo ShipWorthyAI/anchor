@@ -15,7 +15,7 @@
   "scripts": {
     "build": "bun build ./src/index.ts --compile --outfile ./dist/anchor --external react-devtools-core --define DEV=false --splitting",
     "clean": "rm -rf dist",
-    "typecheck": "tsc --noEmit",
+    "check": "tsc --noEmit",
     "publish": "bun publish"
   },
   "dependencies": {

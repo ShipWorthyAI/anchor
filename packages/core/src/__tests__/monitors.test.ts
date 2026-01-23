@@ -1,15 +1,12 @@
 import { describe, expect, it } from "bun:test";
 
-import {
-  getMonitorAnchorByCoordinates,
-  hashMonitorAnchors,
-} from "../monitors.ts";
-import type { MonitorAnchor } from "../types.ts";
+import { getMonitorByCoordinates, hashAnchorMonitors } from "../monitors.ts";
+import type { AnchorMonitor } from "../types.ts";
 
 describe("monitors", () => {
-  describe("hashMonitorAnchors", () => {
+  describe("hashAnchorMonitors", () => {
     it("should generate consistent hash for same monitor setup", () => {
-      const monitors: MonitorAnchor[] = [
+      const monitors: AnchorMonitor[] = [
         {
           id: "monitor1",
           name: "Primary Monitor",
@@ -32,15 +29,15 @@ describe("monitors", () => {
         },
       ];
 
-      const hash1 = hashMonitorAnchors(monitors);
-      const hash2 = hashMonitorAnchors(monitors);
+      const hash1 = hashAnchorMonitors(monitors);
+      const hash2 = hashAnchorMonitors(monitors);
 
       expect(hash1).toBe(hash2);
       expect(hash1).toMatch(/^[0-9a-f]+$/); // Should be hex string
     });
 
     it("should generate different hash for different monitor setups", () => {
-      const monitors1: MonitorAnchor[] = [
+      const monitors1: AnchorMonitor[] = [
         {
           id: "monitor1",
           name: "Primary Monitor",
@@ -53,7 +50,7 @@ describe("monitors", () => {
         },
       ];
 
-      const monitors2: MonitorAnchor[] = [
+      const monitors2: AnchorMonitor[] = [
         {
           id: "monitor1",
           name: "Primary Monitor",
@@ -66,8 +63,8 @@ describe("monitors", () => {
         },
       ];
 
-      const hash1 = hashMonitorAnchors(monitors1);
-      const hash2 = hashMonitorAnchors(monitors2);
+      const hash1 = hashAnchorMonitors(monitors1);
+      const hash2 = hashAnchorMonitors(monitors2);
 
       expect(hash1).not.toBe(hash2);
     });
@@ -96,15 +93,15 @@ describe("monitors", () => {
         },
       ];
 
-      const hash1 = hashMonitorAnchors(monitors1);
-      const hash2 = hashMonitorAnchors(monitors1.toReversed());
+      const hash1 = hashAnchorMonitors(monitors1);
+      const hash2 = hashAnchorMonitors(monitors1.toReversed());
 
       expect(hash1).toBe(hash2);
     });
   });
 
-  describe("getMonitorAnchorByCoordinates", () => {
-    const builtInDisplay: MonitorAnchor = {
+  describe("getMonitorByCoordinates", () => {
+    const builtInDisplay: AnchorMonitor = {
       id: "1",
       name: "Built-in Retina Display",
       width: 1728,
@@ -115,7 +112,7 @@ describe("monitors", () => {
       scaleFactor: 2,
     };
 
-    const lgUltraFine: MonitorAnchor = {
+    const lgUltraFine: AnchorMonitor = {
       id: "2",
       name: "LG UltraFine",
       width: 3200,
@@ -129,66 +126,44 @@ describe("monitors", () => {
     const monitors = [builtInDisplay, lgUltraFine];
 
     it("should return null for empty monitors array", () => {
-      expect(getMonitorAnchorByCoordinates(100, 100, [])).toBeNull();
+      expect(getMonitorByCoordinates(100, 100, [])).toBeNull();
     });
 
     it("should find monitor when coordinates are inside bounds", () => {
       // Inside Built-in Retina Display
-      expect(getMonitorAnchorByCoordinates(100, 100, monitors)).toBe(
-        builtInDisplay
-      );
-      expect(getMonitorAnchorByCoordinates(0, 0, monitors)).toBe(
-        builtInDisplay
-      );
-      expect(getMonitorAnchorByCoordinates(1000, 500, monitors)).toBe(
-        builtInDisplay
-      );
+      expect(getMonitorByCoordinates(100, 100, monitors)).toBe(builtInDisplay);
+      expect(getMonitorByCoordinates(0, 0, monitors)).toBe(builtInDisplay);
+      expect(getMonitorByCoordinates(1000, 500, monitors)).toBe(builtInDisplay);
 
       // Inside LG UltraFine
-      expect(getMonitorAnchorByCoordinates(-1907, 31, monitors)).toBe(
-        lgUltraFine
-      );
-      expect(getMonitorAnchorByCoordinates(-3200, -683, monitors)).toBe(
-        lgUltraFine
-      );
-      expect(getMonitorAnchorByCoordinates(-1, -100, monitors)).toBe(
-        lgUltraFine
-      );
+      expect(getMonitorByCoordinates(-1907, 31, monitors)).toBe(lgUltraFine);
+      expect(getMonitorByCoordinates(-3200, -683, monitors)).toBe(lgUltraFine);
+      expect(getMonitorByCoordinates(-1, -100, monitors)).toBe(lgUltraFine);
     });
 
     it("should find closest monitor when coordinates are slightly outside bounds", () => {
       // Arc window at -3201, 31 - 1 pixel left of LG UltraFine
       // Should match LG UltraFine (1px away) not Built-in (3201px away)
-      expect(getMonitorAnchorByCoordinates(-3201, 31, monitors)).toBe(
-        lgUltraFine
-      );
+      expect(getMonitorByCoordinates(-3201, 31, monitors)).toBe(lgUltraFine);
     });
 
     it("should find closest monitor for off-screen coordinates", () => {
       // Far to the left of LG UltraFine - should still match LG
-      expect(getMonitorAnchorByCoordinates(-5000, 0, monitors)).toBe(
-        lgUltraFine
-      );
+      expect(getMonitorByCoordinates(-5000, 0, monitors)).toBe(lgUltraFine);
 
       // Far to the right of Built-in - should match Built-in
-      expect(getMonitorAnchorByCoordinates(3000, 500, monitors)).toBe(
-        builtInDisplay
-      );
+      expect(getMonitorByCoordinates(3000, 500, monitors)).toBe(builtInDisplay);
 
       // Above both monitors - should find closest by distance
-      expect(getMonitorAnchorByCoordinates(-1600, -2000, monitors)).toBe(
-        lgUltraFine
-      );
+      expect(getMonitorByCoordinates(-1600, -2000, monitors)).toBe(lgUltraFine);
     });
 
     it("should handle edge cases at monitor boundaries", () => {
       // Exactly at the right edge of LG UltraFine (x = -1, just before 0)
-      expect(getMonitorAnchorByCoordinates(-1, 0, monitors)).toBe(lgUltraFine);
+      expect(getMonitorByCoordinates(-1, 0, monitors)).toBe(lgUltraFine);
 
       // Exactly at left edge of Built-in (x = 0)
-      expect(getMonitorAnchorByCoordinates(0, 100, monitors)).toBe(
-        builtInDisplay
-      );
+      expect(getMonitorByCoordinates(0, 100, monitors)).toBe(builtInDisplay);
     });
   });
 });

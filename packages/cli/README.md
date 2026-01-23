@@ -1,6 +1,6 @@
 # @shipworthy/anchor-cli
 
-Command-line interface for the [Anchor](https://github.com/lottamus/anchor) project.
+Command-line interface for the [Anchor](https://github.com/shipworthyai/anchor) project.
 
 ```text
 $ anchor <command> [options]
@@ -94,7 +94,7 @@ anchor restore my-favorite-layout
 
 ## Support
 
-If you have any questions or feedback, please open an issue on the [GitHub repository](https://github.com/lottamus/anchor/issues).
+If you have any questions or feedback, please open an issue on the [GitHub repository](https://github.com/shipworthyai/anchor/issues).
 
 
 ## License

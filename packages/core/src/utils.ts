@@ -1,27 +1,13 @@
-import { hashMonitorAnchors } from "./monitors.ts";
-import type { LayoutAnchor, MonitorAnchor, WindowAnchor } from "./types.ts";
-
-/**
- * Generates an automatic name for a layout state using timestamp and monitor hash.
- * Format: <timestamp>_<monitorHash>
- */
-export function generateLayoutName(layout: LayoutAnchor): string {
-  const timestamp = layout.timestamp
-    .toISOString()
-    .split("T")[0]!
-    .replace(/-/g, "");
-
-  return `${timestamp}_${hashMonitorAnchors(layout.monitors)}`;
-}
+import type { AnchorMonitor, AnchorWindow } from "./types.ts";
 
 /**
  * Ensures a window's bounds stay within the monitor's boundaries.
  * Adjusts position and size as needed to keep the window visible.
  */
 export function clampBounds(
-  window: Pick<WindowAnchor, "x" | "y" | "width" | "height">,
-  monitor: MonitorAnchor
-): Pick<WindowAnchor, "x" | "y" | "width" | "height"> {
+  window: Pick<AnchorWindow, "x" | "y" | "width" | "height">,
+  monitor: AnchorMonitor
+): Pick<AnchorWindow, "x" | "y" | "width" | "height"> {
   // Ensure minimum window size
   const minWidth = 100;
   const minHeight = 50;

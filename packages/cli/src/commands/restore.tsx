@@ -1,10 +1,9 @@
 import {
-  applyWindowAnchors,
+  type Anchor,
   checkPermission,
-  getMonitorAnchors,
-  type LayoutAnchor,
-  list,
-  load,
+  getAnchor,
+  getAnchors,
+  getMonitors,
 } from "@shipworthy/anchor";
 import { Command } from "commander";
 import { Box, render, Text, useApp } from "ink";
@@ -16,11 +15,11 @@ type RestoreState =
   | { status: "checking_permissions" }
   | { status: "no_permission" }
   | { status: "loading"; message: string }
-  | { status: "select_layout"; layouts: LayoutAnchor[] }
-  | { status: "no_layouts" }
-  | { status: "dry_run"; layout: LayoutAnchor }
-  | { status: "restoring"; layout: LayoutAnchor }
-  | { status: "success"; layoutName: string }
+  | { status: "select_anchor"; anchors: Anchor[] }
+  | { status: "no_anchors" }
+  | { status: "dry_run"; anchor: Anchor }
+  | { status: "restoring"; anchorName: string }
+  | { status: "success"; anchorName: string }
   | { status: "error"; message: string };
 
 interface RestoreCommandProps {
@@ -35,11 +34,11 @@ function RestoreCommand({ name, dryRun, verbose }: RestoreCommandProps) {
     status: "checking_permissions",
   });
 
-  // Exit after terminal states are rendered (except select_layout which needs user input)
+  // Exit after terminal states are rendered (except select_anchor which needs user input)
   useEffect(() => {
     const terminalStates = [
       "no_permission",
-      "no_layouts",
+      "no_anchors",
       "dry_run",
       "success",
       "error",
@@ -61,31 +60,31 @@ function RestoreCommand({ name, dryRun, verbose }: RestoreCommandProps) {
         }
 
         if (name) {
-          // If name is provided, load that specific layout
-          setState({ status: "loading", message: `Loading layout: ${name}` });
-          const layout = await load(name);
-          await handleLayoutSelected(layout);
+          // If name is provided, load that specific anchor
+          setState({ status: "loading", message: `Loading anchor: ${name}` });
+          const anchor = await getAnchor(name);
+          await handleSelectAnchor(anchor);
         } else {
-          // If no name provided, find layouts for current monitor setup
+          // If no name provided, find anchors for current monitor setup
           setState({
             status: "loading",
-            message: "Finding layouts for current monitor configuration...",
+            message: "Finding anchors for current monitor configuration...",
           });
 
-          const monitors = await getMonitorAnchors();
-          const layouts = await list({ monitors });
+          const monitors = await getMonitors();
+          const anchors = await getAnchors({ monitors });
 
-          if (layouts.length === 0) {
-            setState({ status: "no_layouts" });
+          if (anchors.length === 0) {
+            setState({ status: "no_anchors" });
             return;
           }
 
-          if (layouts.length === 1) {
-            // Only one layout, use it directly
-            await handleLayoutSelected(layouts[0]!);
+          if (anchors.length === 1) {
+            // Only one anchor, use it directly
+            await handleSelectAnchor(anchors[0]!);
           } else {
-            // Multiple layouts, let user select
-            setState({ status: "select_layout", layouts });
+            // Multiple anchors, let user select
+            setState({ status: "select_anchor", anchors });
           }
         }
       } catch (error) {
@@ -96,17 +95,17 @@ function RestoreCommand({ name, dryRun, verbose }: RestoreCommandProps) {
       }
     }
 
-    async function handleLayoutSelected(layout: LayoutAnchor) {
+    async function handleSelectAnchor(anchor: Anchor) {
       if (dryRun || verbose) {
-        setState({ status: "dry_run", layout });
+        setState({ status: "dry_run", anchor });
         return;
       }
 
-      setState({ status: "restoring", layout });
+      setState({ status: "restoring", anchorName: anchor.name });
 
       try {
-        await applyWindowAnchors(layout.windows);
-        setState({ status: "success", layoutName: layout.name });
+        await anchor.restore();
+        setState({ status: "success", anchorName: anchor.name });
       } catch (error) {
         setState({
           status: "error",
@@ -118,19 +117,19 @@ function RestoreCommand({ name, dryRun, verbose }: RestoreCommandProps) {
     run();
   }, [name, dryRun, verbose]);
 
-  const handleSelect = async (item: { value: LayoutAnchor }) => {
-    const layout = item.value;
+  const handleSelect = async (item: { value: Anchor }) => {
+    const anchor = item.value;
 
     if (dryRun || verbose) {
-      setState({ status: "dry_run", layout });
+      setState({ status: "dry_run", anchor });
       return;
     }
 
-    setState({ status: "restoring", layout });
+    setState({ status: "restoring", anchorName: anchor.name });
 
     try {
-      await applyWindowAnchors(layout.windows);
-      setState({ status: "success", layoutName: layout.name });
+      await anchor.restore();
+      setState({ status: "success", anchorName: anchor.name });
     } catch (error) {
       setState({
         status: "error",
@@ -147,7 +146,7 @@ function RestoreCommand({ name, dryRun, verbose }: RestoreCommandProps) {
       return (
         <Box flexDirection="column" gap={1}>
           <StatusMessage type="error">
-            Cannot restore layout without accessibility permissions.
+            Cannot restore anchor without accessibility permissions.
           </StatusMessage>
           <Text dimColor>Please grant permissions and try again.</Text>
         </Box>
@@ -156,28 +155,28 @@ function RestoreCommand({ name, dryRun, verbose }: RestoreCommandProps) {
     case "loading":
       return <Spinner message={state.message} />;
 
-    case "select_layout": {
-      const items = state.layouts.map((layout) => ({
-        label: `${layout.name} (${layout.windows.length} windows, ${layout.timestamp.toLocaleString()})`,
-        value: layout,
+    case "select_anchor": {
+      const items = state.anchors.map((anchor) => ({
+        label: `${anchor.name} (${anchor.windows.length} windows, ${anchor.timestamp.toLocaleString()})`,
+        value: anchor,
       }));
 
       return (
         <Box flexDirection="column" gap={1}>
-          <Text bold>Select a layout to restore:</Text>
+          <Text bold>Select a anchor to restore:</Text>
           <SelectInput items={items} onSelect={handleSelect} />
         </Box>
       );
     }
 
-    case "no_layouts":
+    case "no_anchors":
       return (
         <Box flexDirection="column" gap={1}>
           <StatusMessage type="error">
-            No saved layouts found for the current monitor configuration.
+            No saved anchors found for the current monitor configuration.
           </StatusMessage>
           <Text dimColor>
-            Tip: Use 'anchor save' to save the current layout first.
+            Tip: Use 'anchor save' to save the current anchor first.
           </Text>
         </Box>
       );
@@ -189,32 +188,32 @@ function RestoreCommand({ name, dryRun, verbose }: RestoreCommandProps) {
             Dry run mode - no changes will be applied.
           </StatusMessage>
 
-          <AnchorDetails anchor={state.layout} />
+          <AnchorDetails anchor={state.anchor} />
         </Box>
       );
 
     case "restoring":
-      return <Spinner message="Restoring layout..." />;
+      return <Spinner message="Restoring anchor..." />;
 
     case "success":
       return (
         <StatusMessage type="success">
-          Layout restored: {state.layoutName}
+          anchor restored: {state.anchorName}
         </StatusMessage>
       );
 
     case "error":
       return (
         <StatusMessage type="error">
-          Failed to restore layout: {state.message}
+          Failed to restore anchor: {state.message}
         </StatusMessage>
       );
   }
 }
 
 export const restoreCommand = new Command("restore")
-  .description("Restore a saved layout")
-  .argument("[name]", "Name of the layout to restore (optional)")
+  .description("Restore a saved anchor")
+  .argument("[name]", "Name of the anchor to restore (optional)")
   .option("--dry-run", "Show what would be restored without applying changes")
   .option("--verbose", "Show verbose output")
   .action(

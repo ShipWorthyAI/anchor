@@ -1,0 +1,7 @@
+[console]
+depth = 10
+length = 10000
+
+[serve.static]
+plugins = ["bun-plugin-tailwind"]
+env = "BUN_PUBLIC_*"

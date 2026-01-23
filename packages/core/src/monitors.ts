@@ -1,8 +1,7 @@
 import { $ } from "bun";
 import { z } from "zod/v4";
-import type { MonitorAnchor } from "./types.ts";
 
-export const MonitorAnchorSchema = z.object({
+export const AnchorMonitorSchema = z.object({
   id: z.string(),
   name: z.string(),
   width: z.number(),
@@ -12,6 +11,8 @@ export const MonitorAnchorSchema = z.object({
   isPrimary: z.boolean(),
   scaleFactor: z.number(),
 });
+
+export type AnchorMonitor = z.infer<typeof AnchorMonitorSchema>;
 
 /**
  * JXA script to get monitor information from NSScreen.
@@ -66,7 +67,7 @@ interface RawScreenData {
  * The first screen in NSScreen.screens is always the primary display
  * (the one with the menu bar).
  */
-export async function getMonitorAnchors(): Promise<MonitorAnchor[]> {
+export async function getMonitors(): Promise<AnchorMonitor[]> {
   try {
     const result =
       await $`osascript -l JavaScript -e ${GET_SCREENS_JXA}`.quiet();
@@ -78,8 +79,8 @@ export async function getMonitorAnchors(): Promise<MonitorAnchor[]> {
       throw new Error("No monitors detected");
     }
 
-    const monitors: MonitorAnchor[] = rawScreens.map((screen) =>
-      MonitorAnchorSchema.parse({
+    const monitors: AnchorMonitor[] = rawScreens.map((screen) =>
+      AnchorMonitorSchema.parse({
         id: screen.id,
         name: screen.name,
         width: screen.width,
@@ -106,11 +107,11 @@ export async function getMonitorAnchors(): Promise<MonitorAnchor[]> {
  * coordinates (e.g., window is slightly off-screen), finds the closest
  * monitor by calculating the minimum distance to each monitor's bounds.
  */
-export function getMonitorAnchorByCoordinates(
+export function getMonitorByCoordinates(
   x: number,
   y: number,
-  monitors: MonitorAnchor[]
-): MonitorAnchor | null {
+  monitors: AnchorMonitor[]
+): AnchorMonitor | null {
   if (monitors.length === 0) return null;
 
   // First, check for exact containment
@@ -126,7 +127,7 @@ export function getMonitorAnchorByCoordinates(
   }
 
   // No exact match - find the closest monitor by distance to bounds
-  let closestMonitor: MonitorAnchor | null = null;
+  let closestMonitor: AnchorMonitor | null = null;
   let minDistance = Number.POSITIVE_INFINITY;
 
   for (const monitor of monitors) {
@@ -148,7 +149,7 @@ export function getMonitorAnchorByCoordinates(
  * Creates a deterministic hash from monitor setup (IDs and resolutions).
  * This is used to quickly identify if the monitor configuration has changed.
  */
-export function hashMonitorAnchors(monitors: MonitorAnchor[]): string {
+export function hashAnchorMonitors(monitors: AnchorMonitor[]): string {
   if (!monitors.length) return "";
 
   // Create a string representation of the monitor setup

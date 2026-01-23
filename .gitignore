@@ -47,6 +47,7 @@ yarn-error.log*
 !.vscode/tasks.json
 !.vscode/launch.json
 !.vscode/extensions.json
+.cursor/
 
 # IDE - JetBrains
 .idea
@@ -62,6 +63,12 @@ yarn-error.log*
 
 # Electron specific
 .electron-builder.env
+
+# Tauri
+/target/
+/gen/
+binaries/
+*.bun-build
 
 # Misc
 *.pid
