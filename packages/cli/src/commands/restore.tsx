@@ -28,6 +28,95 @@ interface RestoreCommandProps {
   verbose?: boolean;
 }
 
+async function handleRestoreAnchor({
+  anchor,
+  setState,
+  dryRun,
+  verbose,
+}: {
+  anchor: Anchor;
+  setState: (state: RestoreState) => void;
+  dryRun?: boolean;
+  verbose?: boolean;
+}) {
+  if (dryRun || verbose) {
+    setState({ status: "dry_run", anchor });
+    return;
+  }
+
+  setState({ status: "restoring", anchorName: anchor.name });
+
+  try {
+    await anchor.restore();
+    setState({ status: "success", anchorName: anchor.name });
+  } catch (error) {
+    setState({
+      status: "error",
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+async function runRestore({
+  name,
+  setState,
+  dryRun,
+  verbose,
+}: {
+  name?: string;
+  setState: (state: RestoreState) => void;
+  dryRun?: boolean;
+  verbose?: boolean;
+}) {
+  try {
+    // Check for accessibility permissions first
+    const hasPermission = await checkPermission();
+    if (!hasPermission) {
+      setState({ status: "no_permission" });
+      return;
+    }
+
+    if (name) {
+      // If name is provided, load that specific anchor
+      setState({ status: "loading", message: `Loading anchor: ${name}` });
+      const anchor = await getAnchor(name);
+      await handleRestoreAnchor({ anchor, setState, dryRun, verbose });
+    } else {
+      // If no name provided, find anchors for current monitor setup
+      setState({
+        status: "loading",
+        message: "Finding anchors for current monitor configuration...",
+      });
+
+      const monitors = await getMonitors();
+      const anchors = await getAnchors({ monitors });
+
+      if (anchors.length === 0) {
+        setState({ status: "no_anchors" });
+        return;
+      }
+
+      if (anchors.length === 1) {
+        // Only one anchor, use it directly
+        await handleRestoreAnchor({
+          anchor: anchors[0]!,
+          setState,
+          dryRun,
+          verbose,
+        });
+      } else {
+        // Multiple anchors, let user select
+        setState({ status: "select_anchor", anchors });
+      }
+    }
+  } catch (error) {
+    setState({
+      status: "error",
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
 function RestoreCommand({ name, dryRun, verbose }: RestoreCommandProps) {
   const { exit } = useApp();
   const [state, setState] = useState<RestoreState>({
@@ -50,92 +139,13 @@ function RestoreCommand({ name, dryRun, verbose }: RestoreCommandProps) {
   }, [state.status, exit]);
 
   useEffect(() => {
-    async function run() {
-      try {
-        // Check for accessibility permissions first
-        const hasPermission = await checkPermission();
-        if (!hasPermission) {
-          setState({ status: "no_permission" });
-          return;
-        }
-
-        if (name) {
-          // If name is provided, load that specific anchor
-          setState({ status: "loading", message: `Loading anchor: ${name}` });
-          const anchor = await getAnchor(name);
-          await handleSelectAnchor(anchor);
-        } else {
-          // If no name provided, find anchors for current monitor setup
-          setState({
-            status: "loading",
-            message: "Finding anchors for current monitor configuration...",
-          });
-
-          const monitors = await getMonitors();
-          const anchors = await getAnchors({ monitors });
-
-          if (anchors.length === 0) {
-            setState({ status: "no_anchors" });
-            return;
-          }
-
-          if (anchors.length === 1) {
-            // Only one anchor, use it directly
-            await handleSelectAnchor(anchors[0]!);
-          } else {
-            // Multiple anchors, let user select
-            setState({ status: "select_anchor", anchors });
-          }
-        }
-      } catch (error) {
-        setState({
-          status: "error",
-          message: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
-
-    async function handleSelectAnchor(anchor: Anchor) {
-      if (dryRun || verbose) {
-        setState({ status: "dry_run", anchor });
-        return;
-      }
-
-      setState({ status: "restoring", anchorName: anchor.name });
-
-      try {
-        await anchor.restore();
-        setState({ status: "success", anchorName: anchor.name });
-      } catch (error) {
-        setState({
-          status: "error",
-          message: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
-
-    run();
+    runRestore({ name, dryRun, verbose, setState });
   }, [name, dryRun, verbose]);
 
   const handleSelect = async (item: { value: Anchor }) => {
     const anchor = item.value;
 
-    if (dryRun || verbose) {
-      setState({ status: "dry_run", anchor });
-      return;
-    }
-
-    setState({ status: "restoring", anchorName: anchor.name });
-
-    try {
-      await anchor.restore();
-      setState({ status: "success", anchorName: anchor.name });
-    } catch (error) {
-      setState({
-        status: "error",
-        message: error instanceof Error ? error.message : String(error),
-      });
-    }
+    await handleRestoreAnchor({ anchor, setState, dryRun, verbose });
   };
 
   switch (state.status) {
