@@ -209,7 +209,8 @@ describe("anchors", () => {
       await expect(
         getAnchor("invalid-anchor").then((anchor) => anchor.config)
       ).resolves.toEqual({
-        name: "",
+        // Name is auto-generated from timestamp + monitorsHash when empty
+        name: expect.stringMatching(/^\d{8}_/),
         timestamp: expect.any(Date),
         monitors: [],
         windows: [],
@@ -248,6 +249,7 @@ describe("anchors", () => {
       );
       expect(mockBunGlobScan).toHaveBeenCalledWith({
         cwd: `${mockHomeDirPath}/.anchor/anchors`,
+        absolute: true,
       });
       expect(result).toHaveLength(2);
       expect(result[0]?.name).toBe("layout2"); // Newer first

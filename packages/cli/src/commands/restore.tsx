@@ -81,34 +81,48 @@ async function runRestore({
       setState({ status: "loading", message: `Loading anchor: ${name}` });
       const anchor = await getAnchor(name);
       await handleRestoreAnchor({ anchor, setState, dryRun, verbose });
-    } else {
-      // If no name provided, find anchors for current monitor setup
+      return;
+    }
+
+    // If no name provided, find anchors for current monitor setup
+    setState({
+      status: "loading",
+      message: "Finding anchors for current monitor configuration...",
+    });
+
+    const monitors = await getMonitors();
+    let anchors = await getAnchors({ monitors });
+
+    if (anchors.length === 0) {
+      const allAnchors = await getAnchors();
       setState({
         status: "loading",
-        message: "Finding anchors for current monitor configuration...",
+        message: `Finding anchors for ${monitors.length} monitor configurations...`,
       });
 
-      const monitors = await getMonitors();
-      const anchors = await getAnchors({ monitors });
+      anchors = allAnchors.filter(
+        (anchor) => anchor.monitors.length === monitors.length
+      );
 
       if (anchors.length === 0) {
         setState({ status: "no_anchors" });
         return;
       }
-
-      if (anchors.length === 1) {
-        // Only one anchor, use it directly
-        await handleRestoreAnchor({
-          anchor: anchors[0]!,
-          setState,
-          dryRun,
-          verbose,
-        });
-      } else {
-        // Multiple anchors, let user select
-        setState({ status: "select_anchor", anchors });
-      }
     }
+
+    if (anchors.length === 1) {
+      // Only one anchor, use it directly
+      await handleRestoreAnchor({
+        anchor: anchors[0]!,
+        setState,
+        dryRun,
+        verbose,
+      });
+      return;
+    }
+
+    // Multiple anchors, let user select
+    setState({ status: "select_anchor", anchors });
   } catch (error) {
     setState({
       status: "error",
@@ -186,7 +200,8 @@ function RestoreCommand({ name, dryRun, verbose }: RestoreCommandProps) {
             No saved anchors found for the current monitor configuration.
           </StatusMessage>
           <Text dimColor>
-            Tip: Use 'anchor save' to save the current anchor first.
+            Use 'anchor save' to save the layout for your current monitor
+            configuration.
           </Text>
         </Box>
       );
@@ -208,7 +223,7 @@ function RestoreCommand({ name, dryRun, verbose }: RestoreCommandProps) {
     case "success":
       return (
         <StatusMessage type="success">
-          anchor restored: {state.anchorName}
+          Anchor restored: {state.anchorName}
         </StatusMessage>
       );
 

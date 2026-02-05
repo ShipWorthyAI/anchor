@@ -23,6 +23,122 @@ export const AnchorWindowSchema = z.object({
 
 export type AnchorWindow = z.infer<typeof AnchorWindowSchema>;
 
+/**
+ * Tokenizes a window title by splitting on common separators.
+ * Used for matching windows by shared title segments.
+ * @param title The window title to tokenize
+ * @returns Array of trimmed, non-empty tokens
+ */
+export function tokenizeTitle(title: string): string[] {
+  if (!title) return [];
+
+  // Split by common separators: dash, pipe, forward slash, em dash
+  const tokens = title.split(/\s*[-|/—]\s*/);
+
+  // Trim and filter out empty tokens
+  return tokens.map((t) => t.trim()).filter((t) => t.length > 0);
+}
+
+/**
+ * Matches a current window to a saved window in the layout using tokenized title matching.
+ * @param currentWindow The current window to match
+ * @param savedWindows Array of saved windows to match against
+ * @param usedIndices Set of indices already matched (to avoid duplicate assignments)
+ * @returns The matched saved window, or null if no match found
+ */
+export function matchWindowToLayout(
+  currentWindow: AnchorWindow,
+  savedWindows: AnchorWindow[],
+  usedIndices: Set<number>
+): AnchorWindow | null {
+  const currentTokens = tokenizeTitle(currentWindow.title);
+  if (currentTokens.length === 0) return null;
+
+  let bestMatch: AnchorWindow | null = null;
+  let bestMatchScore = 0;
+
+  for (let i = 0; i < savedWindows.length; i++) {
+    // Skip already-used windows
+    if (usedIndices.has(i)) continue;
+
+    const savedWindow = savedWindows[i]!;
+
+    // Must match appName
+    if (savedWindow.appName !== currentWindow.appName) continue;
+
+    const savedTokens = tokenizeTitle(savedWindow.title);
+    if (savedTokens.length === 0) continue;
+
+    // Count shared tokens
+    const sharedTokens = currentTokens.filter((token) =>
+      savedTokens.includes(token)
+    );
+    const sharedCount = sharedTokens.length;
+
+    // No shared tokens = no match
+    if (sharedCount === 0) continue;
+
+    // Exact match (all tokens match) gets priority
+    const isExactMatch =
+      sharedCount === currentTokens.length &&
+      sharedCount === savedTokens.length;
+
+    if (isExactMatch) {
+      // Return immediately on exact match
+      return savedWindow;
+    }
+
+    // Track best partial match by shared token count
+    if (sharedCount > bestMatchScore) {
+      bestMatchScore = sharedCount;
+      bestMatch = savedWindow;
+    }
+  }
+
+  return bestMatch;
+}
+
+/**
+ * Gets the fallback position for a window when no direct match exists in the layout.
+ * Returns the most common position for windows of the same app.
+ * @param appName The app name to find fallback position for
+ * @param savedWindows Array of saved windows
+ * @returns The window with the most common position, or null if no windows of this app exist
+ */
+export function getFallbackPosition(
+  appName: string,
+  savedWindows: AnchorWindow[]
+): AnchorWindow | null {
+  const appWindows = savedWindows.filter((w) => w.appName === appName);
+  if (appWindows.length === 0) return null;
+
+  // Group by position (x, y, width, height), find most common
+  const positionCounts = new Map<
+    string,
+    { count: number; window: AnchorWindow }
+  >();
+
+  for (const w of appWindows) {
+    const key = `${w.x},${w.y},${w.width},${w.height}`;
+    const existing = positionCounts.get(key);
+    if (existing) {
+      existing.count++;
+    } else {
+      positionCounts.set(key, { count: 1, window: w });
+    }
+  }
+
+  // Return position with highest count (first encountered wins on tie due to stable sort)
+  let bestEntry: { count: number; window: AnchorWindow } | null = null;
+  for (const entry of positionCounts.values()) {
+    if (!bestEntry || entry.count > bestEntry.count) {
+      bestEntry = entry;
+    }
+  }
+
+  return bestEntry?.window ?? null;
+}
+
 // Batched script: fetches all windows from all processes in a single call
 const GET_WINDOWS_BATCHED = `
 tell application "System Events"
@@ -261,82 +377,72 @@ export async function getWindows(
 }
 
 /**
- * Generate AppleScript command for positioning a single window
+ * Represents a window move operation with current position and target position.
  */
-function generateWindowScript(
-  window: AnchorWindow,
-  monitors: AnchorMonitor[]
-): string {
-  const targetMonitor =
-    getMonitorByCoordinates(window.x, window.y, monitors) || monitors[0]!;
-  const clampedBounds = clampBounds(window, targetMonitor);
-  const escapedTitle = escapeAppleScriptString(window.title);
-  const escapedAppName = escapeAppleScriptString(window.appName);
-
-  return `
-tell application "System Events"
-  try
-    set targetApp to first process whose name is "${escapedAppName}"
-    tell targetApp
-      set windowMoved to false
-
-      try
-        set targetWindow to first window whose name is "${escapedTitle}"
-        set position of targetWindow to {${clampedBounds.x}, ${clampedBounds.y}}
-        set size of targetWindow to {${clampedBounds.width}, ${clampedBounds.height}}
-        set windowMoved to true
-      end try
-
-      if not windowMoved then
-        try
-          if (count of windows) > 0 then
-            set targetWindow to window 1
-            set position of targetWindow to {${clampedBounds.x}, ${clampedBounds.y}}
-            set size of targetWindow to {${clampedBounds.width}, ${clampedBounds.height}}
-          end if
-        end try
-      end if
-    end tell
-  end try
-end tell
-  `.trim();
+interface WindowMoveOperation {
+  currentWindow: AnchorWindow;
+  targetPosition: AnchorWindow;
 }
 
 /**
- * Generate a per-window command block for batched execution (no outer tell block)
+ * Generate AppleScript for an app that moves windows by matching their current position.
+ * This handles multiple windows with the same title correctly.
  */
-function generateWindowCommandBlock(
-  window: AnchorWindow,
+function generateAppWindowsScript(
+  appName: string,
+  operations: WindowMoveOperation[],
   monitors: AnchorMonitor[]
 ): string {
-  const targetMonitor =
-    getMonitorByCoordinates(window.x, window.y, monitors) || monitors[0]!;
-  const clampedBounds = clampBounds(window, targetMonitor);
-  const escapedTitle = escapeAppleScriptString(window.title);
-  const escapedAppName = escapeAppleScriptString(window.appName);
+  const escapedAppName = escapeAppleScriptString(appName);
+
+  // Build position mappings: from current position to target position
+  // Format: { currentX, currentY } -> { targetX, targetY, targetWidth, targetHeight }
+  const positionMappings = operations.map((op) => {
+    const targetMonitor =
+      getMonitorByCoordinates(
+        op.targetPosition.x,
+        op.targetPosition.y,
+        monitors
+      ) || monitors[0]!;
+    const clampedTarget = clampBounds(op.targetPosition, targetMonitor);
+
+    return {
+      currentX: op.currentWindow.x,
+      currentY: op.currentWindow.y,
+      targetX: clampedTarget.x,
+      targetY: clampedTarget.y,
+      targetWidth: clampedTarget.width,
+      targetHeight: clampedTarget.height,
+    };
+  });
+
+  // Generate AppleScript that iterates through all windows and matches by position
+  const positionChecks = positionMappings
+    .map(
+      (m, i) => `
+        if not (item ${i + 1} of usedMappings) then
+          if posX = ${m.currentX} and posY = ${m.currentY} then
+            set position of w to {${m.targetX}, ${m.targetY}}
+            set size of w to {${m.targetWidth}, ${m.targetHeight}}
+            set item ${i + 1} of usedMappings to true
+          end if
+        end if`
+    )
+    .join("\n");
 
   return `
     try
       set targetApp to first process whose name is "${escapedAppName}"
       tell targetApp
-        set windowMoved to false
-
-        try
-          set targetWindow to first window whose name is "${escapedTitle}"
-          set position of targetWindow to {${clampedBounds.x}, ${clampedBounds.y}}
-          set size of targetWindow to {${clampedBounds.width}, ${clampedBounds.height}}
-          set windowMoved to true
-        end try
-
-        if not windowMoved then
+        set usedMappings to {${positionMappings.map(() => "false").join(", ")}}
+        set allWindows to windows
+        
+        repeat with w in allWindows
           try
-            if (count of windows) > 0 then
-              set targetWindow to window 1
-              set position of targetWindow to {${clampedBounds.x}, ${clampedBounds.y}}
-              set size of targetWindow to {${clampedBounds.width}, ${clampedBounds.height}}
-            end if
+            set {posX, posY} to position of w
+${positionChecks}
           end try
-        end if
+        end repeat
       end tell
     end try`;
 }
@@ -352,39 +458,64 @@ export interface restoreAnchorWindowsOptions {
 
 /**
  * Apply window layout using parallel execution (Promise.all with separate osascript processes)
+ * Uses position-based matching to handle multiple windows with the same title.
  */
 async function restoreAnchorWindowsParallel(
-  anchors: AnchorWindow[],
+  operations: WindowMoveOperation[],
   monitors: AnchorMonitor[]
 ): Promise<void> {
-  const promises = anchors.map(async (window) => {
-    try {
-      const script = generateWindowScript(window, monitors);
-      await runAppleScript(script);
-    } catch (error) {
-      console.warn(
-        `Failed to move window "${window.title}" for app "${window.appName}": ${error}`
-      );
+  // Group by app name to handle multiple windows per app
+  const operationsByApp = new Map<string, WindowMoveOperation[]>();
+  for (const op of operations) {
+    const appName = op.currentWindow.appName;
+    const existing = operationsByApp.get(appName) || [];
+    existing.push(op);
+    operationsByApp.set(appName, existing);
+  }
+
+  const promises = Array.from(operationsByApp.entries()).map(
+    async ([appName, appOperations]) => {
+      try {
+        const script = `
+tell application "System Events"
+${generateAppWindowsScript(appName, appOperations, monitors)}
+end tell
+        `.trim();
+        await runAppleScript(script);
+      } catch (error) {
+        console.warn(`Failed to move windows for app "${appName}": ${error}`);
+      }
     }
-  });
+  );
 
   await Promise.all(promises);
 }
 
 /**
  * Apply window layout using batched execution (single osascript with all commands)
+ * Uses position-based matching to handle multiple windows with the same title.
  */
 async function restoreAnchorWindowsBatched(
-  anchors: AnchorWindow[],
+  operations: WindowMoveOperation[],
   monitors: AnchorMonitor[]
 ): Promise<void> {
-  const windowCommands = anchors.map((window) =>
-    generateWindowCommandBlock(window, monitors)
+  // Group by app name to handle multiple windows per app
+  const operationsByApp = new Map<string, WindowMoveOperation[]>();
+  for (const op of operations) {
+    const appName = op.currentWindow.appName;
+    const existing = operationsByApp.get(appName) || [];
+    existing.push(op);
+    operationsByApp.set(appName, existing);
+  }
+
+  const appScripts = Array.from(operationsByApp.entries()).map(
+    ([appName, appOperations]) =>
+      generateAppWindowsScript(appName, appOperations, monitors)
   );
 
   const script = `
 tell application "System Events"
-${windowCommands.join("\n")}
+${appScripts.join("\n")}
 end tell
   `.trim();
 
@@ -397,36 +528,79 @@ end tell
 
 /**
  * Apply a window layout by moving and resizing windows to their specified positions.
- * @param anchors Array of AnchorWindow objects with target positions
+ * Iterates over currently open windows, matches them to saved layout, and positions them.
+ * @param savedWindows Array of AnchorWindow objects from the saved layout
  * @param options Configuration options
  * @param options.parallel If true (default), uses parallel execution. If false, uses batched execution.
  */
 export async function restoreAnchorWindows(
-  anchors: AnchorWindow[],
+  savedWindows: AnchorWindow[],
   options: restoreAnchorWindowsOptions = {}
 ): Promise<void> {
   const { parallel = true } = options;
 
-  if (anchors.length === 0) {
+  if (savedWindows.length === 0) {
     return;
   }
 
   // Get current monitors to validate bounds
   const monitors = await getMonitors();
 
-  // const start = performance.now();
-  // const mode = parallel ? "parallel" : "batched";
+  // Get all currently open windows
+  const currentWindows = await getWindows(monitors);
 
-  if (parallel) {
-    await restoreAnchorWindowsParallel(anchors, monitors);
-  } else {
-    await restoreAnchorWindowsBatched(anchors, monitors);
+  // Match each current window to a saved window or fallback
+  const usedSavedIndices = new Set<number>();
+  const windowsToPosition: Array<{
+    currentWindow: AnchorWindow;
+    targetPosition: AnchorWindow;
+  }> = [];
+
+  for (const currentWindow of currentWindows) {
+    // Try to find a matching saved window
+    const matchedWindow = matchWindowToLayout(
+      currentWindow,
+      savedWindows,
+      usedSavedIndices
+    );
+
+    if (matchedWindow) {
+      // Mark the matched saved window as used
+      const matchedIndex = savedWindows.indexOf(matchedWindow);
+      if (matchedIndex !== -1) {
+        usedSavedIndices.add(matchedIndex);
+      }
+      windowsToPosition.push({
+        currentWindow,
+        targetPosition: matchedWindow,
+      });
+    } else {
+      // No match found, try fallback position
+      const fallbackPosition = getFallbackPosition(
+        currentWindow.appName,
+        savedWindows
+      );
+      if (fallbackPosition) {
+        windowsToPosition.push({
+          currentWindow,
+          targetPosition: fallbackPosition,
+        });
+      }
+      // If no fallback, skip this window (app not in layout)
+    }
   }
 
-  // const elapsed = performance.now() - start;
-  // console.log(
-  //   `[restoreAnchorWindows] ${mode} execution for ${anchors.length} windows: ${elapsed.toFixed(2)}ms`
-  // );
+  if (windowsToPosition.length === 0) {
+    return;
+  }
+
+  // Pass operations directly - the restore functions now handle
+  // position-based matching to support multiple windows with same title
+  if (parallel) {
+    await restoreAnchorWindowsParallel(windowsToPosition, monitors);
+  } else {
+    await restoreAnchorWindowsBatched(windowsToPosition, monitors);
+  }
 }
 
 /**

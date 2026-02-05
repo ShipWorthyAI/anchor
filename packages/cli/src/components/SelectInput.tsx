@@ -68,12 +68,7 @@ function Item({
   isSelected: boolean;
   label: string;
 }) {
-  return (
-    <Text underline={isSelected} color={isSelected ? "blue" : undefined}>
-      {" "}
-      {label}
-    </Text>
-  );
+  return <Text underline={isSelected}>{`  ${label}`}</Text>;
 }
 
 export type Item<V> = {
