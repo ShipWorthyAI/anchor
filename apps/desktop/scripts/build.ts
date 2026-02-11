@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync, watch as watchFiles } from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import type { Build } from "bun";
 import { $ } from "bun";
 
 const args = Bun.argv.slice(2);
@@ -18,7 +17,7 @@ const workspaceRoot = path.resolve(import.meta.dir, "../../..");
 const targetDebugBinaries = path.join(workspaceRoot, "target/debug/binaries");
 const srcTauriBinaries = path.join(import.meta.dir, "../crates/tauri/binaries");
 
-function isSupportedTarget(target: string): target is Build.Target {
+function isSupportedTarget(target: string): target is Bun.Build.CompileTarget {
   if (!["darwin", "linux", "win32"].includes(process.platform)) return false;
   if (!["x64", "arm64"].includes(process.arch)) return false;
   if ("bun-windows-arm64" === target) return false;

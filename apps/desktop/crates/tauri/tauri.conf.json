@@ -6,7 +6,7 @@
   "build": {
     "additionalWatchFolders": ["binaries"],
     "frontendDist": "../../dist",
-    "devUrl": "http://localhost:3000"
+    "devUrl": "http://localhost:3990"
   },
   "app": {
     "windows": [
