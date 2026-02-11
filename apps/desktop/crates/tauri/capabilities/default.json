@@ -10,7 +10,11 @@
     "core:menu:default",
     "core:image:default",
     "core:window:default",
+    "core:window:allow-show",
+    "core:window:allow-set-focus",
+    "core:window:allow-close",
+    "core:window:allow-set-position",
     "core:app:allow-default-window-icon",
-    "core:window:allow-close"
+    "process:default"
   ]
 }

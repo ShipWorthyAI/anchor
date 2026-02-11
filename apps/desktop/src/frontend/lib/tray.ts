@@ -1,11 +1,24 @@
 import { defaultWindowIcon } from "@tauri-apps/api/app";
 import { Menu, MenuItem, PredefinedMenuItem } from "@tauri-apps/api/menu";
 import { TrayIcon } from "@tauri-apps/api/tray";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import {
+  cursorPosition,
+  getCurrentWindow,
+  monitorFromPoint,
+  PhysicalPosition,
+  primaryMonitor,
+} from "@tauri-apps/api/window";
+import { exit } from "@tauri-apps/plugin-process";
 
 import { client } from "./orpc";
 
 let trayIcon: TrayIcon | null = null;
+
+if (import.meta.hot) {
+  import.meta.hot.accept(() => {
+    trayIcon = import.meta.hot.data.trayIcon ?? trayIcon;
+  });
+}
 
 export async function initTray() {
   await refreshTrayMenu();
@@ -37,6 +50,22 @@ export async function refreshTrayMenu() {
       text: "Settings",
       action: async () => {
         const win = getCurrentWindow();
+        const [cursor, size] = await Promise.all([
+          cursorPosition(),
+          win.outerSize(),
+        ]);
+        const monitor = await monitorFromPoint(cursor.x, cursor.y);
+        const targetMonitor = monitor ?? (await primaryMonitor());
+        if (targetMonitor) {
+          const { workArea } = targetMonitor;
+          const x = Math.round(
+            workArea.position.x + (workArea.size.width - size.width) / 2
+          );
+          const y = Math.round(
+            workArea.position.y + (workArea.size.height - size.height) / 2
+          );
+          await win.setPosition(new PhysicalPosition(x, y));
+        }
         await win.show();
         await win.setFocus();
       },
@@ -45,8 +74,7 @@ export async function refreshTrayMenu() {
     await MenuItem.new({
       text: "Quit",
       action: async () => {
-        const win = getCurrentWindow();
-        await win.close();
+        await exit(0);
       },
     }),
   ];
@@ -55,11 +83,14 @@ export async function refreshTrayMenu() {
 
   if (trayIcon) {
     await trayIcon.setMenu(menu);
-  } else {
-    trayIcon = await TrayIcon.new({
-      icon: (await defaultWindowIcon())!,
-      menu,
-      showMenuOnLeftClick: true,
-    });
+    return;
   }
+
+  const defaultIcon = await defaultWindowIcon();
+  trayIcon = await TrayIcon.new({
+    icon: defaultIcon!,
+    menu,
+    showMenuOnLeftClick: true,
+  });
+  import.meta.hot.data.trayIcon = trayIcon;
 }
