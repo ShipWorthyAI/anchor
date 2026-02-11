@@ -1,5 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
 import { Anchor, AppWindow, Monitor } from "lucide-react";
-import { useState } from "react";
+import { queryUtils } from "@/frontend/lib/orpc";
 import {
   Sidebar,
   SidebarContent,
@@ -8,16 +9,19 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   SidebarProvider,
 } from "../../components/ui/sidebar";
+import { useScreenView } from "../../providers/screen";
 import { AnchorsView } from "./components/AnchorsView";
+import { AppsView } from "./components/AppsView";
 import { MonitorsView } from "./components/MonitorsView";
 import { WindowsView } from "./components/WindowsView";
 
-type View = "anchors" | "monitors" | "windows";
-
 export function SettingsScreen() {
-  const [activeView, setActiveView] = useState<View>("anchors");
+  const { view, setActiveView } = useScreenView();
 
   return (
     <SidebarProvider className="h-screen">
@@ -29,40 +33,72 @@ export function SettingsScreen() {
           <SidebarMenu>
             <SidebarMenuItem>
               <SidebarMenuButton
-                isActive={activeView === "anchors"}
-                onClick={() => setActiveView("anchors")}
+                isActive={view === "anchors"}
+                onClick={() => setActiveView({ view: "anchors" })}
               >
                 <Anchor className="size-4" />
                 Anchors
               </SidebarMenuButton>
             </SidebarMenuItem>
+
             <SidebarMenuItem>
               <SidebarMenuButton
-                isActive={activeView === "monitors"}
-                onClick={() => setActiveView("monitors")}
+                isActive={view === "monitors"}
+                onClick={() => setActiveView({ view: "monitors" })}
               >
                 <Monitor className="size-4" />
                 Monitors
               </SidebarMenuButton>
             </SidebarMenuItem>
+
             <SidebarMenuItem>
               <SidebarMenuButton
-                isActive={activeView === "windows"}
-                onClick={() => setActiveView("windows")}
+                isActive={view === "windows"}
+                onClick={() => setActiveView({ view: "windows" })}
               >
                 <AppWindow className="size-4" />
                 Windows
               </SidebarMenuButton>
+
+              <WindowsAppsList />
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarContent>
       </Sidebar>
 
       <SidebarInset className="h-screen overflow-auto">
-        {activeView === "anchors" && <AnchorsView />}
-        {activeView === "monitors" && <MonitorsView />}
-        {activeView === "windows" && <WindowsView />}
+        {view === "anchors" && <AnchorsView />}
+        {view === "monitors" && <MonitorsView />}
+        {view === "apps" && <AppsView />}
+        {view === "windows" && <WindowsView />}
       </SidebarInset>
     </SidebarProvider>
+  );
+}
+
+function WindowsAppsList() {
+  const { state, setActiveView } = useScreenView();
+  const { data: apps } = useQuery(queryUtils.apps.list.queryOptions());
+
+  if (!apps?.length) {
+    return null;
+  }
+
+  return (
+    <SidebarMenuSub>
+      {apps?.map((app) => (
+        <SidebarMenuSubItem key={app.name}>
+          <SidebarMenuSubButton
+            className="truncate"
+            isActive={state?.appName === app.name}
+            onClick={() =>
+              setActiveView({ view: "windows", state: { appName: app.name } })
+            }
+          >
+            {app.name}
+          </SidebarMenuSubButton>
+        </SidebarMenuSubItem>
+      ))}
+    </SidebarMenuSub>
   );
 }

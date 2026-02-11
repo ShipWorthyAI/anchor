@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Clock, RotateCcw, Trash2 } from "lucide-react";
+import { ExpandIcon, Trash2 } from "lucide-react";
 import { Button } from "@/frontend/components/ui/button";
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
@@ -59,42 +60,41 @@ export function AnchorsView() {
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-3">
+        <div className="flex flex-col gap-3.5">
           {anchors?.map((anchor) => (
             <Card key={anchor.name}>
-              <CardHeader className="pb-2">
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-lg">{anchor.name}</CardTitle>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => restoreMutation.mutate(anchor.name)}
-                      disabled={restoreMutation.isPending}
-                    >
-                      <RotateCcw className="size-4 mr-1" />
-                      Restore
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => removeMutation.mutate(anchor.name)}
-                      disabled={removeMutation.isPending}
-                    >
-                      <Trash2 className="size-4 mr-1" />
-                      Remove
-                    </Button>
-                  </div>
-                </div>
-                <CardDescription className="flex items-center gap-4">
-                  <span className="flex items-center gap-1">
-                    <Clock className="size-3" />
-                    {new Date(anchor.timestamp).toLocaleString()}
-                  </span>
-                  <span>{anchor.monitorsCount} monitors</span>
-                  <span>{anchor.windowsCount} windows</span>
-                </CardDescription>
+              <CardHeader>
+                <CardTitle className="text-lg">
+                  {new Date(anchor.timestamp).toLocaleString()}
+                </CardTitle>
+
+                <CardDescription>{anchor.name}</CardDescription>
+
+                <CardAction>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => restoreMutation.mutate(anchor.name)}
+                    disabled={restoreMutation.isPending}
+                  >
+                    <ExpandIcon className="size-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => removeMutation.mutate(anchor.name)}
+                    disabled={removeMutation.isPending}
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                </CardAction>
               </CardHeader>
+
+              <CardContent className="flex items-center gap-4">
+                <span>{anchor.monitorsCount} monitors</span>
+                <span>{anchor.windowsCount} windows</span>
+                <span>{anchor.appsCount} apps</span>
+              </CardContent>
             </Card>
           ))}
         </div>

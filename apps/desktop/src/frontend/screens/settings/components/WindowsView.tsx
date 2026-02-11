@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { AppWindow } from "lucide-react";
+import { useMemo } from "react";
 import {
   Card,
   CardContent,
@@ -8,11 +9,22 @@ import {
   CardTitle,
 } from "@/frontend/components/ui/card";
 import { queryUtils } from "@/frontend/lib/orpc";
+import { useScreenView } from "@/frontend/providers/screen";
 
 export function WindowsView() {
+  const { state } = useScreenView();
   const { data: windows, isLoading } = useQuery(
     queryUtils.windows.list.queryOptions()
   );
+
+  const windowsList = useMemo(() => {
+    if (!windows?.length) return [];
+    if (!state?.appName) return windows;
+
+    return windows.filter((window) => {
+      return window.appName === state.appName;
+    });
+  }, [windows, state?.appName]);
 
   if (isLoading) {
     return (
@@ -32,7 +44,7 @@ export function WindowsView() {
       <div>
         <h1 className="text-2xl font-bold">Windows</h1>
         <p className="text-muted-foreground">
-          Currently open application windows
+          Application windows for {state?.appName || "all saved anchors"}
         </p>
       </div>
 
@@ -44,7 +56,7 @@ export function WindowsView() {
         </Card>
       ) : (
         <div className="space-y-3">
-          {windows?.map((window) => (
+          {windowsList.map((window) => (
             <Card
               key={`${window.appName}-${window.title}-${window.x}-${window.y}`}
             >

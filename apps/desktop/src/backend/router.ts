@@ -20,6 +20,7 @@ const AnchorSummarySchema = z.object({
   timestamp: z.coerce.date(),
   monitorsCount: z.number(),
   windowsCount: z.number(),
+  appsCount: z.number(),
 });
 
 export type Router = typeof router;
@@ -40,6 +41,9 @@ export const router = {
           timestamp: anchor.timestamp,
           monitorsCount: anchor.monitors.length,
           windowsCount: anchor.windows.length,
+          appsCount: Object.keys(
+            Object.groupBy(anchor.windows, (window) => window.appName)
+          ).length,
         }));
       }),
 
@@ -105,40 +109,12 @@ export const router = {
       }),
   },
 
-  windows: {
-    list: os
-      .route({
-        method: "GET",
-        path: "/windows",
-        summary: "List all currently open windows",
-      })
-      .output(z.array(AnchorWindowSchema))
-      .handler(async () => {
-        // return await getWindows();
-        const anchors = await getAnchors();
-        const windows = anchors
-          .flatMap((anchor) => anchor.windows)
-          .reduce(
-            (acc, window) => {
-              const id = hashWindow(window);
-              if (!acc[id]) {
-                acc[id] = window;
-              }
-              return acc;
-            },
-            {} as Record<string, AnchorWindow>
-          );
-
-        return Object.values(windows);
-      }),
-  },
-
   monitors: {
     list: os
       .route({
         method: "GET",
         path: "/monitors",
-        summary: "List all connected monitors",
+        summary: "List monitors for all anchors",
       })
       .output(z.array(AnchorMonitorSchema))
       .handler(async () => {
@@ -157,7 +133,68 @@ export const router = {
           }
         }
 
-        return monitors;
+        return monitors.sort((a, b) => a.name.localeCompare(b.name));
+      }),
+  },
+
+  apps: {
+    list: os
+      .route({
+        method: "GET",
+        path: "/apps",
+        summary: "List apps for all anchors",
+      })
+      .output(
+        z.array(
+          z.object({
+            name: z.string(),
+            windows: z.array(AnchorWindowSchema),
+          })
+        )
+      )
+      .handler(async () => {
+        const anchors = await getAnchors();
+        const windows = anchors.flatMap((anchor) => anchor.windows);
+        const windowsByAppName = Object.groupBy(
+          windows,
+          (window) => window.appName
+        );
+
+        return Object.entries(windowsByAppName)
+          .map(([appName, windows]) => ({
+            name: appName,
+            windows: windows || [],
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name));
+      }),
+  },
+
+  windows: {
+    list: os
+      .route({
+        method: "GET",
+        path: "/windows",
+        summary: "List windows for all anchors",
+      })
+      .output(z.array(AnchorWindowSchema))
+      .handler(async () => {
+        const anchors = await getAnchors();
+        const windows = anchors
+          .flatMap((anchor) => anchor.windows)
+          .reduce(
+            (acc, window) => {
+              const id = hashWindow(window);
+              if (!acc[id]) {
+                acc[id] = window;
+              }
+              return acc;
+            },
+            {} as Record<string, AnchorWindow>
+          );
+
+        return Object.values(windows).sort((a, b) =>
+          a.appName.localeCompare(b.appName)
+        );
       }),
   },
 };
