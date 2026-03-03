@@ -146,8 +146,9 @@ describe("anchors", () => {
         `${mockHomeDirPath}/.anchor/anchors/test-anchor.json`
       );
       const writtenData = JSON.parse(lastWrittenContent);
+      const { id: _id, ...expectedConfig } = sampleAnchor.config;
       expect(writtenData).toEqual({
-        ...sampleAnchor.config,
+        ...expectedConfig,
         timestamp: "2024-01-01T12:00:00.000Z",
       });
     });
@@ -209,6 +210,7 @@ describe("anchors", () => {
       await expect(
         getAnchor("invalid-anchor").then((anchor) => anchor.config)
       ).resolves.toEqual({
+        id: expect.any(String),
         // Name is auto-generated from timestamp + monitorsHash when empty
         name: expect.stringMatching(/^\d{8}_/),
         timestamp: expect.any(Date),

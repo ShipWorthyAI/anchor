@@ -6,34 +6,42 @@ import { type AnchorConfig, AnchorConfigSchema } from "./anchors";
 /**
  * Gets the directory path where layout are stored
  */
-function getLayoutsDirectory(): string {
+function getAnchorsDirectory(): string {
   return path.join(os.homedir(), ".anchor", "anchors");
 }
 
 /**
- * Ensures the layouts directory exists
+ * Ensures the anchors directory exists
  */
-async function ensureLayoutsDirectory(): Promise<void> {
-  const layoutsDir = getLayoutsDirectory();
-  await fs.mkdir(layoutsDir, { recursive: true });
+async function ensureAnchorsDirectory(): Promise<void> {
+  const anchorsDir = getAnchorsDirectory();
+  await fs.mkdir(anchorsDir, { recursive: true });
+}
+
+export function slugify(name: string) {
+  return name
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, "-")
+    .replace(/[^a-z0-9-]/g, "");
 }
 
 /**
- * Gets the file path for a layout by name
+ * Gets the file path for an anchor by id
  */
-function getLayoutPath(name: string): string {
-  const layoutsDir = getLayoutsDirectory();
-  return path.join(layoutsDir, `${name}.json`);
+function getAnchorPath(id: string): string {
+  const anchorsDir = getAnchorsDirectory();
+  return path.join(anchorsDir, `${slugify(id)}.json`);
 }
 
 /**
- * Saves a layout to disk
- * @param layout The layout to save
+ * Saves an anchor to disk
+ * @param anchor The anchor to save
  */
-export async function save(name: string, content: string): Promise<void> {
-  await ensureLayoutsDirectory();
+export async function save(id: string, content: string): Promise<void> {
+  await ensureAnchorsDirectory();
 
-  const filePath = getLayoutPath(name);
+  const filePath = getAnchorPath(id);
   console.log("saving anchor to", filePath);
 
   try {
@@ -49,13 +57,13 @@ export async function save(name: string, content: string): Promise<void> {
  * @returns The layout files
  */
 export async function list() {
-  await ensureLayoutsDirectory();
+  await ensureAnchorsDirectory();
 
-  const layoutsDir = getLayoutsDirectory();
+  const anchorsDir = getAnchorsDirectory();
   const glob = new Bun.Glob("*.json");
   const anchors: AnchorConfig[] = [];
 
-  for await (const filePath of glob.scan({ cwd: layoutsDir, absolute: true })) {
+  for await (const filePath of glob.scan({ cwd: anchorsDir, absolute: true })) {
     const file = Bun.file(filePath);
 
     try {
@@ -70,18 +78,18 @@ export async function list() {
 }
 
 /**
- * Loads a layout from disk by name
+ * Loads an anchor from disk by name
  * @param name The name of the layout to load
- * @returns The layout
+ * @returns The anchor
  * @throws Error if the layout does not exist or is invalid
  */
-export async function load(name: string) {
-  const filePath = getLayoutPath(name);
+export async function load(id: string) {
+  const filePath = getAnchorPath(id);
 
   // Check if file exists
   const file = Bun.file(filePath);
   if (!(await file.exists())) {
-    throw new Error(`Anchor '${name}' not found`);
+    throw new Error(`Anchor '${id}' not found`);
   }
 
   // Read the JSON file content
@@ -89,17 +97,17 @@ export async function load(name: string) {
 }
 
 /**
- * Removes a layout from disk
- * @param name The name of the layout to remove
+ * Removes an anchor from disk
+ * @param id The id of the anchor to remove
  * @throws Error if the layout does not exist
  */
-export async function remove(name: string) {
-  const filePath = getLayoutPath(name);
+export async function remove(id: string) {
+  const filePath = getAnchorPath(id);
 
   // Check if file exists
   const file = Bun.file(filePath);
   if (!(await file.exists())) {
-    throw new Error(`Anchor '${name}' not found`);
+    throw new Error(`Anchor '${id}' not found`);
   }
 
   await file.delete();

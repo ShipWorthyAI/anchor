@@ -490,7 +490,7 @@ Safari,5678`;
       ...overrides,
     });
 
-    it("should return exact title match", () => {
+    it("should return exact title match with index", () => {
       const currentWindow = createWindow({
         title: "file.ts - MyProject - Cursor",
         appName: "Cursor",
@@ -510,7 +510,9 @@ Safari,5678`;
         savedWindows,
         new Set()
       );
-      expect(result).toEqual(savedWindows[0]!);
+      expect(result).not.toBeNull();
+      expect(result!.window).toEqual(savedWindows[0]!);
+      expect(result!.index).toBe(0);
     });
 
     it("should return partial token match when titles share common segments", () => {
@@ -533,7 +535,9 @@ Safari,5678`;
         savedWindows,
         new Set()
       );
-      expect(result).toEqual(savedWindows[0]!);
+      expect(result).not.toBeNull();
+      expect(result!.window).toEqual(savedWindows[0]!);
+      expect(result!.index).toBe(0);
     });
 
     it("should return null when no saved windows match appName", () => {
@@ -585,7 +589,9 @@ Safari,5678`;
         savedWindows,
         usedIndices
       );
-      expect(result).toEqual(savedWindows[1]!);
+      expect(result).not.toBeNull();
+      expect(result!.window).toEqual(savedWindows[1]!);
+      expect(result!.index).toBe(1);
     });
 
     it("should prefer exact match over partial match", () => {
@@ -615,7 +621,9 @@ Safari,5678`;
         savedWindows,
         new Set()
       );
-      expect(result).toEqual(savedWindows[1]!);
+      expect(result).not.toBeNull();
+      expect(result!.window).toEqual(savedWindows[1]!);
+      expect(result!.index).toBe(1);
     });
 
     it("should return window with most shared tokens when multiple partial matches exist", () => {
@@ -645,7 +653,9 @@ Safari,5678`;
         savedWindows,
         new Set()
       );
-      expect(result).toEqual(savedWindows[1]!);
+      expect(result).not.toBeNull();
+      expect(result!.window).toEqual(savedWindows[1]!);
+      expect(result!.index).toBe(1);
     });
 
     it("should return null when no tokens match", () => {
@@ -669,6 +679,39 @@ Safari,5678`;
         new Set()
       );
       expect(result).toBeNull();
+    });
+
+    it("should return correct index when two saved windows have identical properties", () => {
+      const currentWindow = createWindow({
+        title: "file.ts - MyProject - Cursor",
+        appName: "Cursor",
+      });
+      // Two saved windows with identical positions but index 0 is used
+      const savedWindows = [
+        createWindow({
+          id: "saved-1",
+          title: "file.ts - MyProject - Cursor",
+          appName: "Cursor",
+          x: 200,
+          y: 200,
+        }),
+        createWindow({
+          id: "saved-2",
+          title: "file.ts - MyProject - Cursor",
+          appName: "Cursor",
+          x: 200,
+          y: 200,
+        }),
+      ];
+
+      const usedIndices = new Set([0]);
+      const result = matchWindowToLayout(
+        currentWindow,
+        savedWindows,
+        usedIndices
+      );
+      expect(result).not.toBeNull();
+      expect(result!.index).toBe(1);
     });
   });
 
@@ -1000,6 +1043,134 @@ Safari,5678`;
       // The fallback should use the most common (only) Cursor position from saved layout
       // New position-based matching uses "set position of w to"
       expect(positioningCall).toContain("set position of w to {200, 200}");
+    });
+
+    it("should restore all windows when more current windows than saved configs exist", async () => {
+      // 5 current Cursor windows, only 1 saved config
+      const currentWindows = Array.from({ length: 5 }, (_, i) =>
+        createWindow({
+          id: `cur-${i}`,
+          title: `file${i}.ts - MyProject - Cursor`,
+          appName: "Cursor",
+          x: i * 10,
+          y: i * 10,
+        })
+      );
+
+      const savedWindows = [
+        createWindow({
+          id: "saved-1",
+          title: "file0.ts - MyProject - Cursor",
+          appName: "Cursor",
+          x: 200,
+          y: 100,
+        }),
+      ];
+
+      mockRunAppleScript
+        .mockResolvedValueOnce(
+          currentWindows
+            .map(
+              (w) =>
+                `${w.appName}, 1234, "${w.title}", ${w.x}, ${w.y}, ${w.width}, ${w.height}, false, true, false`
+            )
+            .join("\n")
+        )
+        .mockResolvedValue("");
+
+      await restoreAnchorWindows(savedWindows, { parallel: false });
+
+      const calls = mockRunAppleScript.mock.calls as unknown as string[][];
+      const positioningCall = calls[calls.length - 1]![0]!;
+
+      // All 5 windows should get positioned (1 matched + 4 fallbacks)
+      // Count occurrences of "set position of w to {200, 100}" — should be 5 mappings
+      const positionMatches = positioningCall.match(
+        /set position of w to \{200, 100\}/g
+      );
+      expect(positionMatches).toHaveLength(5);
+    });
+
+    it("should generate early-exit AppleScript when multiple windows share same position", async () => {
+      // 3 current Cursor windows all at (0, 0)
+      const currentWindows = [
+        createWindow({
+          id: "cur-1",
+          title: "file1.ts - MyProject - Cursor",
+          appName: "Cursor",
+          x: 0,
+          y: 0,
+        }),
+        createWindow({
+          id: "cur-2",
+          title: "file2.ts - MyProject - Cursor",
+          appName: "Cursor",
+          x: 0,
+          y: 0,
+        }),
+        createWindow({
+          id: "cur-3",
+          title: "file3.ts - MyProject - Cursor",
+          appName: "Cursor",
+          x: 0,
+          y: 0,
+        }),
+      ];
+
+      const savedWindows = [
+        createWindow({
+          id: "saved-1",
+          title: "file1.ts - MyProject - Cursor",
+          appName: "Cursor",
+          x: 100,
+          y: 50,
+        }),
+        createWindow({
+          id: "saved-2",
+          title: "file2.ts - MyProject - Cursor",
+          appName: "Cursor",
+          x: 300,
+          y: 150,
+        }),
+        createWindow({
+          id: "saved-3",
+          title: "file3.ts - MyProject - Cursor",
+          appName: "Cursor",
+          x: 500,
+          y: 250,
+        }),
+      ];
+
+      mockRunAppleScript
+        .mockResolvedValueOnce(
+          currentWindows
+            .map(
+              (w) =>
+                `${w.appName}, 1234, "${w.title}", ${w.x}, ${w.y}, ${w.width}, ${w.height}, false, true, false`
+            )
+            .join("\n")
+        )
+        .mockResolvedValue("");
+
+      await restoreAnchorWindows(savedWindows, { parallel: false });
+
+      const calls = mockRunAppleScript.mock.calls as unknown as string[][];
+      const positioningCall = calls[calls.length - 1]![0]!;
+
+      // The generated AppleScript should use "not matched" guards
+      expect(positioningCall).toContain("set matched to false");
+      expect(positioningCall).toContain("if not matched and not");
+
+      // All three target positions should be present
+      expect(positioningCall).toContain("set position of w to {100, 50}");
+      expect(positioningCall).toContain("set position of w to {300, 150}");
+      expect(positioningCall).toContain("set position of w to {500, 250}");
+
+      // Should have 3 "set matched to true" lines
+      const matchedTrueCount = positioningCall.match(
+        /set matched to true/g
+      );
+      expect(matchedTrueCount).toHaveLength(3);
     });
 
     it("should skip current window when app not in layout at all", async () => {

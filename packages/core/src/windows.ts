@@ -44,17 +44,18 @@ export function tokenizeTitle(title: string): string[] {
  * @param currentWindow The current window to match
  * @param savedWindows Array of saved windows to match against
  * @param usedIndices Set of indices already matched (to avoid duplicate assignments)
- * @returns The matched saved window, or null if no match found
+ * @returns The matched saved window with its index, or null if no match found
  */
 export function matchWindowToLayout(
   currentWindow: AnchorWindow,
   savedWindows: AnchorWindow[],
   usedIndices: Set<number>
-): AnchorWindow | null {
+): { window: AnchorWindow; index: number } | null {
   const currentTokens = tokenizeTitle(currentWindow.title);
   if (currentTokens.length === 0) return null;
 
   let bestMatch: AnchorWindow | null = null;
+  let bestMatchIndex = -1;
   let bestMatchScore = 0;
 
   for (let i = 0; i < savedWindows.length; i++) {
@@ -85,17 +86,21 @@ export function matchWindowToLayout(
 
     if (isExactMatch) {
       // Return immediately on exact match
-      return savedWindow;
+      return { window: savedWindow, index: i };
     }
 
     // Track best partial match by shared token count
     if (sharedCount > bestMatchScore) {
       bestMatchScore = sharedCount;
       bestMatch = savedWindow;
+      bestMatchIndex = i;
     }
   }
 
-  return bestMatch;
+  if (bestMatch) {
+    return { window: bestMatch, index: bestMatchIndex };
+  }
+  return null;
 }
 
 /**
@@ -416,15 +421,17 @@ function generateAppWindowsScript(
     };
   });
 
-  // Generate AppleScript that iterates through all windows and matches by position
+  // Generate AppleScript that iterates through all windows and matches by position.
+  // Uses a `matched` flag so each window consumes at most one mapping.
   const positionChecks = positionMappings
     .map(
       (m, i) => `
-        if not (item ${i + 1} of usedMappings) then
+        if not matched and not (item ${i + 1} of usedMappings) then
           if posX = ${m.currentX} and posY = ${m.currentY} then
             set position of w to {${m.targetX}, ${m.targetY}}
             set size of w to {${m.targetWidth}, ${m.targetHeight}}
             set item ${i + 1} of usedMappings to true
+            set matched to true
           end if
         end if`
     )
@@ -440,6 +447,7 @@ function generateAppWindowsScript(
         repeat with w in allWindows
           try
             set {posX, posY} to position of w
+            set matched to false
 ${positionChecks}
           end try
         end repeat
@@ -558,21 +566,18 @@ export async function restoreAnchorWindows(
 
   for (const currentWindow of currentWindows) {
     // Try to find a matching saved window
-    const matchedWindow = matchWindowToLayout(
+    const match = matchWindowToLayout(
       currentWindow,
       savedWindows,
       usedSavedIndices
     );
 
-    if (matchedWindow) {
+    if (match) {
       // Mark the matched saved window as used
-      const matchedIndex = savedWindows.indexOf(matchedWindow);
-      if (matchedIndex !== -1) {
-        usedSavedIndices.add(matchedIndex);
-      }
+      usedSavedIndices.add(match.index);
       windowsToPosition.push({
         currentWindow,
-        targetPosition: matchedWindow,
+        targetPosition: match.window,
       });
     } else {
       // No match found, try fallback position

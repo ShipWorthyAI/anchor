@@ -4,7 +4,7 @@ import {
   AnchorMonitorSchema,
   hashAnchorMonitors,
 } from "./monitors.ts";
-import { list, load, remove, save } from "./storage.ts";
+import { list, load, remove, save, slugify } from "./storage.ts";
 import {
   type AnchorWindow,
   AnchorWindowSchema,
@@ -68,14 +68,12 @@ export async function getAnchors(filter?: {
 
   if (filter) {
     return anchors.filter((anchor) => {
-      if (filter.name && anchor.name !== filter.name) {
+      if (filter.name && filter.name !== anchor.name) {
         return false;
       }
 
-      if (monitorsHash) {
-        if (anchor.monitorsHash !== monitorsHash) {
-          return false;
-        }
+      if (monitorsHash && monitorsHash !== anchor.monitorsHash) {
+        return false;
       }
 
       if (windowsHashes) {
@@ -125,15 +123,24 @@ export class Anchor {
         windows: content?.windows || [],
       });
     }
+
+    if (!this.#config.name) {
+      const timestamp = this.timestamp
+        .toISOString()
+        .split("T")[0]!
+        .replace(/-/g, "");
+      this.#config.name = `${timestamp}_${this.monitorsHash}`;
+    }
   }
 
-  public static async load(name: string) {
-    const content = await load(name);
+  public static async load(id: string) {
+    const content = await load(id);
     return new Anchor(content);
   }
 
   public get config() {
     return {
+      id: this.id,
       name: this.name,
       timestamp: this.timestamp,
       monitors: this.monitors,
@@ -141,16 +148,11 @@ export class Anchor {
     };
   }
 
+  public get id() {
+    return slugify(this.name);
+  }
+
   public get name() {
-    if (!this.#config.name) {
-      const timestamp = this.timestamp
-        .toISOString()
-        .split("T")[0]!
-        .replace(/-/g, "");
-
-      return `${timestamp}_${this.monitorsHash}`;
-    }
-
     return this.#config.name;
   }
 
@@ -191,19 +193,19 @@ export class Anchor {
   }
 
   public save() {
-    return save(this.name, this.toString());
+    return save(this.id, this.toString());
   }
 
   public restore() {
     return restoreAnchorWindows(this.windows);
   }
 
-  public static async remove(name: string) {
-    return remove(name);
+  public static async remove(id: string) {
+    return remove(id);
   }
 
   public remove() {
-    return remove(this.name);
+    return remove(this.id);
   }
 
   public validate() {
@@ -211,6 +213,11 @@ export class Anchor {
   }
 
   public toString() {
-    return AnchorConfigCodec.encode(this.config);
+    return AnchorConfigCodec.encode({
+      name: this.name,
+      timestamp: this.timestamp,
+      monitors: this.monitors,
+      windows: this.windows,
+    });
   }
 }

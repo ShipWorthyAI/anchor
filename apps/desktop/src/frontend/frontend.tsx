@@ -5,12 +5,28 @@
  * It is included in `src/index.html`.
  */
 
+import { getCurrentWindow, type Theme } from "@tauri-apps/api/window";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { initTray } from "./lib/tray";
 
 await initTray();
+
+const currentTheme = await getCurrentWindow().theme();
+updateTheme(currentTheme);
+
+function updateTheme(theme: Theme | null) {
+  if (theme === "dark") {
+    document.body.classList.add("dark");
+  } else {
+    document.body.classList.remove("dark");
+  }
+}
+
+await getCurrentWindow().onThemeChanged(({ payload: theme }) => {
+  updateTheme(theme);
+});
 
 const elem = document.getElementById("root")!;
 const app = (

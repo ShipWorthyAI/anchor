@@ -5,7 +5,10 @@ import "./styles/globals.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: {},
+    queries: {
+      networkMode: "always",
+      refetchOnMount: true,
+    },
   },
 });
 
