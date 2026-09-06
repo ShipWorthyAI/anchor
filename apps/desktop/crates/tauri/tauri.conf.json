@@ -6,7 +6,7 @@
   "build": {
     "additionalWatchFolders": ["binaries"],
     "frontendDist": "../../dist",
-    "devUrl": "http://localhost:3990"
+    "devUrl": "http://anchor.localhost:1355"
   },
   "app": {
     "windows": [
@@ -16,7 +16,8 @@
         "height": 600,
         "resizable": true,
         "fullscreen": false,
-        "visible": false
+        "visible": false,
+        "minimizable": false
       }
     ],
     "security": {

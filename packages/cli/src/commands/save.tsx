@@ -8,6 +8,7 @@ import {
 import { Command } from "commander";
 import { Box, render, Text, useApp } from "ink";
 import { useEffect, useState } from "react";
+
 import { AnchorDetails, Spinner, StatusMessage } from "../components/index.ts";
 
 type SaveState =
@@ -35,7 +36,9 @@ function SaveCommand({ name, dryRun, verbose }: SaveCommandProps) {
     const terminalStates = ["no_permission", "dry_run", "success", "error"];
     if (terminalStates.includes(state.status)) {
       const timer = setTimeout(exit, 50);
-      return () => clearTimeout(timer);
+      return () => {
+        clearTimeout(timer);
+      };
     }
   }, [state.status, exit]);
 
@@ -49,28 +52,28 @@ function SaveCommand({ name, dryRun, verbose }: SaveCommandProps) {
           return;
         }
 
-        setState({ status: "saving", message: "Getting current monitors..." });
+        setState({ message: "Getting current monitors...", status: "saving" });
 
         // 1. Get current monitors
         const monitors = await getMonitors();
 
-        setState({ status: "saving", message: "Getting current windows..." });
+        setState({ message: "Getting current windows...", status: "saving" });
 
         // 2. Get current windows
         const windows = await getWindows(monitors);
 
         setState({
-          status: "saving",
           message: "Checking for existing layout...",
+          status: "saving",
         });
 
         // 3. Check if this layout already exists
         const existingAnchors = await getAnchors({
           monitors,
-          windows,
           name,
+          windows,
         });
-        let anchor = existingAnchors[0];
+        let [anchor] = existingAnchors;
 
         const isUpdate = !!anchor;
 
@@ -81,29 +84,29 @@ function SaveCommand({ name, dryRun, verbose }: SaveCommandProps) {
         } else {
           // Create new layout
           anchor = new Anchor({
+            monitors,
             name,
             timestamp: new Date(),
-            monitors,
             windows,
           });
         }
 
         if (dryRun || verbose) {
-          setState({ status: "dry_run", anchor });
+          setState({ anchor, status: "dry_run" });
           return;
         }
 
-        setState({ status: "saving", message: "Saving layout..." });
+        setState({ message: "Saving layout...", status: "saving" });
 
         // 4. Save via stateService
         await anchor.save();
 
         // 5. Success
-        setState({ status: "success", anchor, isUpdate });
+        setState({ anchor, isUpdate, status: "success" });
       } catch (error) {
         setState({
-          status: "error",
           message: error instanceof Error ? error.message : String(error),
+          status: "error",
         });
       }
     }
@@ -112,23 +115,28 @@ function SaveCommand({ name, dryRun, verbose }: SaveCommandProps) {
   }, [name, dryRun, verbose]);
 
   switch (state.status) {
-    case "checking_permissions":
+    case "checking_permissions": {
       return <Spinner message="Checking permissions..." />;
+    }
 
-    case "no_permission":
+    case "no_permission": {
       return (
         <Box flexDirection="column" gap={1}>
           <StatusMessage type="error">
             Unable to save layout without accessibility permissions.
           </StatusMessage>
-          <Text dimColor>Run 'anchor permissions' to grant permissions.</Text>
+          <Text dimColor>
+            {`Run 'anchor permissions' to grant permissions.`}
+          </Text>
         </Box>
       );
+    }
 
-    case "saving":
+    case "saving": {
       return <Spinner message={state.message} />;
+    }
 
-    case "dry_run":
+    case "dry_run": {
       return (
         <Box flexDirection="column" gap={1}>
           <StatusMessage type="info">
@@ -138,8 +146,9 @@ function SaveCommand({ name, dryRun, verbose }: SaveCommandProps) {
           <AnchorDetails anchor={state.anchor} />
         </Box>
       );
+    }
 
-    case "success":
+    case "success": {
       return (
         <Box flexDirection="column" gap={1}>
           <StatusMessage type="success">
@@ -149,13 +158,19 @@ function SaveCommand({ name, dryRun, verbose }: SaveCommandProps) {
           <AnchorDetails anchor={state.anchor} />
         </Box>
       );
+    }
 
-    case "error":
+    case "error": {
       return (
         <StatusMessage type="error">
           Failed to save layout: {state.message}
         </StatusMessage>
       );
+    }
+
+    default: {
+      return null;
+    }
   }
 }
 

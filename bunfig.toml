@@ -1,6 +1,5 @@
 [console]
 depth = 10
-length = 10000
 
 [install]
 linker = "isolated"

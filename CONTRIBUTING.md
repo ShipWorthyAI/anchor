@@ -7,7 +7,7 @@ Thank you for your interest in contributing to Anchor! This guide will help you 
 Before you begin, ensure you have the following installed:
 
 | Requirement | Version | Notes |
-|-------------|---------|-------|
+| --- | --- | --- |
 | macOS | 13+ | Required for window management APIs |
 | Bun | 1.3+ | Package manager and runtime ([install](https://bun.sh)) |
 | Node.js | 24+ | For compatibility with some tooling |
@@ -80,6 +80,7 @@ cargo tauri dev
 ```
 
 > **Note:** Running the Tauri app requires Rust and the Tauri CLI. Install with:
+>
 > ```bash
 > cargo install tauri-cli
 > ```
@@ -88,15 +89,15 @@ cargo tauri dev
 
 Run all commands from the repo root:
 
-| Script | Description |
-|--------|-------------|
-| `bun run build` | Build all packages |
-| `bun lint` | Lint all packages with Biome |
-| `bun lint.fix` | Auto-fix linting issues |
-| `bun typecheck` | Run TypeScript type checking |
-| `bun test` | Run all tests |
-| `bun clean` | Remove all build artifacts |
-| `bun anchor <cmd>` | Run the CLI directly |
+| Script             | Description                  |
+| ------------------ | ---------------------------- |
+| `bun run build`    | Build all packages           |
+| `bun lint`         | Lint all packages with Biome |
+| `bun lint.fix`     | Auto-fix linting issues      |
+| `bun typecheck`    | Run TypeScript type checking |
+| `bun test`         | Run all tests                |
+| `bun clean`        | Remove all build artifacts   |
+| `bun anchor <cmd>` | Run the CLI directly         |
 
 ### Package-Specific Scripts
 
@@ -146,8 +147,6 @@ describe("MyFeature", () => {
 
 ## Linting & Formatting
 
-We use [Biome](https://biomejs.dev) for linting and formatting:
-
 ```bash
 # Check for issues
 bun lint
@@ -188,6 +187,7 @@ bun changeset
 ```
 
 This will prompt you to:
+
 1. Select which packages have changed
 2. Choose a bump type (major/minor/patch)
 3. Write a summary of changes
@@ -199,6 +199,7 @@ Changesets are required for any changes that affect the published packages.
 1. **Fork & Clone** – Fork the repository and clone your fork locally.
 
 2. **Create a Branch** – Create a feature branch from `main`:
+
    ```bash
    git checkout -b feat/my-feature
    ```
@@ -206,21 +207,25 @@ Changesets are required for any changes that affect the published packages.
 3. **Make Changes** – Write your code following the style guide.
 
 4. **Test** – Ensure all tests pass:
+
    ```bash
    bun test
    ```
 
 5. **Lint** – Ensure code passes linting:
+
    ```bash
    bun lint
    ```
 
 6. **Type Check** – Ensure no type errors:
+
    ```bash
    bun typecheck
    ```
 
 7. **Changeset** – If your changes affect published packages, create a changeset:
+
    ```bash
    bun changeset
    ```

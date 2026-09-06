@@ -1,13 +1,14 @@
 import { existsSync, mkdirSync, watch as watchFiles } from "node:fs";
 import path from "node:path";
 import process from "node:process";
+
 import { $ } from "bun";
 
 const args = Bun.argv.slice(2);
 const watch = args.includes("--watch");
 
 const rustInfo = await $`rustc -vV`.text();
-const targetTriple = /host: (\S+)/g.exec(rustInfo)?.[1];
+const targetTriple = /host: (?<host>\S+)/.exec(rustInfo)?.groups?.host;
 if (!targetTriple) {
   console.error("Failed to determine platform target triple");
 }
@@ -18,9 +19,15 @@ const targetDebugBinaries = path.join(workspaceRoot, "target/debug/binaries");
 const srcTauriBinaries = path.join(import.meta.dir, "../crates/tauri/binaries");
 
 function isSupportedTarget(target: string): target is Bun.Build.CompileTarget {
-  if (!["darwin", "linux", "win32"].includes(process.platform)) return false;
-  if (!["x64", "arm64"].includes(process.arch)) return false;
-  if ("bun-windows-arm64" === target) return false;
+  if (!["darwin", "linux", "win32"].includes(process.platform)) {
+    return false;
+  }
+  if (!["x64", "arm64"].includes(process.arch)) {
+    return false;
+  }
+  if (target === "bun-windows-arm64") {
+    return false;
+  }
   return true;
 }
 
@@ -55,14 +62,14 @@ async function buildBunSidecar() {
 
   // Build to src-tauri/binaries for bundling
   const result = await Bun.build({
-    entrypoints: ["./src/backend/index.ts"],
     compile: {
-      target,
       outfile: path.join(srcTauriBinaries, outfile),
+      target,
     },
     define: {
       "process.env.NODE_ENV": JSON.stringify(nodeEnv),
     },
+    entrypoints: ["./src/backend/index.ts"],
     naming: {
       asset: "[name].[ext]",
     },

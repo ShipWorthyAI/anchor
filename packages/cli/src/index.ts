@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { Command } from "commander";
+
 import { listCommand } from "./commands/list.tsx";
 import { permissionsCommand } from "./commands/permissions.tsx";
 import { removeCommand } from "./commands/remove.tsx";

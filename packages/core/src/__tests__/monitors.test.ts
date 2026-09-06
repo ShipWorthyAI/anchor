@@ -8,24 +8,24 @@ describe("monitors", () => {
     it("should generate consistent hash for same monitor setup", () => {
       const monitors: AnchorMonitor[] = [
         {
-          id: "monitor1",
-          name: "Primary Monitor",
-          width: 1920,
           height: 1080,
+          id: "monitor1",
+          isPrimary: true,
+          name: "Primary Monitor",
+          scaleFactor: 1,
+          width: 1920,
           x: 0,
           y: 0,
-          isPrimary: true,
-          scaleFactor: 1,
         },
         {
-          id: "monitor2",
-          name: "Secondary Monitor",
-          width: 1440,
           height: 900,
+          id: "monitor2",
+          isPrimary: false,
+          name: "Secondary Monitor",
+          scaleFactor: 1,
+          width: 1440,
           x: 1920,
           y: 0,
-          isPrimary: false,
-          scaleFactor: 1,
         },
       ];
 
@@ -39,27 +39,27 @@ describe("monitors", () => {
     it("should generate different hash for different monitor setups", () => {
       const monitors1: AnchorMonitor[] = [
         {
-          id: "monitor1",
-          name: "Primary Monitor",
-          width: 1920,
           height: 1080,
+          id: "monitor1",
+          isPrimary: true,
+          name: "Primary Monitor",
+          scaleFactor: 1,
+          width: 1920,
           x: 0,
           y: 0,
-          isPrimary: true,
-          scaleFactor: 1,
         },
       ];
 
       const monitors2: AnchorMonitor[] = [
         {
-          id: "monitor1",
-          name: "Primary Monitor",
-          width: 2560,
           height: 1440,
+          id: "monitor1",
+          isPrimary: true,
+          name: "Primary Monitor",
+          scaleFactor: 1,
+          width: 2560,
           x: 0,
           y: 0,
-          isPrimary: true,
-          scaleFactor: 1,
         },
       ];
 
@@ -72,24 +72,24 @@ describe("monitors", () => {
     it("should generate same hash regardless of monitor order", () => {
       const monitors1 = [
         {
-          id: "monitor1",
-          name: "Primary",
-          width: 1920,
           height: 1080,
+          id: "monitor1",
+          isPrimary: true,
+          name: "Primary",
+          scaleFactor: 1,
+          width: 1920,
           x: 0,
           y: 0,
-          isPrimary: true,
-          scaleFactor: 1,
         },
         {
-          id: "monitor2",
-          name: "Secondary",
-          width: 1440,
           height: 900,
+          id: "monitor2",
+          isPrimary: false,
+          name: "Secondary",
+          scaleFactor: 1,
+          width: 1440,
           x: 1920,
           y: 0,
-          isPrimary: false,
-          scaleFactor: 1,
         },
       ];
 
@@ -102,25 +102,25 @@ describe("monitors", () => {
 
   describe("getMonitorByCoordinates", () => {
     const builtInDisplay: AnchorMonitor = {
-      id: "1",
-      name: "Built-in Retina Display",
-      width: 1728,
       height: 1117,
+      id: "1",
+      isPrimary: true,
+      name: "Built-in Retina Display",
+      scaleFactor: 2,
+      width: 1728,
       x: 0,
       y: 0,
-      isPrimary: true,
-      scaleFactor: 2,
     };
 
     const lgUltraFine: AnchorMonitor = {
-      id: "2",
-      name: "LG UltraFine",
-      width: 3200,
       height: 1800,
+      id: "2",
+      isPrimary: false,
+      name: "LG UltraFine",
+      scaleFactor: 2,
+      width: 3200,
       x: -3200,
       y: -683,
-      isPrimary: false,
-      scaleFactor: 2,
     };
 
     const monitors = [builtInDisplay, lgUltraFine];

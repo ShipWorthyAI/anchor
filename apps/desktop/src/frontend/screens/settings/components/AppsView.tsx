@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { AppWindow } from "lucide-react";
+
 import { Button } from "@/frontend/components/ui/button";
 import {
   Card,
@@ -20,17 +21,17 @@ export function AppsView() {
     return (
       <div className="p-6">
         <div className="animate-pulse space-y-4">
-          <div className="h-8 bg-muted rounded w-1/4" />
-          <div className="h-24 bg-muted rounded" />
-          <div className="h-24 bg-muted rounded" />
-          <div className="h-24 bg-muted rounded" />
+          <div className="bg-muted h-8 w-1/4 rounded" />
+          <div className="bg-muted h-24 rounded" />
+          <div className="bg-muted h-24 rounded" />
+          <div className="bg-muted h-24 rounded" />
         </div>
       </div>
     );
   }
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="space-y-6 p-6">
       <div>
         <h1 className="text-2xl font-bold">Apps</h1>
         <p className="text-muted-foreground">Currently open applications</p>
@@ -38,7 +39,7 @@ export function AppsView() {
 
       {apps?.length === 0 ? (
         <Card>
-          <CardContent className="py-8 text-center text-muted-foreground">
+          <CardContent className="text-muted-foreground py-8 text-center">
             No apps detected.
           </CardContent>
         </Card>
@@ -48,9 +49,9 @@ export function AppsView() {
             <Card key={app.name}>
               <CardHeader className="pb-2">
                 <div className="flex items-center gap-3">
-                  <AppWindow className="size-5 text-muted-foreground" />
-                  <div className="flex-1 min-w-0">
-                    <CardTitle className="text-lg truncate">
+                  <AppWindow className="text-muted-foreground size-5" />
+                  <div className="min-w-0 flex-1">
+                    <CardTitle className="truncate text-lg">
                       {app.name}
                     </CardTitle>
                   </div>
@@ -60,12 +61,12 @@ export function AppsView() {
                 <div className="grid grid-cols-2 gap-4 text-sm">
                   <Button
                     variant="outline"
-                    onClick={() =>
+                    onClick={() => {
                       setActiveView({
-                        view: "windows",
                         state: { appName: app.name },
-                      })
-                    }
+                        view: "windows",
+                      });
+                    }}
                   >
                     {app.windows.length} windows
                   </Button>

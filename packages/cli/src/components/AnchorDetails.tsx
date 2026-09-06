@@ -1,5 +1,6 @@
 import type { Anchor, AnchorWindow } from "@shipworthy/anchor";
 import { Box, Text } from "ink";
+
 import Table from "./Table.js";
 
 function formatDate(date: Date): string {
@@ -39,7 +40,7 @@ function AnchorDetailsTable({ windows }: { windows: AnchorWindow[] }) {
       const truncatedTitle =
         window.title.length > 40
           ? `${window.title.slice(0, 39)}…`
-          : `${window.title}`;
+          : window.title;
 
       let state = "";
       if (window.isVisible) {
@@ -53,11 +54,11 @@ function AnchorDetailsTable({ windows }: { windows: AnchorWindow[] }) {
       }
 
       return {
-        App: `${window.appName}`,
-        Title: truncatedTitle,
+        App: window.appName,
         Position: `${window.x}, ${window.y}`,
         Size: `${window.width} x ${window.height}`,
         State: state,
+        Title: truncatedTitle,
       };
     });
 

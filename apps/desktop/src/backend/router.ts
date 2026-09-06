@@ -2,9 +2,7 @@ import { os } from "@orpc/server";
 import {
   Anchor,
   AnchorConfigSchema,
-  type AnchorMonitor,
   AnchorMonitorSchema,
-  type AnchorWindow,
   AnchorWindowSchema,
   getAnchor,
   getAnchors,
@@ -12,21 +10,35 @@ import {
   getWindows,
   hashWindow,
 } from "@shipworthy/anchor";
+import type { AnchorMonitor, AnchorWindow } from "@shipworthy/anchor";
 import * as z from "zod";
 
 // Schema for anchor list summary (lightweight)
 const AnchorSummarySchema = z.object({
+  appsCount: z.number(),
+  monitorsCount: z.number(),
   name: z.string(),
   timestamp: z.coerce.date(),
-  monitorsCount: z.number(),
   windowsCount: z.number(),
-  appsCount: z.number(),
 });
 
 export type Router = typeof router;
 
 export const router = {
   anchors: {
+    get: os
+      .route({
+        method: "GET",
+        path: "/anchors/{name}",
+        summary: "Get a specific anchor by name",
+      })
+      .input(z.object({ name: z.string() }))
+      .output(AnchorConfigSchema)
+      .handler(async ({ input }) => {
+        const anchor = await getAnchor(input.name);
+        return anchor.config;
+      }),
+
     list: os
       .route({
         method: "GET",
@@ -47,16 +59,30 @@ export const router = {
         }));
       }),
 
-    get: os
+    remove: os
       .route({
-        method: "GET",
+        method: "DELETE",
         path: "/anchors/{name}",
-        summary: "Get a specific anchor by name",
+        summary: "Remove a saved anchor",
+      })
+      .input(z.object({ name: z.string() }))
+      .output(z.object({ success: z.boolean() }))
+      .handler(async ({ input }) => {
+        await Anchor.remove(input.name);
+        return { success: true };
+      }),
+
+    restore: os
+      .route({
+        method: "POST",
+        path: "/anchors/{name}/restore",
+        summary: "Restore windows to a saved anchor layout",
       })
       .input(z.object({ name: z.string() }))
       .output(AnchorConfigSchema)
       .handler(async ({ input }) => {
         const anchor = await getAnchor(input.name);
+        await anchor.restore();
         return anchor.config;
       }),
 
@@ -80,32 +106,37 @@ export const router = {
         await anchor.save();
         return anchor.config;
       }),
+  },
 
-    restore: os
+  apps: {
+    list: os
       .route({
-        method: "POST",
-        path: "/anchors/{name}/restore",
-        summary: "Restore windows to a saved anchor layout",
+        method: "GET",
+        path: "/apps",
+        summary: "List apps for all anchors",
       })
-      .input(z.object({ name: z.string() }))
-      .output(AnchorConfigSchema)
-      .handler(async ({ input }) => {
-        const anchor = await getAnchor(input.name);
-        await anchor.restore();
-        return anchor.config;
-      }),
+      .output(
+        z.array(
+          z.object({
+            name: z.string(),
+            windows: z.array(AnchorWindowSchema),
+          })
+        )
+      )
+      .handler(async () => {
+        const anchors = await getAnchors();
+        const windows = anchors.flatMap((anchor) => anchor.windows);
+        const windowsByAppName = Object.groupBy(
+          windows,
+          (window) => window.appName
+        );
 
-    remove: os
-      .route({
-        method: "DELETE",
-        path: "/anchors/{name}",
-        summary: "Remove a saved anchor",
-      })
-      .input(z.object({ name: z.string() }))
-      .output(z.object({ success: z.boolean() }))
-      .handler(async ({ input }) => {
-        await Anchor.remove(input.name);
-        return { success: true };
+        return Object.entries(windowsByAppName)
+          .map(([appName, appWindows]) => ({
+            name: appName,
+            windows: appWindows || [],
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name));
       }),
   },
 
@@ -137,38 +168,6 @@ export const router = {
       }),
   },
 
-  apps: {
-    list: os
-      .route({
-        method: "GET",
-        path: "/apps",
-        summary: "List apps for all anchors",
-      })
-      .output(
-        z.array(
-          z.object({
-            name: z.string(),
-            windows: z.array(AnchorWindowSchema),
-          })
-        )
-      )
-      .handler(async () => {
-        const anchors = await getAnchors();
-        const windows = anchors.flatMap((anchor) => anchor.windows);
-        const windowsByAppName = Object.groupBy(
-          windows,
-          (window) => window.appName
-        );
-
-        return Object.entries(windowsByAppName)
-          .map(([appName, windows]) => ({
-            name: appName,
-            windows: windows || [],
-          }))
-          .sort((a, b) => a.name.localeCompare(b.name));
-      }),
-  },
-
   windows: {
     list: os
       .route({
@@ -181,16 +180,13 @@ export const router = {
         const anchors = await getAnchors();
         const windows = anchors
           .flatMap((anchor) => anchor.windows)
-          .reduce(
-            (acc, window) => {
-              const id = hashWindow(window);
-              if (!acc[id]) {
-                acc[id] = window;
-              }
-              return acc;
-            },
-            {} as Record<string, AnchorWindow>
-          );
+          .reduce<Record<string, AnchorWindow>>((acc, window) => {
+            const id = hashWindow(window);
+            if (!acc[id]) {
+              acc[id] = window;
+            }
+            return acc;
+          }, {});
 
         return Object.values(windows).sort((a, b) =>
           a.appName.localeCompare(b.appName)

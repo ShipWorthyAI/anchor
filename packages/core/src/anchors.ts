@@ -1,35 +1,26 @@
 import { z } from "zod/v4";
-import {
-  type AnchorMonitor,
-  AnchorMonitorSchema,
-  hashAnchorMonitors,
-} from "./monitors.ts";
-import { list, load, remove, save, slugify } from "./storage.ts";
-import {
-  type AnchorWindow,
-  AnchorWindowSchema,
-  hashWindow,
-  restoreAnchorWindows,
-} from "./windows.ts";
 
-export const AnchorConfigSchema = z.object({
-  name: z.string(),
-  timestamp: z.coerce.date(),
-  monitors: z.array(AnchorMonitorSchema),
-  windows: z.array(AnchorWindowSchema),
-});
+import { AnchorConfigSchema } from "./config.ts";
+import type { AnchorConfig } from "./config.ts";
+import { hashAnchorMonitors } from "./monitors.ts";
+import type { AnchorMonitor } from "./monitors.ts";
+import { list, load, remove, save, slugify } from "./storage.ts";
+import { hashWindow, restoreAnchorWindows } from "./windows.ts";
+import type { AnchorWindow } from "./windows.ts";
+
+export { AnchorConfigSchema, type AnchorConfig } from "./config.ts";
 
 const jsonCodec = <T extends z.core.$ZodType>(schema: T) =>
   z.codec(z.string(), schema, {
     decode: (jsonString, ctx) => {
       try {
         return JSON.parse(jsonString);
-      } catch (err: unknown) {
+      } catch (error: unknown) {
         ctx.issues.push({
           code: "invalid_format",
           format: "json",
           input: jsonString,
-          message: err instanceof Error ? err.message : String(err),
+          message: error instanceof Error ? error.message : String(error),
         });
         return z.NEVER;
       }
@@ -38,7 +29,119 @@ const jsonCodec = <T extends z.core.$ZodType>(schema: T) =>
   });
 
 export const AnchorConfigCodec = jsonCodec(AnchorConfigSchema);
-export type AnchorConfig = z.infer<typeof AnchorConfigSchema>;
+
+export class Anchor {
+  readonly #config: AnchorConfig;
+
+  constructor(content?: string | Partial<AnchorConfig>) {
+    if (typeof content === "string") {
+      this.#config = AnchorConfigCodec.decode(content);
+    } else {
+      this.#config = AnchorConfigSchema.parse({
+        monitors: content?.monitors || [],
+        name: content?.name || "",
+        timestamp: content?.timestamp || new Date(),
+        windows: content?.windows || [],
+      });
+    }
+
+    if (!this.#config.name) {
+      const timestamp = this.timestamp
+        .toISOString()
+        .split("T")[0]!
+        .replaceAll("-", "");
+      this.#config.name = `${timestamp}_${this.monitorsHash}`;
+    }
+  }
+
+  public static async load(id: string) {
+    const content = await load(id);
+    return new Anchor(content);
+  }
+
+  public get config() {
+    return {
+      id: this.id,
+      monitors: this.monitors,
+      name: this.name,
+      timestamp: this.timestamp,
+      windows: this.windows,
+    };
+  }
+
+  public get id() {
+    return slugify(this.name);
+  }
+
+  public get name() {
+    return this.#config.name;
+  }
+
+  public set name(name: string) {
+    this.#config.name = name;
+  }
+
+  public get timestamp() {
+    return this.#config.timestamp;
+  }
+
+  public set timestamp(timestamp: Date) {
+    this.#config.timestamp = timestamp;
+  }
+
+  public get monitors() {
+    return this.#config.monitors;
+  }
+
+  public set monitors(monitors: AnchorMonitor[]) {
+    this.#config.monitors = monitors;
+  }
+
+  public get monitorsHash() {
+    return hashAnchorMonitors(this.monitors);
+  }
+
+  public get windows() {
+    return this.#config.windows;
+  }
+
+  public set windows(windows: AnchorWindow[]) {
+    this.#config.windows = windows;
+  }
+
+  public get windowsHashes() {
+    return this.windows.map(hashWindow);
+  }
+
+  public async save() {
+    return save(this.id, this.toString());
+  }
+
+  public async restore() {
+    return restoreAnchorWindows(this.windows);
+  }
+
+  public static async remove(id: string) {
+    return await remove(id);
+  }
+
+  public async remove() {
+    return remove(this.id);
+  }
+
+  public validate() {
+    return AnchorConfigSchema.parse(this.config);
+  }
+
+  public toString() {
+    return AnchorConfigCodec.encode({
+      monitors: this.monitors,
+      name: this.name,
+      timestamp: this.timestamp,
+      windows: this.windows,
+    });
+  }
+}
 
 /**
  * Lists all available anchors, optionally filtered by monitor hash
@@ -106,118 +209,5 @@ export async function getAnchors(filter?: {
  * @returns The layout anchor
  */
 export async function getAnchor(name: string) {
-  return Anchor.load(name);
-}
-
-export class Anchor {
-  #config: AnchorConfig;
-
-  constructor(content?: string | Partial<AnchorConfig>) {
-    if (typeof content === "string") {
-      this.#config = AnchorConfigCodec.decode(content);
-    } else {
-      this.#config = AnchorConfigSchema.parse({
-        name: content?.name || "",
-        timestamp: content?.timestamp || new Date(),
-        monitors: content?.monitors || [],
-        windows: content?.windows || [],
-      });
-    }
-
-    if (!this.#config.name) {
-      const timestamp = this.timestamp
-        .toISOString()
-        .split("T")[0]!
-        .replace(/-/g, "");
-      this.#config.name = `${timestamp}_${this.monitorsHash}`;
-    }
-  }
-
-  public static async load(id: string) {
-    const content = await load(id);
-    return new Anchor(content);
-  }
-
-  public get config() {
-    return {
-      id: this.id,
-      name: this.name,
-      timestamp: this.timestamp,
-      monitors: this.monitors,
-      windows: this.windows,
-    };
-  }
-
-  public get id() {
-    return slugify(this.name);
-  }
-
-  public get name() {
-    return this.#config.name;
-  }
-
-  public set name(name: string) {
-    this.#config.name = name;
-  }
-
-  public get timestamp() {
-    return this.#config.timestamp;
-  }
-
-  public set timestamp(timestamp: Date) {
-    this.#config.timestamp = timestamp;
-  }
-
-  public get monitors() {
-    return this.#config.monitors;
-  }
-
-  public set monitors(monitors: AnchorMonitor[]) {
-    this.#config.monitors = monitors;
-  }
-
-  public get monitorsHash() {
-    return hashAnchorMonitors(this.monitors);
-  }
-
-  public get windows() {
-    return this.#config.windows;
-  }
-
-  public set windows(windows: AnchorWindow[]) {
-    this.#config.windows = windows;
-  }
-
-  public get windowsHashes() {
-    return this.windows.map(hashWindow);
-  }
-
-  public save() {
-    return save(this.id, this.toString());
-  }
-
-  public restore() {
-    return restoreAnchorWindows(this.windows);
-  }
-
-  public static async remove(id: string) {
-    return remove(id);
-  }
-
-  public remove() {
-    return remove(this.id);
-  }
-
-  public validate() {
-    return AnchorConfigSchema.parse(this.config);
-  }
-
-  public toString() {
-    return AnchorConfigCodec.encode({
-      name: this.name,
-      timestamp: this.timestamp,
-      monitors: this.monitors,
-      windows: this.windows,
-    });
-  }
+  return await Anchor.load(name);
 }

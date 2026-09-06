@@ -1,24 +1,22 @@
 import z from "zod/v4";
+
 import { escapeAppleScriptString, runAppleScript } from "./applescript.ts";
-import {
-  type AnchorMonitor,
-  getMonitorByCoordinates,
-  getMonitors,
-} from "./monitors.ts";
+import { getMonitorByCoordinates, getMonitors } from "./monitors.ts";
+import type { AnchorMonitor } from "./monitors.ts";
 import { clampBounds, parseCSVLine } from "./utils.ts";
 
 export const AnchorWindowSchema = z.object({
-  id: z.string(),
-  title: z.string(),
   appName: z.string(),
-  x: z.number(),
-  y: z.number(),
-  width: z.number(),
   height: z.number(),
-  isMinimized: z.boolean(),
+  id: z.string(),
   isMaximized: z.boolean(),
+  isMinimized: z.boolean(),
   isVisible: z.boolean(),
   monitorId: z.string(),
+  title: z.string(),
+  width: z.number(),
+  x: z.number(),
+  y: z.number(),
 });
 
 export type AnchorWindow = z.infer<typeof AnchorWindowSchema>;
@@ -30,7 +28,9 @@ export type AnchorWindow = z.infer<typeof AnchorWindowSchema>;
  * @returns Array of trimmed, non-empty tokens
  */
 export function tokenizeTitle(title: string): string[] {
-  if (!title) return [];
+  if (!title) {
+    return [];
+  }
 
   // Split by common separators: dash, pipe, forward slash, em dash
   const tokens = title.split(/\s*[-|/—]\s*/);
@@ -52,23 +52,31 @@ export function matchWindowToLayout(
   usedIndices: Set<number>
 ): { window: AnchorWindow; index: number } | null {
   const currentTokens = tokenizeTitle(currentWindow.title);
-  if (currentTokens.length === 0) return null;
+  if (currentTokens.length === 0) {
+    return null;
+  }
 
   let bestMatch: AnchorWindow | null = null;
   let bestMatchIndex = -1;
   let bestMatchScore = 0;
 
-  for (let i = 0; i < savedWindows.length; i++) {
+  for (let i = 0; i < savedWindows.length; i += 1) {
     // Skip already-used windows
-    if (usedIndices.has(i)) continue;
+    if (usedIndices.has(i)) {
+      continue;
+    }
 
     const savedWindow = savedWindows[i]!;
 
     // Must match appName
-    if (savedWindow.appName !== currentWindow.appName) continue;
+    if (savedWindow.appName !== currentWindow.appName) {
+      continue;
+    }
 
     const savedTokens = tokenizeTitle(savedWindow.title);
-    if (savedTokens.length === 0) continue;
+    if (savedTokens.length === 0) {
+      continue;
+    }
 
     // Count shared tokens
     const sharedTokens = currentTokens.filter((token) =>
@@ -77,7 +85,9 @@ export function matchWindowToLayout(
     const sharedCount = sharedTokens.length;
 
     // No shared tokens = no match
-    if (sharedCount === 0) continue;
+    if (sharedCount === 0) {
+      continue;
+    }
 
     // Exact match (all tokens match) gets priority
     const isExactMatch =
@@ -86,7 +96,7 @@ export function matchWindowToLayout(
 
     if (isExactMatch) {
       // Return immediately on exact match
-      return { window: savedWindow, index: i };
+      return { index: i, window: savedWindow };
     }
 
     // Track best partial match by shared token count
@@ -98,7 +108,7 @@ export function matchWindowToLayout(
   }
 
   if (bestMatch) {
-    return { window: bestMatch, index: bestMatchIndex };
+    return { index: bestMatchIndex, window: bestMatch };
   }
   return null;
 }
@@ -115,7 +125,9 @@ export function getFallbackPosition(
   savedWindows: AnchorWindow[]
 ): AnchorWindow | null {
   const appWindows = savedWindows.filter((w) => w.appName === appName);
-  if (appWindows.length === 0) return null;
+  if (appWindows.length === 0) {
+    return null;
+  }
 
   // Group by position (x, y, width, height), find most common
   const positionCounts = new Map<
@@ -127,7 +139,7 @@ export function getFallbackPosition(
     const key = `${w.x},${w.y},${w.width},${w.height}`;
     const existing = positionCounts.get(key);
     if (existing) {
-      existing.count++;
+      existing.count += 1;
     } else {
       positionCounts.set(key, { count: 1, window: w });
     }
@@ -279,6 +291,58 @@ export interface GetAnchorWindowsOptions {
 }
 
 /**
+ * Parse the AppleScript output into AnchorWindow objects
+ */
+function parseWindowData(rawData: string): AnchorWindow[] {
+  const windows: AnchorWindow[] = [];
+
+  // Split by newlines to get individual window records
+  const lines = rawData.split("\n").filter((line) => line.trim());
+
+  for (const line of lines) {
+    try {
+      // Parse CSV line that may contain quoted strings
+      const parts = parseCSVLine(line);
+
+      if (parts.length >= 10) {
+        const [
+          appName,
+          pid,
+          title,
+          x,
+          y,
+          width,
+          height,
+          isMinimized,
+          isVisible,
+          isMaximized,
+        ] = parts;
+
+        const parsedWindow = AnchorWindowSchema.parse({
+          appName,
+          height: Math.trunc(Number(height)) || 100,
+          id: `${pid}-${title}`, // Simple ID generation
+          isMaximized: isMaximized === "true",
+          isMinimized: isMinimized === "true",
+          isVisible: isVisible === "true",
+          monitorId: "primary", // Will be derived properly later
+          title,
+          width: Math.trunc(Number(width)) || 100,
+          x: Math.trunc(Number(x)) || 0,
+          y: Math.trunc(Number(y)) || 0,
+        });
+
+        windows.push(parsedWindow);
+      }
+    } catch (error) {
+      console.warn(`Failed to parse window data line: ${line}`, error);
+    }
+  }
+
+  return windows;
+}
+
+/**
  * Get windows using batched execution (single AppleScript)
  */
 async function getWindowsBatched(): Promise<AnchorWindow[]> {
@@ -300,7 +364,7 @@ async function getWindowsParallel(): Promise<AnchorWindow[]> {
     .map((line) => {
       const commaIndex = line.lastIndexOf(",");
       if (commaIndex > 0) {
-        return line.substring(0, commaIndex).trim();
+        return line.slice(0, commaIndex).trim();
       }
       return null;
     })
@@ -336,7 +400,7 @@ export async function getWindows(
   options: GetAnchorWindowsOptions = {}
 ): Promise<AnchorWindow[]> {
   const { parallel = false } = options;
-  const monitorsToUse = monitors ? monitors : await getMonitors();
+  const monitorsToUse = monitors ?? (await getMonitors());
 
   // const start = performance.now();
   // const mode = parallel ? "parallel" : "batched";
@@ -374,10 +438,13 @@ export async function getWindows(
     const errorMessage = error instanceof Error ? error.message : String(error);
     if (errorMessage.includes("assistive access")) {
       throw new Error(
-        "Permission denied: Please grant Terminal/your application permission to control System Events in System Preferences > Privacy & Security > Accessibility"
+        "Permission denied: Please grant Terminal/your application permission to control System Events in System Preferences > Privacy & Security > Accessibility",
+        { cause: error }
       );
     }
-    throw new Error(`Failed to list open windows: ${errorMessage}`);
+    throw new Error(`Failed to list open windows: ${errorMessage}`, {
+      cause: error,
+    });
   }
 }
 
@@ -414,10 +481,10 @@ function generateAppWindowsScript(
     return {
       currentX: op.currentWindow.x,
       currentY: op.currentWindow.y,
+      targetHeight: clampedTarget.height,
+      targetWidth: clampedTarget.width,
       targetX: clampedTarget.x,
       targetY: clampedTarget.y,
-      targetWidth: clampedTarget.width,
-      targetHeight: clampedTarget.height,
     };
   });
 
@@ -475,13 +542,13 @@ async function restoreAnchorWindowsParallel(
   // Group by app name to handle multiple windows per app
   const operationsByApp = new Map<string, WindowMoveOperation[]>();
   for (const op of operations) {
-    const appName = op.currentWindow.appName;
+    const { appName } = op.currentWindow;
     const existing = operationsByApp.get(appName) || [];
     existing.push(op);
     operationsByApp.set(appName, existing);
   }
 
-  const promises = Array.from(operationsByApp.entries()).map(
+  const promises = [...operationsByApp.entries()].map(
     async ([appName, appOperations]) => {
       try {
         const script = `
@@ -510,13 +577,13 @@ async function restoreAnchorWindowsBatched(
   // Group by app name to handle multiple windows per app
   const operationsByApp = new Map<string, WindowMoveOperation[]>();
   for (const op of operations) {
-    const appName = op.currentWindow.appName;
+    const { appName } = op.currentWindow;
     const existing = operationsByApp.get(appName) || [];
     existing.push(op);
     operationsByApp.set(appName, existing);
   }
 
-  const appScripts = Array.from(operationsByApp.entries()).map(
+  const appScripts = [...operationsByApp.entries()].map(
     ([appName, appOperations]) =>
       generateAppWindowsScript(appName, appOperations, monitors)
   );
@@ -559,10 +626,10 @@ export async function restoreAnchorWindows(
 
   // Match each current window to a saved window or fallback
   const usedSavedIndices = new Set<number>();
-  const windowsToPosition: Array<{
+  const windowsToPosition: {
     currentWindow: AnchorWindow;
     targetPosition: AnchorWindow;
-  }> = [];
+  }[] = [];
 
   for (const currentWindow of currentWindows) {
     // Try to find a matching saved window
@@ -609,66 +676,6 @@ export async function restoreAnchorWindows(
 }
 
 /**
- * Parse the AppleScript output into AnchorWindow objects
- */
-function parseWindowData(rawData: string): AnchorWindow[] {
-  const windows: AnchorWindow[] = [];
-
-  // Split by newlines to get individual window records
-  const lines = rawData.split("\n").filter((line) => line.trim());
-
-  for (const line of lines) {
-    try {
-      // Parse CSV line that may contain quoted strings
-      const parts = parseCSVLine(line);
-
-      if (parts.length >= 10) {
-        const [
-          appName,
-          pid,
-          title,
-          x,
-          y,
-          width,
-          height,
-          isMinimized,
-          isVisible,
-          isMaximized,
-        ] = parts;
-
-        const AnchorWindow = AnchorWindowSchema.parse({
-          id: `${pid}-${title}`, // Simple ID generation
-          title: title,
-          appName: appName,
-          x: Number.parseInt(x!, 10) || 0,
-          y: Number.parseInt(y!, 10) || 0,
-          width: Number.parseInt(width!, 10) || 100,
-          height: Number.parseInt(height!, 10) || 100,
-          isMinimized: isMinimized === "true",
-          isMaximized: isMaximized === "true",
-          isVisible: isVisible === "true",
-          monitorId: "primary", // Will be derived properly later
-        });
-
-        windows.push(AnchorWindow);
-      }
-    } catch (error) {
-      console.warn(`Failed to parse window data line: ${line}`, error);
-    }
-  }
-
-  return windows;
-}
-
-// Compare two window anchors based on their properties (excluding id and title)
-export function compareAnchorWindows(
-  a: AnchorWindow,
-  b: AnchorWindow
-): boolean {
-  return hashWindow(a) === hashWindow(b);
-}
-
-/**
  * Creates a deterministic hash from window properties.
  * This is used to quickly identify if the window configuration has changed.
  */
@@ -677,15 +684,23 @@ export function hashWindow(window: AnchorWindow): string {
     .xxHash32(
       JSON.stringify({
         appName: window.appName,
-        x: window.x,
-        y: window.y,
-        width: window.width,
         height: window.height,
-        isMinimized: window.isMinimized,
         isMaximized: window.isMaximized,
+        isMinimized: window.isMinimized,
         isVisible: window.isVisible,
         monitorId: window.monitorId,
+        width: window.width,
+        x: window.x,
+        y: window.y,
       })
     )
     .toString(16);
+}
+
+// Compare two window anchors based on their properties (excluding id and title)
+export function compareAnchorWindows(
+  a: AnchorWindow,
+  b: AnchorWindow
+): boolean {
+  return hashWindow(a) === hashWindow(b);
 }

@@ -10,9 +10,7 @@ import {
 } from "../windows.ts";
 
 // Mock the applescript module
-const mockRunAppleScript = mock<() => Promise<string>>(() =>
-  Promise.resolve("")
-);
+const mockRunAppleScript = mock<() => Promise<string>>(async () => "");
 
 mock.module("../applescript.ts", () => ({
   runAppleScript: mockRunAppleScript,
@@ -20,21 +18,45 @@ mock.module("../applescript.ts", () => ({
 
 // Mock the monitorService module
 mock.module("../monitors.ts", () => ({
-  getMonitors: mock(() =>
-    Promise.resolve([
-      {
-        id: "primary",
-        name: "Primary Monitor",
-        width: 1920,
-        height: 1080,
-        x: 0,
-        y: 0,
-        isPrimary: true,
-        scaleFactor: 1,
-      },
-    ])
-  ),
+  getMonitors: mock(async () => [
+    {
+      height: 1080,
+      id: "primary",
+      isPrimary: true,
+      name: "Primary Monitor",
+      scaleFactor: 1,
+      width: 1920,
+      x: 0,
+      y: 0,
+    },
+  ]),
 }));
+
+function mockCurrentWindowsOutput(windows: AnchorWindow[]) {
+  return windows
+    .map(
+      (w) =>
+        `${w.appName}, 1234, "${w.title}", ${w.x}, ${w.y}, ${w.width}, ${w.height}, false, true, false`
+    )
+    .join("\n");
+}
+
+function createWindow(overrides: Partial<AnchorWindow> = {}): AnchorWindow {
+  return {
+    appName: "TestApp",
+    height: 600,
+    id: "test-id",
+    isMaximized: false,
+    isMinimized: false,
+    isVisible: true,
+    monitorId: "primary",
+    title: "Test Window",
+    width: 800,
+    x: 100,
+    y: 100,
+    ...overrides,
+  };
+}
 
 describe("windows", () => {
   beforeEach(() => {
@@ -60,45 +82,45 @@ Terminal, 9012, "zsh", 300, 150, 600, 400, true, true, false
         expect(result).toHaveLength(3);
 
         expect(result[0]).toEqual({
-          id: "1234-main.js",
-          title: "main.js",
           appName: "Code",
-          x: 100,
-          y: 50,
-          width: 800,
           height: 600,
-          isMinimized: false,
+          id: "1234-main.js",
           isMaximized: false,
+          isMinimized: false,
           isVisible: true,
           monitorId: "primary",
+          title: "main.js",
+          width: 800,
+          x: 100,
+          y: 50,
         });
 
         expect(result[1]).toEqual({
-          id: "5678-Google",
-          title: "Google",
           appName: "Safari",
-          x: 200,
-          y: 100,
-          width: 1000,
           height: 700,
-          isMinimized: false,
+          id: "5678-Google",
           isMaximized: true,
+          isMinimized: false,
           isVisible: true,
           monitorId: "primary",
+          title: "Google",
+          width: 1000,
+          x: 200,
+          y: 100,
         });
 
         expect(result[2]).toEqual({
-          id: "9012-zsh",
-          title: "zsh",
           appName: "Terminal",
-          x: 300,
-          y: 150,
-          width: 600,
           height: 400,
-          isMinimized: true,
+          id: "9012-zsh",
           isMaximized: false,
+          isMinimized: true,
           isVisible: true,
           monitorId: "primary",
+          title: "zsh",
+          width: 600,
+          x: 300,
+          y: 150,
         });
       });
 
@@ -127,8 +149,10 @@ invalid data
         const mockError = new Error("AppleScript failed");
         mockRunAppleScript.mockRejectedValueOnce(mockError);
 
-        await expect(getWindows()).rejects.toThrow(
-          "Failed to list open windows: AppleScript failed"
+        await Promise.resolve(
+          expect(getWindows()).rejects.toThrow(
+            "Failed to list open windows: AppleScript failed"
+          )
         );
       });
 
@@ -143,17 +167,17 @@ invalid data
 
         expect(result).toHaveLength(1);
         expect(result[0]).toEqual({
-          id: "invalid-pid-main.js",
-          title: "main.js",
           appName: "Code",
-          x: 0,
-          y: 0,
-          width: 100,
           height: 100,
-          isMinimized: false,
+          id: "invalid-pid-main.js",
           isMaximized: false,
+          isMinimized: false,
           isVisible: true,
           monitorId: "primary",
+          title: "main.js",
+          width: 100,
+          x: 0,
+          y: 0,
         });
       });
     });
@@ -181,31 +205,31 @@ Safari,5678`;
         expect(result).toHaveLength(2);
 
         expect(result[0]).toEqual({
-          id: "1234-main.js",
-          title: "main.js",
           appName: "Code",
-          x: 100,
-          y: 50,
-          width: 800,
           height: 600,
-          isMinimized: false,
+          id: "1234-main.js",
           isMaximized: false,
+          isMinimized: false,
           isVisible: true,
           monitorId: "primary",
+          title: "main.js",
+          width: 800,
+          x: 100,
+          y: 50,
         });
 
         expect(result[1]).toEqual({
-          id: "5678-Google",
-          title: "Google",
           appName: "Safari",
-          x: 200,
-          y: 100,
-          width: 1000,
           height: 700,
-          isMinimized: false,
+          id: "5678-Google",
           isMaximized: true,
+          isMinimized: false,
           isVisible: true,
           monitorId: "primary",
+          title: "Google",
+          width: 1000,
+          x: 200,
+          y: 100,
         });
       });
 
@@ -239,41 +263,32 @@ Safari,5678`;
   });
 
   describe("restoreAnchorWindows", () => {
-    // Helper to create mock current windows output (for getWindows call)
-    const mockCurrentWindowsOutput = (windows: AnchorWindow[]) =>
-      windows
-        .map(
-          (w) =>
-            `${w.appName}, 1234, "${w.title}", ${w.x}, ${w.y}, ${w.width}, ${w.height}, false, true, false`
-        )
-        .join("\n");
-
     const mockSavedWindows: AnchorWindow[] = [
       {
-        id: "1234-main.js",
-        title: "main.js",
         appName: "Code",
+        height: 600,
+        id: "1234-main.js",
+        isMaximized: false,
+        isMinimized: false,
+        isVisible: true,
+        monitorId: "primary",
+        title: "main.js",
+        width: 800,
         x: 100,
         y: 50,
-        width: 800,
-        height: 600,
-        isMinimized: false,
-        isMaximized: false,
-        isVisible: true,
-        monitorId: "primary",
       },
       {
-        id: "5678-Google",
-        title: "Google",
         appName: "Safari",
-        x: 200,
-        y: 100,
-        width: 1000,
         height: 700,
-        isMinimized: false,
+        id: "5678-Google",
         isMaximized: false,
+        isMinimized: false,
         isVisible: true,
         monitorId: "primary",
+        title: "Google",
+        width: 1000,
+        x: 200,
+        y: 100,
       },
     ];
 
@@ -351,7 +366,7 @@ Safari,5678`;
         expect(mockRunAppleScript).toHaveBeenCalledTimes(2);
 
         // Check both apps are in the positioning script with position-based matching
-        const calls = mockRunAppleScript.mock.calls;
+        const { calls } = mockRunAppleScript.mock;
         const positioningCall = (calls as unknown as string[][])[1]![0]!;
 
         expect(positioningCall).toContain(
@@ -386,26 +401,26 @@ Safari,5678`;
 
     it("should clamp window bounds to monitor size", async () => {
       const oversizedSavedWindow: AnchorWindow = {
-        id: "oversized",
-        title: "Oversized Window",
         appName: "TestApp",
-        x: -100,
-        y: -100,
-        width: 3000,
         height: 2000,
-        isMinimized: false,
+        id: "oversized",
         isMaximized: false,
+        isMinimized: false,
         isVisible: true,
         monitorId: "primary",
+        title: "Oversized Window",
+        width: 3000,
+        x: -100,
+        y: -100,
       };
 
       // Current window with same title
       const currentWindow: AnchorWindow = {
         ...oversizedSavedWindow,
+        height: 600,
+        width: 800,
         x: 0,
         y: 0,
-        width: 800,
-        height: 600,
       };
 
       mockRunAppleScript
@@ -473,33 +488,16 @@ Safari,5678`;
   });
 
   describe("matchWindowToLayout", () => {
-    const createWindow = (
-      overrides: Partial<AnchorWindow> = {}
-    ): AnchorWindow => ({
-      id: "test-id",
-      title: "Test Window",
-      appName: "TestApp",
-      x: 100,
-      y: 100,
-      width: 800,
-      height: 600,
-      isMinimized: false,
-      isMaximized: false,
-      isVisible: true,
-      monitorId: "primary",
-      ...overrides,
-    });
-
     it("should return exact title match with index", () => {
       const currentWindow = createWindow({
-        title: "file.ts - MyProject - Cursor",
         appName: "Cursor",
+        title: "file.ts - MyProject - Cursor",
       });
       const savedWindows = [
         createWindow({
+          appName: "Cursor",
           id: "saved-1",
           title: "file.ts - MyProject - Cursor",
-          appName: "Cursor",
           x: 200,
           y: 200,
         }),
@@ -517,14 +515,14 @@ Safari,5678`;
 
     it("should return partial token match when titles share common segments", () => {
       const currentWindow = createWindow({
-        title: "fileA.ts - MyProject - Cursor",
         appName: "Cursor",
+        title: "fileA.ts - MyProject - Cursor",
       });
       const savedWindows = [
         createWindow({
+          appName: "Cursor",
           id: "saved-1",
           title: "fileB.ts - MyProject - Cursor",
-          appName: "Cursor",
           x: 200,
           y: 200,
         }),
@@ -542,14 +540,14 @@ Safari,5678`;
 
     it("should return null when no saved windows match appName", () => {
       const currentWindow = createWindow({
-        title: "file.ts - MyProject - Cursor",
         appName: "Cursor",
+        title: "file.ts - MyProject - Cursor",
       });
       const savedWindows = [
         createWindow({
+          appName: "Safari",
           id: "saved-1",
           title: "Google",
-          appName: "Safari",
         }),
       ];
 
@@ -563,21 +561,21 @@ Safari,5678`;
 
     it("should skip already-used saved windows", () => {
       const currentWindow = createWindow({
-        title: "file.ts - MyProject - Cursor",
         appName: "Cursor",
+        title: "file.ts - MyProject - Cursor",
       });
       const savedWindows = [
         createWindow({
+          appName: "Cursor",
           id: "saved-1",
           title: "file.ts - MyProject - Cursor",
-          appName: "Cursor",
           x: 200,
           y: 200,
         }),
         createWindow({
+          appName: "Cursor",
           id: "saved-2",
           title: "other.ts - MyProject - Cursor",
-          appName: "Cursor",
           x: 300,
           y: 300,
         }),
@@ -596,21 +594,21 @@ Safari,5678`;
 
     it("should prefer exact match over partial match", () => {
       const currentWindow = createWindow({
-        title: "file.ts - MyProject - Cursor",
         appName: "Cursor",
+        title: "file.ts - MyProject - Cursor",
       });
       const savedWindows = [
         createWindow({
+          appName: "Cursor",
           id: "saved-1",
           title: "other.ts - MyProject - Cursor",
-          appName: "Cursor",
           x: 200,
           y: 200,
         }),
         createWindow({
+          appName: "Cursor",
           id: "saved-2",
           title: "file.ts - MyProject - Cursor",
-          appName: "Cursor",
           x: 300,
           y: 300,
         }),
@@ -628,21 +626,21 @@ Safari,5678`;
 
     it("should return window with most shared tokens when multiple partial matches exist", () => {
       const currentWindow = createWindow({
-        title: "file.ts - MyProject - Cursor",
         appName: "Cursor",
+        title: "file.ts - MyProject - Cursor",
       });
       const savedWindows = [
         createWindow({
+          appName: "Cursor",
           id: "saved-1",
           title: "other.ts - Cursor", // 1 shared token (Cursor)
-          appName: "Cursor",
           x: 200,
           y: 200,
         }),
         createWindow({
+          appName: "Cursor",
           id: "saved-2",
           title: "different.ts - MyProject - Cursor", // 2 shared tokens (MyProject, Cursor)
-          appName: "Cursor",
           x: 300,
           y: 300,
         }),
@@ -660,14 +658,14 @@ Safari,5678`;
 
     it("should return null when no tokens match", () => {
       const currentWindow = createWindow({
-        title: "completely - different - title",
         appName: "Cursor",
+        title: "completely - different - title",
       });
       const savedWindows = [
         createWindow({
+          appName: "Cursor",
           id: "saved-1",
           title: "nothing - matches - here",
-          appName: "Cursor",
           x: 200,
           y: 200,
         }),
@@ -683,22 +681,22 @@ Safari,5678`;
 
     it("should return correct index when two saved windows have identical properties", () => {
       const currentWindow = createWindow({
-        title: "file.ts - MyProject - Cursor",
         appName: "Cursor",
+        title: "file.ts - MyProject - Cursor",
       });
       // Two saved windows with identical positions but index 0 is used
       const savedWindows = [
         createWindow({
+          appName: "Cursor",
           id: "saved-1",
           title: "file.ts - MyProject - Cursor",
-          appName: "Cursor",
           x: 200,
           y: 200,
         }),
         createWindow({
+          appName: "Cursor",
           id: "saved-2",
           title: "file.ts - MyProject - Cursor",
-          appName: "Cursor",
           x: 200,
           y: 200,
         }),
@@ -716,23 +714,6 @@ Safari,5678`;
   });
 
   describe("getFallbackPosition", () => {
-    const createWindow = (
-      overrides: Partial<AnchorWindow> = {}
-    ): AnchorWindow => ({
-      id: "test-id",
-      title: "Test Window",
-      appName: "TestApp",
-      x: 100,
-      y: 100,
-      width: 800,
-      height: 600,
-      isMinimized: false,
-      isMaximized: false,
-      isVisible: true,
-      monitorId: "primary",
-      ...overrides,
-    });
-
     it("should return null when no windows of app exist in layout", () => {
       const savedWindows = [
         createWindow({ appName: "Safari" }),
@@ -746,10 +727,10 @@ Safari,5678`;
     it("should return the only window position when single window of app exists", () => {
       const cursorWindow = createWindow({
         appName: "Cursor",
+        height: 800,
+        width: 1000,
         x: 200,
         y: 200,
-        width: 1000,
-        height: 800,
       });
       const savedWindows = [createWindow({ appName: "Safari" }), cursorWindow];
 
@@ -760,28 +741,28 @@ Safari,5678`;
     it("should return position when multiple windows have same position", () => {
       const savedWindows = [
         createWindow({
+          appName: "Cursor",
+          height: 800,
           id: "1",
-          appName: "Cursor",
+          width: 1000,
           x: 200,
           y: 200,
-          width: 1000,
-          height: 800,
         }),
         createWindow({
+          appName: "Cursor",
+          height: 800,
           id: "2",
-          appName: "Cursor",
+          width: 1000,
           x: 200,
           y: 200,
-          width: 1000,
-          height: 800,
         }),
         createWindow({
-          id: "3",
           appName: "Cursor",
+          height: 800,
+          id: "3",
+          width: 1000,
           x: 200,
           y: 200,
-          width: 1000,
-          height: 800,
         }),
       ];
 
@@ -793,36 +774,36 @@ Safari,5678`;
     it("should return most common position when windows have different positions", () => {
       const savedWindows = [
         createWindow({
-          id: "1",
           appName: "Cursor",
+          height: 600,
+          id: "1",
+          width: 800,
           x: 100,
           y: 100,
-          width: 800,
-          height: 600,
         }),
         createWindow({
+          appName: "Cursor",
+          height: 800,
           id: "2",
-          appName: "Cursor",
+          width: 1000,
           x: 200,
           y: 200,
-          width: 1000,
-          height: 800,
         }),
         createWindow({
+          appName: "Cursor",
+          height: 800,
           id: "3",
-          appName: "Cursor",
+          width: 1000,
           x: 200,
           y: 200,
-          width: 1000,
-          height: 800,
         }),
         createWindow({
-          id: "4",
           appName: "Cursor",
+          height: 800,
+          id: "4",
+          width: 1000,
           x: 200,
           y: 200,
-          width: 1000,
-          height: 800,
         }),
       ];
 
@@ -836,20 +817,20 @@ Safari,5678`;
     it("should return first encountered position when counts are tied", () => {
       const savedWindows = [
         createWindow({
-          id: "1",
           appName: "Cursor",
+          height: 600,
+          id: "1",
+          width: 800,
           x: 100,
           y: 100,
-          width: 800,
-          height: 600,
         }),
         createWindow({
-          id: "2",
           appName: "Cursor",
+          height: 800,
+          id: "2",
+          width: 1000,
           x: 200,
           y: 200,
-          width: 1000,
-          height: 800,
         }),
       ];
 
@@ -862,28 +843,28 @@ Safari,5678`;
     it("should consider width and height when determining position uniqueness", () => {
       const savedWindows = [
         createWindow({
-          id: "1",
           appName: "Cursor",
-          x: 100,
-          y: 100,
-          width: 800,
           height: 600,
+          id: "1",
+          width: 800,
+          x: 100,
+          y: 100,
         }),
         createWindow({
+          appName: "Cursor",
+          height: 800,
           id: "2",
-          appName: "Cursor",
+          width: 1000,
           x: 100,
           y: 100,
-          width: 1000,
-          height: 800,
         }),
         createWindow({
-          id: "3",
           appName: "Cursor",
+          height: 800,
+          id: "3",
+          width: 1000,
           x: 100,
           y: 100,
-          width: 1000,
-          height: 800,
         }),
       ];
 
@@ -895,44 +876,27 @@ Safari,5678`;
   });
 
   describe("restoreAnchorWindows - multi-window scenarios", () => {
-    const createWindow = (
-      overrides: Partial<AnchorWindow> = {}
-    ): AnchorWindow => ({
-      id: "test-id",
-      title: "Test Window",
-      appName: "TestApp",
-      x: 100,
-      y: 100,
-      width: 800,
-      height: 600,
-      isMinimized: false,
-      isMaximized: false,
-      isVisible: true,
-      monitorId: "primary",
-      ...overrides,
-    });
-
     it("should restore multiple windows of same app to their correct positions", async () => {
       // Mock getWindows to return 3 current Cursor windows
       const currentWindows = [
         createWindow({
+          appName: "Cursor",
           id: "cur-1",
           title: "fileA.ts - MyProject - Cursor",
-          appName: "Cursor",
           x: 0,
           y: 0,
         }),
         createWindow({
+          appName: "Cursor",
           id: "cur-2",
           title: "fileB.ts - MyProject - Cursor",
-          appName: "Cursor",
           x: 50,
           y: 50,
         }),
         createWindow({
+          appName: "Cursor",
           id: "cur-3",
           title: "fileC.ts - MyProject - Cursor",
-          appName: "Cursor",
           x: 100,
           y: 100,
         }),
@@ -942,23 +906,23 @@ Safari,5678`;
       // Using positions that fit within 1920x1080 monitor (window height is 600)
       const savedWindows = [
         createWindow({
+          appName: "Cursor",
           id: "saved-1",
           title: "fileA.ts - MyProject - Cursor",
-          appName: "Cursor",
           x: 100,
           y: 50,
         }),
         createWindow({
+          appName: "Cursor",
           id: "saved-2",
           title: "fileB.ts - MyProject - Cursor",
-          appName: "Cursor",
           x: 300,
           y: 150,
         }),
         createWindow({
+          appName: "Cursor",
           id: "saved-3",
           title: "fileC.ts - MyProject - Cursor",
-          appName: "Cursor",
           x: 500,
           y: 250,
         }),
@@ -983,7 +947,7 @@ Safari,5678`;
 
       // Verify that positioning script contains all three target positions
       const calls = mockRunAppleScript.mock.calls as unknown as string[][];
-      const positioningCall = calls[calls.length - 1]![0]!;
+      const positioningCall = calls.at(-1)![0]!;
 
       // New position-based matching uses "set position of w to"
       expect(positioningCall).toContain("set position of w to {100, 50}");
@@ -995,16 +959,16 @@ Safari,5678`;
       // Current windows include one not in saved layout
       const currentWindows = [
         createWindow({
+          appName: "Cursor",
           id: "cur-1",
           title: "fileA.ts - MyProject - Cursor",
-          appName: "Cursor",
           x: 0,
           y: 0,
         }),
         createWindow({
+          appName: "Cursor",
           id: "cur-2",
           title: "newFile.ts - MyProject - Cursor",
-          appName: "Cursor",
           x: 50,
           y: 50,
         }),
@@ -1013,13 +977,13 @@ Safari,5678`;
       // Saved layout only has one Cursor window
       const savedWindows = [
         createWindow({
+          appName: "Cursor",
+          height: 800,
           id: "saved-1",
           title: "fileA.ts - MyProject - Cursor",
-          appName: "Cursor",
+          width: 1000,
           x: 200,
           y: 200,
-          width: 1000,
-          height: 800,
         }),
       ];
 
@@ -1038,7 +1002,7 @@ Safari,5678`;
 
       // Both windows should be positioned to the saved position (one matched, one fallback)
       const calls = mockRunAppleScript.mock.calls as unknown as string[][];
-      const positioningCall = calls[calls.length - 1]![0]!;
+      const positioningCall = calls.at(-1)![0]!;
 
       // The fallback should use the most common (only) Cursor position from saved layout
       // New position-based matching uses "set position of w to"
@@ -1049,9 +1013,9 @@ Safari,5678`;
       // 5 current Cursor windows, only 1 saved config
       const currentWindows = Array.from({ length: 5 }, (_, i) =>
         createWindow({
+          appName: "Cursor",
           id: `cur-${i}`,
           title: `file${i}.ts - MyProject - Cursor`,
-          appName: "Cursor",
           x: i * 10,
           y: i * 10,
         })
@@ -1059,9 +1023,9 @@ Safari,5678`;
 
       const savedWindows = [
         createWindow({
+          appName: "Cursor",
           id: "saved-1",
           title: "file0.ts - MyProject - Cursor",
-          appName: "Cursor",
           x: 200,
           y: 100,
         }),
@@ -1081,7 +1045,7 @@ Safari,5678`;
       await restoreAnchorWindows(savedWindows, { parallel: false });
 
       const calls = mockRunAppleScript.mock.calls as unknown as string[][];
-      const positioningCall = calls[calls.length - 1]![0]!;
+      const positioningCall = calls.at(-1)![0]!;
 
       // All 5 windows should get positioned (1 matched + 4 fallbacks)
       // Count occurrences of "set position of w to {200, 100}" — should be 5 mappings
@@ -1095,23 +1059,23 @@ Safari,5678`;
       // 3 current Cursor windows all at (0, 0)
       const currentWindows = [
         createWindow({
+          appName: "Cursor",
           id: "cur-1",
           title: "file1.ts - MyProject - Cursor",
-          appName: "Cursor",
           x: 0,
           y: 0,
         }),
         createWindow({
+          appName: "Cursor",
           id: "cur-2",
           title: "file2.ts - MyProject - Cursor",
-          appName: "Cursor",
           x: 0,
           y: 0,
         }),
         createWindow({
+          appName: "Cursor",
           id: "cur-3",
           title: "file3.ts - MyProject - Cursor",
-          appName: "Cursor",
           x: 0,
           y: 0,
         }),
@@ -1119,23 +1083,23 @@ Safari,5678`;
 
       const savedWindows = [
         createWindow({
+          appName: "Cursor",
           id: "saved-1",
           title: "file1.ts - MyProject - Cursor",
-          appName: "Cursor",
           x: 100,
           y: 50,
         }),
         createWindow({
+          appName: "Cursor",
           id: "saved-2",
           title: "file2.ts - MyProject - Cursor",
-          appName: "Cursor",
           x: 300,
           y: 150,
         }),
         createWindow({
+          appName: "Cursor",
           id: "saved-3",
           title: "file3.ts - MyProject - Cursor",
-          appName: "Cursor",
           x: 500,
           y: 250,
         }),
@@ -1155,7 +1119,7 @@ Safari,5678`;
       await restoreAnchorWindows(savedWindows, { parallel: false });
 
       const calls = mockRunAppleScript.mock.calls as unknown as string[][];
-      const positioningCall = calls[calls.length - 1]![0]!;
+      const positioningCall = calls.at(-1)![0]!;
 
       // The generated AppleScript should use "not matched" guards
       expect(positioningCall).toContain("set matched to false");
@@ -1167,25 +1131,23 @@ Safari,5678`;
       expect(positioningCall).toContain("set position of w to {500, 250}");
 
       // Should have 3 "set matched to true" lines
-      const matchedTrueCount = positioningCall.match(
-        /set matched to true/g
-      );
+      const matchedTrueCount = positioningCall.match(/set matched to true/g);
       expect(matchedTrueCount).toHaveLength(3);
     });
 
     it("should skip current window when app not in layout at all", async () => {
       const currentWindows = [
         createWindow({
+          appName: "Cursor",
           id: "cur-1",
           title: "file.ts - Cursor",
-          appName: "Cursor",
           x: 0,
           y: 0,
         }),
         createWindow({
+          appName: "Chrome",
           id: "cur-2",
           title: "Google",
-          appName: "Chrome",
           x: 50,
           y: 50,
         }),
@@ -1194,9 +1156,9 @@ Safari,5678`;
       // Saved layout only has Cursor windows, no Chrome
       const savedWindows = [
         createWindow({
+          appName: "Cursor",
           id: "saved-1",
           title: "file.ts - Cursor",
-          appName: "Cursor",
           x: 200,
           y: 200,
         }),
@@ -1216,7 +1178,7 @@ Safari,5678`;
       await restoreAnchorWindows(savedWindows, { parallel: false });
 
       const calls = mockRunAppleScript.mock.calls as unknown as string[][];
-      const positioningCall = calls[calls.length - 1]![0]!;
+      const positioningCall = calls.at(-1)![0]!;
 
       // Should position Cursor window
       expect(positioningCall).toContain('first process whose name is "Cursor"');

@@ -63,8 +63,7 @@ jobs:
         uses: changesets/action@v1
         with:
           publish: 'bun --filter "@shipworthy/anchor" publish && bun --filter "@shipworthy/anchor-cli" publish'
-          commit: 'ci: release packages'
-          title: 'ci: release packages'
+          commit: "ci: release packages"
+          title: "ci: release packages"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-

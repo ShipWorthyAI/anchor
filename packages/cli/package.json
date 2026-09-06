@@ -1,34 +1,33 @@
 {
   "name": "@shipworthy/anchor-cli",
   "version": "0.1.1",
-  "type": "module",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "bin": {
+    "anchor": "./dist/anchor"
+  },
   "files": [
     "dist",
     "package.json",
     "README.md"
   ],
-  "bin": {
-    "anchor": "./dist/anchor"
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "build": "bun build ./src/index.ts --compile --outfile ./dist/anchor --external react-devtools-core --define DEV=false --splitting",
     "clean": "rm -rf dist",
-    "check": "tsc --noEmit",
     "publish": "bun publish"
   },
   "dependencies": {
     "@shipworthy/anchor": "workspace:*",
     "commander": "^14.0.3",
     "ink": "^6.8.0",
-    "react": "^19.2.4"
+    "react": "19.2.8"
   },
   "devDependencies": {
-    "@types/react": "^19.2.14",
-    "typescript": "^5.9.3"
-  },
-  "publishConfig": {
-    "access": "public"
+    "@types/react": "19.2.18",
+    "typescript": "^7.0.2"
   }
 }

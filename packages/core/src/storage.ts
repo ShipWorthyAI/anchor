@@ -1,7 +1,9 @@
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
-import * as path from "node:path";
-import { type AnchorConfig, AnchorConfigSchema } from "./anchors";
+import path from "node:path";
+
+import { AnchorConfigSchema } from "./config.ts";
+import type { AnchorConfig } from "./config.ts";
 
 /**
  * Gets the directory path where layout are stored
@@ -22,8 +24,8 @@ export function slugify(name: string) {
   return name
     .toLowerCase()
     .trim()
-    .replace(/\s+/g, "-")
-    .replace(/[^a-z0-9-]/g, "");
+    .replaceAll(/\s+/g, "-")
+    .replaceAll(/[^a-z0-9-]/g, "");
 }
 
 /**
@@ -63,7 +65,7 @@ export async function list() {
   const glob = new Bun.Glob("*.json");
   const anchors: AnchorConfig[] = [];
 
-  for await (const filePath of glob.scan({ cwd: anchorsDir, absolute: true })) {
+  for await (const filePath of glob.scan({ absolute: true, cwd: anchorsDir })) {
     const file = Bun.file(filePath);
 
     try {
@@ -81,7 +83,7 @@ export async function list() {
  * Loads an anchor from disk by name
  * @param name The name of the layout to load
  * @returns The anchor
- * @throws Error if the layout does not exist or is invalid
+ * @throws {Error} If the layout does not exist or is invalid
  */
 export async function load(id: string) {
   const filePath = getAnchorPath(id);
@@ -99,7 +101,7 @@ export async function load(id: string) {
 /**
  * Removes an anchor from disk
  * @param id The id of the anchor to remove
- * @throws Error if the layout does not exist
+ * @throws {Error} If the layout does not exist
  */
 export async function remove(id: string) {
   const filePath = getAnchorPath(id);

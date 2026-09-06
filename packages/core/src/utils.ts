@@ -22,7 +22,7 @@ export function clampBounds(
   x = Math.max(monitor.x, Math.min(x, monitor.x + monitor.width - width));
   y = Math.max(monitor.y, Math.min(y, monitor.y + monitor.height - height));
 
-  return { x, y, width, height };
+  return { height, width, x, y };
 }
 
 /**
@@ -48,13 +48,13 @@ export function parseCSVLine(line: string): string[] {
     } else if (char === "\\" && i + 1 < line.length && line[i + 1] === '"') {
       // Skip escape character, add the quote
       current += '"';
-      i++; // Skip the next character
+      i += 1; // Skip the next character
     } else {
       // Add all other characters
       current += char;
     }
 
-    i++;
+    i += 1;
   }
 
   // Don't forget the last field

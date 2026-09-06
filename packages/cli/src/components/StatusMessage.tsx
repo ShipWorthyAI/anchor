@@ -9,10 +9,10 @@ interface StatusMessageProps {
 }
 
 const statusConfig: Record<StatusType, { icon: string; color: string }> = {
-  success: { icon: "✅", color: "green" },
-  error: { icon: "❌", color: "red" },
-  warning: { icon: "⚠️", color: "yellow" },
-  info: { icon: "ℹ️", color: "blue" },
+  error: { color: "red", icon: "❌" },
+  info: { color: "blue", icon: "ℹ️" },
+  success: { color: "green", icon: "✅" },
+  warning: { color: "yellow", icon: "⚠️" },
 };
 
 export function StatusMessage({ type, children }: StatusMessageProps) {

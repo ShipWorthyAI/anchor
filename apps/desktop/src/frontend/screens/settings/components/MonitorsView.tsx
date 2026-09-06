@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Monitor } from "lucide-react";
+
 import {
   Card,
   CardContent,
@@ -18,16 +19,16 @@ export function MonitorsView() {
     return (
       <div className="p-6">
         <div className="animate-pulse space-y-4">
-          <div className="h-8 bg-muted rounded w-1/4" />
-          <div className="h-32 bg-muted rounded" />
-          <div className="h-32 bg-muted rounded" />
+          <div className="bg-muted h-8 w-1/4 rounded" />
+          <div className="bg-muted h-32 rounded" />
+          <div className="bg-muted h-32 rounded" />
         </div>
       </div>
     );
   }
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="space-y-6 p-6">
       <div>
         <h1 className="text-2xl font-bold">Monitors</h1>
         <p className="text-muted-foreground">Currently connected displays</p>
@@ -35,7 +36,7 @@ export function MonitorsView() {
 
       {monitors?.length === 0 ? (
         <Card>
-          <CardContent className="py-8 text-center text-muted-foreground">
+          <CardContent className="text-muted-foreground py-8 text-center">
             No monitors detected.
           </CardContent>
         </Card>
@@ -45,7 +46,7 @@ export function MonitorsView() {
             <Card key={`${monitor.name}-${monitor.x}-${monitor.y}`}>
               <CardHeader>
                 <div className="flex items-center gap-3">
-                  <Monitor className="size-5 text-muted-foreground" />
+                  <Monitor className="text-muted-foreground size-5" />
                   <div>
                     <CardTitle className="text-lg">
                       {monitor.name || "Unknown Monitor"}

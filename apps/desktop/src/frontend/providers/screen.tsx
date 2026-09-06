@@ -7,26 +7,26 @@ export type ScreenViewState =
   | MonitorsViewState
   | WindowsViewState;
 
-export type AnchorsViewState = {
+export interface AnchorsViewState {
   view: "anchors";
   state?: undefined;
-};
-export type MonitorsViewState = {
+}
+export interface MonitorsViewState {
   view: "monitors";
   state?: undefined;
-};
-export type WindowsViewState = {
+}
+export interface WindowsViewState {
   view: "windows";
   state?: {
     appName?: string;
   };
-};
+}
 
-type ScreenViewContextValue = {
+interface ScreenViewContextValue {
   view: ScreenView;
   state: ScreenViewState["state"];
   setActiveView: (view: ScreenViewState) => void;
-};
+}
 
 const ScreenViewContext = createContext<ScreenViewContextValue | null>(null);
 
@@ -39,7 +39,7 @@ export function ScreenViewProvider({
     view: "anchors",
   });
   const value = useMemo(
-    () => ({ view: activeView.view, state: activeView.state, setActiveView }),
+    () => ({ setActiveView, state: activeView.state, view: activeView.view }),
     [activeView]
   );
 

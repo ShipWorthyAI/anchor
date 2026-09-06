@@ -1,4 +1,3 @@
-/** biome-ignore-all lint/suspicious/noExplicitAny: mock return types */
 import {
   afterEach,
   beforeEach,
@@ -8,11 +7,12 @@ import {
   mock,
   spyOn,
 } from "bun:test";
+
 import { Anchor, getAnchor, getAnchors } from "../anchors.ts";
 import type { AnchorMonitor, AnchorWindow } from "../types.ts";
 
 // Mock node:fs/promises
-const mockMkdir = mock<() => Promise<void>>(() => Promise.resolve());
+const mockMkdir = mock<() => Promise<void>>(async () => {});
 
 mock.module("node:fs/promises", () => ({
   mkdir: mockMkdir,
@@ -25,12 +25,10 @@ mock.module("node:os", () => ({
 }));
 
 // Mock Bun.file and Bun.write
-const mockFileExists = mock<() => Promise<boolean>>(() =>
-  Promise.resolve(false)
-);
-const mockFileJson = mock<() => Promise<any>>(() => Promise.resolve({}));
-const mockBunWrite = mock<() => Promise<number>>(() => Promise.resolve(0));
-const mockBunDelete = mock<() => Promise<void>>(() => Promise.resolve());
+const mockFileExists = mock<() => Promise<boolean>>(async () => false);
+const mockFileJson = mock<() => Promise<unknown>>(async () => ({}));
+const mockBunWrite = mock<() => Promise<number>>(async () => 0);
+const mockBunDelete = mock<() => Promise<void>>(async () => {});
 
 // Store mock file for inspection
 let lastWrittenPath = "";
@@ -45,9 +43,11 @@ function createAsyncIterable<T>(items: T[]): AsyncIterableIterator<T> {
     },
     async next(): Promise<IteratorResult<T>> {
       if (index < items.length) {
-        return { value: items[index++]!, done: false };
+        const value = items[index]!;
+        index += 1;
+        return { done: false, value };
       }
-      return { value: undefined, done: true } as IteratorResult<T>;
+      return { done: true, value: undefined } as IteratorResult<T>;
     },
   };
 }
@@ -58,52 +58,52 @@ const mockBunGlobScan = mock<() => AsyncIterableIterator<string>>(() =>
 // Override Bun globals
 Bun.Glob = mock(() => ({
   scan: mockBunGlobScan,
-})) as any;
+})) as unknown as typeof Bun.Glob;
 
 // Override Bun globals
 Bun.file = mock((path: string) => ({
+  delete: mockBunDelete,
   exists: mockFileExists,
   json: mockFileJson,
   path,
-  delete: mockBunDelete,
-})) as any;
+})) as unknown as typeof Bun.file;
 
-Bun.write = mock((path: string | URL, content: string) => {
+Bun.write = mock(async (path: string | URL, content: string) => {
   lastWrittenPath = path.toString();
   lastWrittenContent = content;
   return mockBunWrite();
-}) as any;
+}) as unknown as typeof Bun.write;
 
 // Sample test data
 const sampleMonitor: AnchorMonitor = {
-  id: "monitor1",
-  name: "Main Display",
-  width: 1920,
   height: 1080,
+  id: "monitor1",
+  isPrimary: true,
+  name: "Main Display",
+  scaleFactor: 1,
+  width: 1920,
   x: 0,
   y: 0,
-  isPrimary: true,
-  scaleFactor: 1,
 };
 
 const sampleWindow: AnchorWindow = {
-  id: "window1",
-  title: "Test Window",
   appName: "TestApp",
-  x: 100,
-  y: 100,
-  width: 800,
   height: 600,
-  isMinimized: false,
+  id: "window1",
   isMaximized: false,
+  isMinimized: false,
   isVisible: true,
   monitorId: "monitor1",
+  title: "Test Window",
+  width: 800,
+  x: 100,
+  y: 100,
 };
 
 const sampleAnchor = new Anchor({
+  monitors: [sampleMonitor],
   name: "test-anchor",
   timestamp: new Date("2024-01-01T12:00:00Z"),
-  monitors: [sampleMonitor],
   windows: [sampleWindow],
 });
 
@@ -133,7 +133,7 @@ describe("anchors", () => {
 
   describe("save", () => {
     it("should save a anchor to disk", async () => {
-      mockMkdir.mockResolvedValue(undefined);
+      mockMkdir.mockResolvedValue();
       mockBunWrite.mockResolvedValue(0);
 
       await sampleAnchor.save();
@@ -154,7 +154,7 @@ describe("anchors", () => {
     });
 
     it("should generate auto name if layout name is empty", async () => {
-      mockMkdir.mockResolvedValue(undefined);
+      mockMkdir.mockResolvedValue();
       mockBunWrite.mockResolvedValue(0);
 
       const layoutWithoutName = new Anchor({
@@ -173,7 +173,9 @@ describe("anchors", () => {
     it("should handle file system errors", async () => {
       mockMkdir.mockRejectedValue(new Error("Permission denied"));
 
-      await expect(sampleAnchor.save()).rejects.toThrow("Permission denied");
+      await Promise.resolve(
+        expect(sampleAnchor.save()).rejects.toThrow("Permission denied")
+      );
     });
   });
 
@@ -198,8 +200,10 @@ describe("anchors", () => {
     it("should throw error if anchor does not exist", async () => {
       mockFileExists.mockResolvedValue(false);
 
-      await expect(getAnchor("non-existent")).rejects.toThrow(
-        "Anchor 'non-existent' not found"
+      await Promise.resolve(
+        expect(getAnchor("non-existent")).rejects.toThrow(
+          "Anchor 'non-existent' not found"
+        )
       );
     });
 
@@ -207,16 +211,18 @@ describe("anchors", () => {
       mockFileExists.mockResolvedValue(true);
       mockFileJson.mockResolvedValue({ invalid: "data" });
 
-      await expect(
-        getAnchor("invalid-anchor").then((anchor) => anchor.config)
-      ).resolves.toEqual({
-        id: expect.any(String),
-        // Name is auto-generated from timestamp + monitorsHash when empty
-        name: expect.stringMatching(/^\d{8}_/),
-        timestamp: expect.any(Date),
-        monitors: [],
-        windows: [],
-      });
+      await Promise.resolve(
+        expect(
+          getAnchor("invalid-anchor").then((anchor) => anchor.config)
+        ).resolves.toEqual({
+          id: expect.any(String),
+          // Name is auto-generated from timestamp + monitorsHash when empty
+          name: expect.stringMatching(/^\d{8}_/),
+          timestamp: expect.any(Date),
+          monitors: [],
+          windows: [],
+        })
+      );
     });
   });
 
@@ -229,12 +235,12 @@ describe("anchors", () => {
       };
       const layout2JSON = {
         ...sampleAnchor.config,
+        monitorHash: "xyz789",
         name: "layout2",
         timestamp: "2024-01-02T12:00:00.000Z",
-        monitorHash: "xyz789",
       };
 
-      mockMkdir.mockResolvedValue(undefined);
+      mockMkdir.mockResolvedValue();
 
       mockBunGlobScan.mockReturnValue(
         createAsyncIterable(["layout1.json", "layout2.json"])
@@ -250,8 +256,8 @@ describe("anchors", () => {
         { recursive: true }
       );
       expect(mockBunGlobScan).toHaveBeenCalledWith({
-        cwd: `${mockHomeDirPath}/.anchor/anchors`,
         absolute: true,
+        cwd: `${mockHomeDirPath}/.anchor/anchors`,
       });
       expect(result).toHaveLength(2);
       expect(result[0]?.name).toBe("layout2"); // Newer first
@@ -270,7 +276,7 @@ describe("anchors", () => {
         timestamp: "2024-01-02T12:00:00.000Z",
       };
 
-      mockMkdir.mockResolvedValue(undefined);
+      mockMkdir.mockResolvedValue();
       mockBunGlobScan.mockReturnValue(
         createAsyncIterable(["layout1.json", "layout2.json"])
       );
@@ -290,7 +296,7 @@ describe("anchors", () => {
         timestamp: "2024-01-01T12:00:00.000Z",
       };
 
-      mockMkdir.mockResolvedValue(undefined);
+      mockMkdir.mockResolvedValue();
       mockBunGlobScan.mockReturnValue(
         createAsyncIterable(["valid.json", "invalid.json"])
       );
@@ -313,7 +319,7 @@ describe("anchors", () => {
     });
 
     it("should return empty array when no files exist", async () => {
-      mockMkdir.mockResolvedValue(undefined);
+      mockMkdir.mockResolvedValue();
       mockBunGlobScan.mockReturnValue(createAsyncIterable([]));
 
       const result = await getAnchors();
@@ -325,7 +331,7 @@ describe("anchors", () => {
   describe("remove", () => {
     it("should remove a anchor from disk", async () => {
       mockFileExists.mockResolvedValue(true);
-      mockBunDelete.mockResolvedValue(undefined);
+      mockBunDelete.mockResolvedValue();
 
       await sampleAnchor.remove();
 
@@ -339,8 +345,10 @@ describe("anchors", () => {
     it("should throw error if anchor does not exist", async () => {
       mockFileExists.mockResolvedValue(false);
 
-      await expect(Anchor.remove("non-existent")).rejects.toThrow(
-        "Anchor 'non-existent' not found"
+      await Promise.resolve(
+        expect(Anchor.remove("non-existent")).rejects.toThrow(
+          "Anchor 'non-existent' not found"
+        )
       );
 
       expect(mockBunDelete).not.toHaveBeenCalled();
@@ -350,7 +358,9 @@ describe("anchors", () => {
       mockFileExists.mockResolvedValue(true);
       mockBunDelete.mockRejectedValue(new Error("Permission denied"));
 
-      await expect(sampleAnchor.remove()).rejects.toThrow("Permission denied");
+      await Promise.resolve(
+        expect(sampleAnchor.remove()).rejects.toThrow("Permission denied")
+      );
     });
   });
 
@@ -358,10 +368,10 @@ describe("anchors", () => {
     it("should handle layout with missing timestamp", async () => {
       const layoutWithoutTimestamp = {
         ...sampleAnchor.config,
-        timestamp: "invalid-timestamp" as any,
+        timestamp: "invalid-timestamp" as unknown as Date,
       };
 
-      mockMkdir.mockResolvedValue(undefined);
+      mockMkdir.mockResolvedValue();
       mockBunWrite.mockResolvedValue(0);
 
       expect(() => new Anchor(layoutWithoutTimestamp)).toThrow();
@@ -370,10 +380,10 @@ describe("anchors", () => {
     it("should handle layout with invalid monitor data", async () => {
       const layoutWithInvalidMonitor = {
         ...sampleAnchor.config,
-        monitors: [{ ...sampleMonitor, width: "invalid" as any }],
+        monitors: [{ ...sampleMonitor, width: "invalid" as unknown as number }],
       };
 
-      mockMkdir.mockResolvedValue(undefined);
+      mockMkdir.mockResolvedValue();
       mockBunWrite.mockResolvedValue(0);
 
       expect(() => new Anchor(layoutWithInvalidMonitor)).toThrow();
@@ -382,10 +392,10 @@ describe("anchors", () => {
     it("should handle layout with invalid window data", async () => {
       const layoutWithInvalidWindow = {
         ...sampleAnchor.config,
-        windows: [{ ...sampleWindow, x: "invalid" as any }],
+        windows: [{ ...sampleWindow, x: "invalid" as unknown as number }],
       };
 
-      mockMkdir.mockResolvedValue(undefined);
+      mockMkdir.mockResolvedValue();
       mockBunWrite.mockResolvedValue(0);
 
       expect(() => new Anchor(layoutWithInvalidWindow)).toThrow();

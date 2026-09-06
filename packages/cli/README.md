@@ -33,12 +33,12 @@ anchor --help
 ## Commands
 
 | Command | Description |
-|---------|-------------|
-| `anchor save [name]`    | Save window anchors for connected monitors |
-| `anchor list [name] [--all]`   | List saved anchors for connected monitors. Use `--all` to list all anchors. |
-| `anchor restore [name]` | Restore windows to a saved anchor │
-| `anchor remove <name>`  | Delete an anchor from disk │
-| `anchor permissions [--check]`    | Check macOS accessibility permissions. Use `--check` to check without opening system preferences. |
+| --- | --- |
+| `anchor save [name]` | Save window anchors for connected monitors |
+| `anchor list [name] [--all]` | List saved anchors for connected monitors. Use `--all` to list all anchors. |
+| `anchor restore [name]` | Restore windows to a saved anchor │ |
+| `anchor remove <name>` | Delete an anchor from disk │ |
+| `anchor permissions [--check]` | Check macOS accessibility permissions. Use `--check` to check without opening system preferences. |
 
 Run `anchor <command> --help` for per-command flags.
 
@@ -96,7 +96,6 @@ anchor restore my-favorite-layout
 
 If you have any questions or feedback, please open an issue on the [GitHub repository](https://github.com/shipworthyai/anchor/issues).
 
-
 ## License
 
-[MIT](../../LICENSE) 
+[MIT](../../LICENSE)

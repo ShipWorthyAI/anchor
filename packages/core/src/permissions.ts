@@ -1,4 +1,5 @@
 import { $ } from "bun";
+
 import { runAppleScript } from "./applescript.ts";
 
 /**
@@ -58,13 +59,13 @@ export function getExecutableName(): string {
 
   // Map common terminal programs to their proper names
   const terminalAppMap: Record<string, string> = {
-    "iTerm.app": "iTerm",
     Apple_Terminal: "Terminal",
-    vscode: "Visual Studio Code",
-    hyper: "Hyper",
     alacritty: "Alacritty",
-    wezterm: "WezTerm",
+    hyper: "Hyper",
+    "iTerm.app": "iTerm",
     kitty: "kitty",
+    vscode: "Visual Studio Code",
+    wezterm: "WezTerm",
   };
 
   return terminalAppMap[terminalApp] || terminalApp;

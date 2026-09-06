@@ -1,8 +1,8 @@
 # `@shipworthy/anchor`
 
-TypeScript SDK that powers the [Anchor](https://github.com/shipworthyai/anchor) ecosystem.  Import it in your own scripts or applications to programmatically query monitors, inspect window positions, and persist/restore layouts.
+TypeScript SDK that powers the [Anchor](https://github.com/shipworthyai/anchor) ecosystem. Import it in your own scripts or applications to programmatically query monitors, inspect window positions, and persist/restore layouts.
 
-> The SDK is **macOS-only** for now – it relies on AppleScript under the hood.  A cross-platform backend is on the roadmap.
+> The SDK is **macOS-only** for now – it relies on AppleScript under the hood. A cross-platform backend is on the roadmap.
 
 ---
 
@@ -66,9 +66,7 @@ Additional services (monitorService, native provider bindings) will land in futu
 Anchor requires accessibility permissions to read window information and control window positions. The SDK provides helper functions:
 
 ```ts
-import { 
-  checkPermission,
-} from "@shipworthy/anchor";
+import { checkPermission } from "@shipworthy/anchor";
 
 // Check if permissions are granted
 const hasPermission = await checkPermission();
@@ -99,4 +97,4 @@ When restoring window layouts, Anchor uses intelligent matching:
 1. **Exact Match**: First attempts to find and position windows with matching app name AND window title
 2. **App-Based Fallback**: If no exact match is found, positions the frontmost window of the matching app
 
-This means that applications like Arc browser will be restored to their saved positions even when browsing different tabs (which changes the window title). The same applies to code editors when different files are open. 
+This means that applications like Arc browser will be restored to their saved positions even when browsing different tabs (which changes the window title). The same applies to code editors when different files are open.

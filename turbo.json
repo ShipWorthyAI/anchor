@@ -15,8 +15,9 @@
       "cache": false,
       "persistent": true
     },
-    "check": {
-      "dependsOn": ["^check"]
+    "//#check": {},
+    "//#fix": {
+      "cache": false
     },
     "clean": {
       "cache": false

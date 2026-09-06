@@ -5,13 +5,11 @@ import React from "react";
 
 type Scalar = string | number | boolean | null | undefined;
 
-type ScalarDict = {
-  [key: string]: Scalar;
-};
+type ScalarDict = Record<string, Scalar>;
 
 export type CellProps = React.PropsWithChildren<{ column: number }>;
 
-export type TableProps<T extends ScalarDict> = {
+export interface TableProps<T extends ScalarDict> {
   /**
    * List of values (rows).
    */
@@ -36,7 +34,155 @@ export type TableProps<T extends ScalarDict> = {
    * Component used to render the skeleton of the table.
    */
   skeleton: (props: React.PropsWithChildren) => React.JSX.Element;
-};
+}
+
+/**
+ * Renders the header of a table.
+ */
+export function Header(props: React.PropsWithChildren) {
+  return (
+    <Text bold color="blue">
+      {props.children}
+    </Text>
+  );
+}
+
+/**
+ * Renders a cell in the table.
+ */
+export function Cell(props: CellProps) {
+  return <Text>{props.children}</Text>;
+}
+
+/**
+ * Redners the scaffold of the table.
+ */
+export function Skeleton(props: React.PropsWithChildren) {
+  return <Text bold>{props.children}</Text>;
+}
+
+interface RowConfig {
+  /**
+   * Component used to render cells.
+   */
+  cell: (props: CellProps) => React.JSX.Element;
+  /**
+   * Tells the padding of each cell.
+   */
+  padding: number;
+  /**
+   * Component used to render skeleton in the row.
+   */
+  skeleton: {
+    component: (props: React.PropsWithChildren) => React.JSX.Element;
+    /**
+     * Characters used in skeleton.
+     *    |             |
+     * (left)-(line)-(cross)-(line)-(right)
+     *    |             |
+     */
+    left: string;
+    right: string;
+    cross: string;
+    line: string;
+  };
+}
+
+interface Column<T> {
+  key: string;
+  column: keyof T;
+  width: number;
+}
+
+interface RowProps<T extends ScalarDict> {
+  key: string;
+  data: Partial<T>;
+  columns: Column<T>[];
+}
+
+/**
+ * Intersperses a list of elements with another element.
+ */
+function intersperse<T, I>(
+  intersperser: (index: number) => I,
+  elements: T[]
+): (T | I)[] {
+  // Intersparse by reducing from left.
+  const interspersed: (T | I)[] = elements.reduce<(T | I)[]>(
+    (acc, element, index) => {
+      // Only add element if it's the first one.
+      if (acc.length === 0) {
+        return [element];
+      }
+      // Add the intersparser as well otherwise.
+      acc.push(intersperser(index), element);
+      return acc;
+    },
+    []
+  );
+
+  return interspersed;
+}
+
+/**
+ * Constructs a Row element from the configuration.
+ */
+function row<T extends ScalarDict>(
+  config: RowConfig
+): (props: RowProps<T>) => React.JSX.Element {
+  /* This is a component builder. We return a function. */
+
+  const { skeleton } = config;
+
+  /* Row */
+  return (props) => (
+    <Box flexDirection="row">
+      {/* Left */}
+      <skeleton.component>{skeleton.left}</skeleton.component>
+      {/* Data */}
+      {...intersperse(
+        (i) => {
+          const key = `${props.key}-hseparator-${i}`;
+
+          // The horizontal separator.
+          return (
+            <skeleton.component key={key}>{skeleton.cross}</skeleton.component>
+          );
+        },
+
+        // Values.
+        props.columns.map((column, colI) => {
+          // content
+          const value = props.data[column.column];
+
+          if (value === undefined || value === null) {
+            const key = `${props.key}-empty-${column.key}`;
+
+            return (
+              <config.cell key={key} column={colI}>
+                {skeleton.line.repeat(column.width)}
+              </config.cell>
+            );
+          }
+          const key = `${props.key}-cell-${column.key}`;
+
+          // margins
+          const ml = config.padding;
+          const mr = column.width - String(value).length - config.padding;
+
+          return (
+            /* prettier-ignore */
+            <config.cell key={key} column={colI}>
+              {`${skeleton.line.repeat(ml)}${String(value)}${skeleton.line.repeat(mr)}`}
+            </config.cell>
+          );
+        })
+      )}
+      {/* Right */}
+      <skeleton.component>{skeleton.right}</skeleton.component>
+    </Box>
+  );
+}
 
 /* Table */
 
@@ -50,11 +196,11 @@ export default class Table<T extends ScalarDict> extends React.Component<
    */
   getConfig(): TableProps<T> {
     return {
-      data: this.props.data,
-      columns: this.props.columns || this.getDataKeys(),
-      padding: this.props.padding || 1,
-      header: this.props.header || Header,
       cell: this.props.cell || Cell,
+      columns: this.props.columns || this.getDataKeys(),
+      data: this.props.data,
+      header: this.props.header || Header,
+      padding: this.props.padding || 1,
       skeleton: this.props.skeleton || Skeleton,
     };
   }
@@ -68,11 +214,13 @@ export default class Table<T extends ScalarDict> extends React.Component<
     // Collect all the keys.
     for (const data of this.props.data) {
       for (const key in data) {
-        keys.add(key);
+        if (Object.hasOwn(data, key)) {
+          keys.add(key);
+        }
       }
     }
 
-    return Array.from(keys);
+    return [...keys];
   }
 
   /**
@@ -87,20 +235,22 @@ export default class Table<T extends ScalarDict> extends React.Component<
     const widths: Column<T>[] = columns.map((key) => {
       const header = String(key).length;
       /* Get the width of each cell in the column */
-      const data = this.props.data.map((data) => {
-        const value = data[key];
+      const cellWidths = this.props.data.map((rowData) => {
+        const value = rowData[key];
 
-        if (value === undefined || value == null) return 0;
+        if (value === undefined || value === null) {
+          return 0;
+        }
         return String(value).length;
       });
 
-      const width = Math.max(...data, header) + padding * 2;
+      const width = Math.max(...cellWidths, header) + padding * 2;
 
       /* Construct a cell */
       return {
         column: key,
-        width: width,
         key: String(key),
+        width,
       };
     });
 
@@ -113,13 +263,10 @@ export default class Table<T extends ScalarDict> extends React.Component<
   getHeadings(): Partial<T> {
     const { columns } = this.getConfig();
 
-    const headings: Partial<T> = columns.reduce(
-      (acc, column) => {
-        acc[column] = column as T[keyof T];
-        return acc;
-      },
-      {} as Partial<T>
-    );
+    const headings: Partial<T> = columns.reduce<Partial<T>>((acc, column) => {
+      acc[column] = column as T[keyof T];
+      return acc;
+    }, {});
 
     return headings;
   }
@@ -209,175 +356,24 @@ export default class Table<T extends ScalarDict> extends React.Component<
     return (
       <Box flexDirection="column">
         {/* Header */}
-        {this.header({ key: "header", columns, data: {} })}
-        {this.heading({ key: "heading", columns, data: headings })}
+        {this.header({ columns, data: {}, key: "header" })}
+        {this.heading({ columns, data: headings, key: "heading" })}
         {/* Data */}
-        {this.props.data.map((row, index) => {
+        {this.props.data.map((rowData, index) => {
           // Calculate the hash of the row based on its value and position
-          const key = `row-${Bun.hash(JSON.stringify(row)).toString()}-${index}`;
+          const key = `row-${Bun.hash(JSON.stringify(rowData)).toString()}-${index}`;
 
           // Construct a row.
           return (
             <Box flexDirection="column" key={key}>
-              {this.separator({ key: `separator-${key}`, columns, data: {} })}
-              {this.data({ key: `data-${key}`, columns, data: row })}
+              {this.separator({ columns, data: {}, key: `separator-${key}` })}
+              {this.data({ columns, data: rowData, key: `data-${key}` })}
             </Box>
           );
         })}
         {/* Footer */}
-        {this.footer({ key: "footer", columns, data: {} })}
+        {this.footer({ columns, data: {}, key: "footer" })}
       </Box>
     );
   }
-}
-
-/* Helper components */
-
-type RowConfig = {
-  /**
-   * Component used to render cells.
-   */
-  cell: (props: CellProps) => React.JSX.Element;
-  /**
-   * Tells the padding of each cell.
-   */
-  padding: number;
-  /**
-   * Component used to render skeleton in the row.
-   */
-  skeleton: {
-    component: (props: React.PropsWithChildren) => React.JSX.Element;
-    /**
-     * Characters used in skeleton.
-     *    |             |
-     * (left)-(line)-(cross)-(line)-(right)
-     *    |             |
-     */
-    left: string;
-    right: string;
-    cross: string;
-    line: string;
-  };
-};
-
-type RowProps<T extends ScalarDict> = {
-  key: string;
-  data: Partial<T>;
-  columns: Column<T>[];
-};
-
-type Column<T> = {
-  key: string;
-  column: keyof T;
-  width: number;
-};
-
-/**
- * Constructs a Row element from the configuration.
- */
-function row<T extends ScalarDict>(
-  config: RowConfig
-): (props: RowProps<T>) => React.JSX.Element {
-  /* This is a component builder. We return a function. */
-
-  const skeleton = config.skeleton;
-
-  /* Row */
-  return (props) => (
-    <Box flexDirection="row">
-      {/* Left */}
-      <skeleton.component>{skeleton.left}</skeleton.component>
-      {/* Data */}
-      {...intersperse(
-        (i) => {
-          const key = `${props.key}-hseparator-${i}`;
-
-          // The horizontal separator.
-          return (
-            <skeleton.component key={key}>{skeleton.cross}</skeleton.component>
-          );
-        },
-
-        // Values.
-        props.columns.map((column, colI) => {
-          // content
-          const value = props.data[column.column];
-
-          if (value === undefined || value == null) {
-            const key = `${props.key}-empty-${column.key}`;
-
-            return (
-              <config.cell key={key} column={colI}>
-                {skeleton.line.repeat(column.width)}
-              </config.cell>
-            );
-          }
-          const key = `${props.key}-cell-${column.key}`;
-
-          // margins
-          const ml = config.padding;
-          const mr = column.width - String(value).length - config.padding;
-
-          return (
-            /* prettier-ignore */
-            <config.cell key={key} column={colI}>
-              {`${skeleton.line.repeat(ml)}${String(value)}${skeleton.line.repeat(mr)}`}
-            </config.cell>
-          );
-        })
-      )}
-      {/* Right */}
-      <skeleton.component>{skeleton.right}</skeleton.component>
-    </Box>
-  );
-}
-
-/**
- * Renders the header of a table.
- */
-export function Header(props: React.PropsWithChildren) {
-  return (
-    <Text bold color="blue">
-      {props.children}
-    </Text>
-  );
-}
-
-/**
- * Renders a cell in the table.
- */
-export function Cell(props: CellProps) {
-  return <Text>{props.children}</Text>;
-}
-
-/**
- * Redners the scaffold of the table.
- */
-export function Skeleton(props: React.PropsWithChildren) {
-  return <Text bold>{props.children}</Text>;
-}
-
-/* Utility functions */
-
-/**
- * Intersperses a list of elements with another element.
- */
-function intersperse<T, I>(
-  intersperser: (index: number) => I,
-  elements: T[]
-): (T | I)[] {
-  // Intersparse by reducing from left.
-  const interspersed: (T | I)[] = elements.reduce(
-    (acc, element, index) => {
-      // Only add element if it's the first one.
-      if (acc.length === 0) return [element];
-      // Add the intersparser as well otherwise.
-      acc.push(intersperser(index));
-      acc.push(element);
-      return acc;
-    },
-    [] as (T | I)[]
-  );
-
-  return interspersed;
 }

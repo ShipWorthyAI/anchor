@@ -2,14 +2,14 @@ import { $ } from "bun";
 import { z } from "zod/v4";
 
 export const AnchorMonitorSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  width: z.number(),
   height: z.number(),
+  id: z.string(),
+  isPrimary: z.boolean(),
+  name: z.string(),
+  scaleFactor: z.number(),
+  width: z.number(),
   x: z.number(),
   y: z.number(),
-  isPrimary: z.boolean(),
-  scaleFactor: z.number(),
 });
 
 export type AnchorMonitor = z.infer<typeof AnchorMonitorSchema>;
@@ -81,14 +81,14 @@ export async function getMonitors(): Promise<AnchorMonitor[]> {
 
     const monitors: AnchorMonitor[] = rawScreens.map((screen) =>
       AnchorMonitorSchema.parse({
-        id: screen.id,
-        name: screen.name,
-        width: screen.width,
         height: screen.height,
+        id: screen.id,
+        isPrimary: screen.isPrimary,
+        name: screen.name,
+        scaleFactor: screen.scaleFactor,
+        width: screen.width,
         x: screen.x,
         y: screen.y,
-        isPrimary: screen.isPrimary,
-        scaleFactor: screen.scaleFactor,
       })
     );
 
@@ -96,7 +96,9 @@ export async function getMonitors(): Promise<AnchorMonitor[]> {
   } catch (error) {
     const message =
       error instanceof Error ? error.message : JSON.stringify(error);
-    throw new Error(`Failed to get monitor information: ${message}`);
+    throw new Error(`Failed to get monitor information: ${message}`, {
+      cause: error,
+    });
   }
 }
 
@@ -112,7 +114,9 @@ export function getMonitorByCoordinates(
   y: number,
   monitors: AnchorMonitor[]
 ): AnchorMonitor | null {
-  if (monitors.length === 0) return null;
+  if (monitors.length === 0) {
+    return null;
+  }
 
   // First, check for exact containment
   for (const monitor of monitors) {
@@ -134,7 +138,7 @@ export function getMonitorByCoordinates(
     // Calculate distance to monitor bounds (0 if inside)
     const dx = Math.max(monitor.x - x, 0, x - (monitor.x + monitor.width - 1));
     const dy = Math.max(monitor.y - y, 0, y - (monitor.y + monitor.height - 1));
-    const distance = Math.sqrt(dx * dx + dy * dy);
+    const distance = Math.hypot(dx, dy);
 
     if (distance < minDistance) {
       minDistance = distance;
@@ -150,7 +154,9 @@ export function getMonitorByCoordinates(
  * This is used to quickly identify if the monitor configuration has changed.
  */
 export function hashAnchorMonitors(monitors: AnchorMonitor[]): string {
-  if (!monitors.length) return "";
+  if (!monitors.length) {
+    return "";
+  }
 
   // Create a string representation of the monitor setup
   const monitorSignature = monitors

@@ -2,15 +2,14 @@
 
 <!-- ![anchor banner](https://raw.githubusercontent.com/shipworthyai/anchor/main/.github/banner.png) -->
 
-Anchor is a **developer-friendly CLI, SDK and Desktop App** that lets you save, list and restore window layouts on macOS.  Whether you regularly switch between a laptop screen and a multi-monitor desk setup, or you simply want to script your ideal workspace, Anchor keeps your windows exactly where you want them.
+Anchor is a **developer-friendly CLI, SDK and Desktop App** that lets you save, list and restore window layouts on macOS. Whether you regularly switch between a laptop screen and a multi-monitor desk setup, or you simply want to script your ideal workspace, Anchor keeps your windows exactly where you want them.
 
 ## Packages
 
 | Package | Version | Description |
-|---------|---------|-------------|
-| `@shipworthy/anchor-cli`        | ![NPM Version](https://img.shields.io/npm/v/@shipworthy/anchor-cli?style=flat-square&color=blue) | `anchor` CLI |
-| `@shipworthy/anchor`       | ![NPM Version](https://img.shields.io/npm/v/@shipworthy/anchor?style=flat-square&color=blue) | SDK for managing anchors |
-
+| --- | --- | --- |
+| `@shipworthy/anchor-cli` | ![NPM Version](https://img.shields.io/npm/v/@shipworthy/anchor-cli?style=flat-square&color=blue) | `anchor` CLI |
+| `@shipworthy/anchor` | ![NPM Version](https://img.shields.io/npm/v/@shipworthy/anchor?style=flat-square&color=blue) | SDK for managing anchors |
 
 ## Features
 
@@ -108,4 +107,4 @@ Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full guidelines on setting up 
 
 ---
 
-Made with ❤️ by ⛵️ ShipWorthy. 
+Made with ❤️ by ⛵️ ShipWorthy.

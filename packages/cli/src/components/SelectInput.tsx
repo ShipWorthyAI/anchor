@@ -1,19 +1,21 @@
 import { isDeepStrictEqual } from "node:util";
-import { Box, Text, useInput } from "ink";
-import React, {
-  type FC,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
 
-type Props<V> = {
+import { Box, Text, useInput } from "ink";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import type { FC } from "react";
+
+export interface Item<V> {
+  key?: string;
+  label: string;
+  value: V;
+}
+
+interface Props<V> {
   /**
    * Items to display in a list. Each item must be an object and have `label` and `value` props, it may also optionally have a `key` prop.
    * If no `key` prop is provided, `value` will be used as the item key.
    */
-  readonly items?: Array<Item<V>>;
+  readonly items?: Item<V>[];
 
   /**
    * Listen to user's input. Useful in case there are multiple input components at the same time and input must be "routed" to a specific component.
@@ -53,167 +55,9 @@ type Props<V> = {
    * Function to call when user highlights an item. Item object is passed to that function as an argument.
    */
   readonly onHighlight?: (item: Item<V>) => void;
-};
-
-function Indicator({ isSelected = false }: { isSelected: boolean }) {
-  return (
-    <Box>{isSelected ? <Text color="blue">👉</Text> : <Text>{"  "}</Text>}</Box>
-  );
 }
 
-function Item({
-  isSelected = false,
-  label,
-}: {
-  isSelected: boolean;
-  label: string;
-}) {
-  return <Text underline={isSelected}>{`  ${label}`}</Text>;
-}
-
-export type Item<V> = {
-  key?: string;
-  label: string;
-  value: V;
-};
-
-export function SelectInput<V>({
-  items = [],
-  isFocused = true,
-  initialIndex = 0,
-  indicatorComponent = Indicator,
-  itemComponent = Item,
-  limit: customLimit,
-  onSelect,
-  onHighlight,
-}: Props<V>) {
-  const hasLimit =
-    typeof customLimit === "number" && items.length > customLimit;
-  const limit = hasLimit ? Math.min(customLimit, items.length) : items.length;
-  const lastIndex = limit - 1;
-  const [rotateIndex, setRotateIndex] = useState(
-    initialIndex > lastIndex ? lastIndex - initialIndex : 0
-  );
-  const [selectedIndex, setSelectedIndex] = useState(
-    initialIndex ? (initialIndex > lastIndex ? lastIndex : initialIndex) : 0
-  );
-  const previousItems = useRef<Array<Item<V>>>(items);
-
-  useEffect(() => {
-    if (
-      !isDeepStrictEqual(
-        previousItems.current.map((item) => item.value),
-        items.map((item) => item.value)
-      )
-    ) {
-      setRotateIndex(0);
-      setSelectedIndex(0);
-    }
-
-    previousItems.current = items;
-  }, [items]);
-
-  useInput(
-    useCallback(
-      (input, key) => {
-        if (input === "k" || key.upArrow) {
-          const lastIndex = (hasLimit ? limit : items.length) - 1;
-          const atFirstIndex = selectedIndex === 0;
-          const nextIndex = hasLimit ? selectedIndex : lastIndex;
-          const nextRotateIndex = atFirstIndex ? rotateIndex + 1 : rotateIndex;
-          const nextSelectedIndex = atFirstIndex
-            ? nextIndex
-            : selectedIndex - 1;
-
-          setRotateIndex(nextRotateIndex);
-          setSelectedIndex(nextSelectedIndex);
-
-          const slicedItems = hasLimit
-            ? rotateArray(items, nextRotateIndex).slice(0, limit)
-            : items;
-
-          if (typeof onHighlight === "function") {
-            onHighlight(slicedItems[nextSelectedIndex]!);
-          }
-        }
-
-        if (input === "j" || key.downArrow) {
-          const atLastIndex =
-            selectedIndex === (hasLimit ? limit : items.length) - 1;
-          const nextIndex = hasLimit ? selectedIndex : 0;
-          const nextRotateIndex = atLastIndex ? rotateIndex - 1 : rotateIndex;
-          const nextSelectedIndex = atLastIndex ? nextIndex : selectedIndex + 1;
-
-          setRotateIndex(nextRotateIndex);
-          setSelectedIndex(nextSelectedIndex);
-
-          const slicedItems = hasLimit
-            ? rotateArray(items, nextRotateIndex).slice(0, limit)
-            : items;
-
-          if (typeof onHighlight === "function") {
-            onHighlight(slicedItems[nextSelectedIndex]!);
-          }
-        }
-
-        // Enable selection directly from number keys.
-        if (/^[1-9]$/.test(input)) {
-          const targetIndex = Number.parseInt(input, 10) - 1;
-
-          const visibleItems = hasLimit
-            ? rotateArray(items, rotateIndex).slice(0, limit)
-            : items;
-
-          if (targetIndex >= 0 && targetIndex < visibleItems.length) {
-            const selectedItem = visibleItems[targetIndex];
-            if (selectedItem) {
-              onSelect?.(selectedItem);
-            }
-          }
-        }
-
-        if (key.return) {
-          const slicedItems = hasLimit
-            ? rotateArray(items, rotateIndex).slice(0, limit)
-            : items;
-
-          if (typeof onSelect === "function") {
-            onSelect(slicedItems[selectedIndex]!);
-          }
-        }
-      },
-      [
-        hasLimit,
-        limit,
-        rotateIndex,
-        selectedIndex,
-        items,
-        onSelect,
-        onHighlight,
-      ]
-    ),
-    { isActive: isFocused }
-  );
-
-  const slicedItems = hasLimit
-    ? rotateArray(items, rotateIndex).slice(0, limit)
-    : items;
-
-  return (
-    <Box flexDirection="column">
-      {slicedItems.map((item, index) => {
-        const isSelected = index === selectedIndex;
-
-        return (
-          <Box key={item.key ?? item.label}>
-            {React.createElement(indicatorComponent, { isSelected })}
-            {React.createElement(itemComponent, { ...item, isSelected })}
-          </Box>
-        );
-      })}
-    </Box>
-  );
-}
+const EMPTY_ITEMS: never[] = [];
 
 function rotateArray<T>(array: readonly T[], steps: number): T[] {
   if (!Array.isArray(array)) {
@@ -240,4 +84,192 @@ function rotateArray<T>(array: readonly T[], steps: number): T[] {
     ...array.slice(-normalizedSteps),
     ...array.slice(0, -normalizedSteps),
   ];
+}
+
+function getVisibleItems<V>(
+  items: Item<V>[],
+  rotateIndex: number,
+  limit: number,
+  hasLimit: boolean
+): Item<V>[] {
+  if (!hasLimit) {
+    return items;
+  }
+
+  return rotateArray(items, rotateIndex).slice(0, limit);
+}
+
+function getInitialSelectedIndex(
+  initialIndex: number,
+  lastVisibleIndex: number
+): number {
+  if (!initialIndex) {
+    return 0;
+  }
+
+  if (initialIndex > lastVisibleIndex) {
+    return lastVisibleIndex;
+  }
+
+  return initialIndex;
+}
+
+function Indicator({ isSelected }: { isSelected: boolean }) {
+  return (
+    <Box>{isSelected ? <Text color="blue">👉</Text> : <Text>{"  "}</Text>}</Box>
+  );
+}
+
+function DefaultItem({
+  isSelected,
+  label,
+}: {
+  isSelected: boolean;
+  label: string;
+}) {
+  return <Text underline={isSelected}>{`  ${label}`}</Text>;
+}
+
+export function SelectInput<V>({
+  items = EMPTY_ITEMS,
+  isFocused = true,
+  initialIndex = 0,
+  indicatorComponent = Indicator,
+  itemComponent = DefaultItem,
+  limit: customLimit,
+  onSelect,
+  onHighlight,
+}: Props<V>) {
+  const hasLimit =
+    typeof customLimit === "number" && items.length > customLimit;
+  const limit = hasLimit ? Math.min(customLimit, items.length) : items.length;
+  const lastVisibleIndex = limit - 1;
+  const [rotateIndex, setRotateIndex] = useState(
+    initialIndex > lastVisibleIndex ? lastVisibleIndex - initialIndex : 0
+  );
+  const [selectedIndex, setSelectedIndex] = useState(
+    getInitialSelectedIndex(initialIndex, lastVisibleIndex)
+  );
+  const previousItems = useRef<Item<V>[]>(items);
+
+  useEffect(() => {
+    if (
+      !isDeepStrictEqual(
+        previousItems.current.map((item) => item.value),
+        items.map((item) => item.value)
+      )
+    ) {
+      setRotateIndex(0);
+      setSelectedIndex(0);
+    }
+
+    previousItems.current = items;
+  }, [items]);
+
+  const highlightItem = useCallback(
+    (nextRotateIndex: number, nextSelectedIndex: number) => {
+      if (typeof onHighlight !== "function") {
+        return;
+      }
+
+      const visibleItems = getVisibleItems(
+        items,
+        nextRotateIndex,
+        limit,
+        hasLimit
+      );
+      onHighlight(visibleItems[nextSelectedIndex]!);
+    },
+    [hasLimit, items, limit, onHighlight]
+  );
+
+  useInput(
+    useCallback(
+      (input, key) => {
+        if (input === "k" || key.upArrow) {
+          const maxIndex = (hasLimit ? limit : items.length) - 1;
+          const atFirstIndex = selectedIndex === 0;
+          const nextIndex = hasLimit ? selectedIndex : maxIndex;
+          const nextRotateIndex = atFirstIndex ? rotateIndex + 1 : rotateIndex;
+          const nextSelectedIndex = atFirstIndex
+            ? nextIndex
+            : selectedIndex - 1;
+
+          setRotateIndex(nextRotateIndex);
+          setSelectedIndex(nextSelectedIndex);
+          highlightItem(nextRotateIndex, nextSelectedIndex);
+        }
+
+        if (input === "j" || key.downArrow) {
+          const atLastIndex =
+            selectedIndex === (hasLimit ? limit : items.length) - 1;
+          const nextIndex = hasLimit ? selectedIndex : 0;
+          const nextRotateIndex = atLastIndex ? rotateIndex - 1 : rotateIndex;
+          const nextSelectedIndex = atLastIndex ? nextIndex : selectedIndex + 1;
+
+          setRotateIndex(nextRotateIndex);
+          setSelectedIndex(nextSelectedIndex);
+          highlightItem(nextRotateIndex, nextSelectedIndex);
+        }
+
+        // Enable selection directly from number keys.
+        if (/^[1-9]$/.test(input)) {
+          const targetIndex = Math.trunc(Number(input)) - 1;
+          const visibleItems = getVisibleItems(
+            items,
+            rotateIndex,
+            limit,
+            hasLimit
+          );
+
+          if (targetIndex >= 0 && targetIndex < visibleItems.length) {
+            const selectedItem = visibleItems[targetIndex];
+            if (selectedItem) {
+              onSelect?.(selectedItem);
+            }
+          }
+        }
+
+        if (key.return) {
+          const visibleItems = getVisibleItems(
+            items,
+            rotateIndex,
+            limit,
+            hasLimit
+          );
+
+          if (typeof onSelect === "function") {
+            onSelect(visibleItems[selectedIndex]!);
+          }
+        }
+      },
+      [
+        hasLimit,
+        highlightItem,
+        items,
+        limit,
+        onSelect,
+        rotateIndex,
+        selectedIndex,
+      ]
+    ),
+    { isActive: isFocused }
+  );
+
+  const slicedItems = getVisibleItems(items, rotateIndex, limit, hasLimit);
+
+  return (
+    <Box flexDirection="column">
+      {slicedItems.map((item, index) => {
+        const isSelected = index === selectedIndex;
+
+        return (
+          <Box key={item.key ?? item.label}>
+            {React.createElement(indicatorComponent, { isSelected })}
+            {React.createElement(itemComponent, { ...item, isSelected })}
+          </Box>
+        );
+      })}
+    </Box>
+  );
 }

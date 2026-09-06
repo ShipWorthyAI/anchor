@@ -1,4 +1,4 @@
-export type AnchorMonitor = {
+export interface AnchorMonitor {
   /** Unique identifier for the monitor */
   id: string;
   /** Display name of the monitor */
@@ -15,9 +15,9 @@ export type AnchorMonitor = {
   isPrimary: boolean;
   /** Scale factor for high-DPI displays */
   scaleFactor: number;
-};
+}
 
-export type AnchorWindow = {
+export interface AnchorWindow {
   /** Unique identifier for the window */
   id: string;
   /** Title of the window */
@@ -40,9 +40,9 @@ export type AnchorWindow = {
   isVisible: boolean;
   /** ID of the monitor containing this window */
   monitorId: string;
-};
+}
 
-export type Anchor = {
+export interface Anchor {
   /** Human-readable name for this layout */
   name: string;
   /** Timestamp when this layout was saved */
@@ -51,4 +51,4 @@ export type Anchor = {
   monitors: AnchorMonitor[];
   /** Window positions and states in this layout */
   windows: AnchorWindow[];
-};
+}

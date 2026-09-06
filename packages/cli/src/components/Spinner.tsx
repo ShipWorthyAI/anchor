@@ -20,8 +20,8 @@ export type SpinnerName = keyof typeof spinners;
 
 const spinners = {
   dots: {
-    interval: 80,
     frames: ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"],
+    interval: 80,
   },
 };
 

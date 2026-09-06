@@ -1,13 +1,14 @@
 import {
-  type Anchor,
   checkPermission,
   getAnchor,
   getAnchors,
   getMonitors,
 } from "@shipworthy/anchor";
+import type { Anchor } from "@shipworthy/anchor";
 import { Command } from "commander";
 import { Box, render, Text, useApp } from "ink";
 import { useEffect, useState } from "react";
+
 import { AnchorDetails, Spinner, StatusMessage } from "../components/index.ts";
 import { SelectInput } from "../components/SelectInput.tsx";
 
@@ -40,19 +41,19 @@ async function handleRestoreAnchor({
   verbose?: boolean;
 }) {
   if (dryRun || verbose) {
-    setState({ status: "dry_run", anchor });
+    setState({ anchor, status: "dry_run" });
     return;
   }
 
-  setState({ status: "restoring", anchorName: anchor.name });
+  setState({ anchorName: anchor.name, status: "restoring" });
 
   try {
     await anchor.restore();
-    setState({ status: "success", anchorName: anchor.name });
+    setState({ anchorName: anchor.name, status: "success" });
   } catch (error) {
     setState({
-      status: "error",
       message: error instanceof Error ? error.message : String(error),
+      status: "error",
     });
   }
 }
@@ -78,16 +79,16 @@ async function runRestore({
 
     if (name) {
       // If name is provided, load that specific anchor
-      setState({ status: "loading", message: `Loading anchor: ${name}` });
+      setState({ message: `Loading anchor: ${name}`, status: "loading" });
       const anchor = await getAnchor(name);
-      await handleRestoreAnchor({ anchor, setState, dryRun, verbose });
+      await handleRestoreAnchor({ anchor, dryRun, setState, verbose });
       return;
     }
 
     // If no name provided, find anchors for current monitor setup
     setState({
-      status: "loading",
       message: "Finding anchors for current monitor configuration...",
+      status: "loading",
     });
 
     const monitors = await getMonitors();
@@ -96,8 +97,8 @@ async function runRestore({
     if (anchors.length === 0) {
       const allAnchors = await getAnchors();
       setState({
-        status: "loading",
         message: `Finding anchors for ${monitors.length} monitor configurations...`,
+        status: "loading",
       });
 
       anchors = allAnchors.filter(
@@ -114,19 +115,19 @@ async function runRestore({
       // Only one anchor, use it directly
       await handleRestoreAnchor({
         anchor: anchors[0]!,
-        setState,
         dryRun,
+        setState,
         verbose,
       });
       return;
     }
 
     // Multiple anchors, let user select
-    setState({ status: "select_anchor", anchors });
+    setState({ anchors, status: "select_anchor" });
   } catch (error) {
     setState({
-      status: "error",
       message: error instanceof Error ? error.message : String(error),
+      status: "error",
     });
   }
 }
@@ -148,25 +149,28 @@ function RestoreCommand({ name, dryRun, verbose }: RestoreCommandProps) {
     ];
     if (terminalStates.includes(state.status)) {
       const timer = setTimeout(exit, 50);
-      return () => clearTimeout(timer);
+      return () => {
+        clearTimeout(timer);
+      };
     }
   }, [state.status, exit]);
 
   useEffect(() => {
-    runRestore({ name, dryRun, verbose, setState });
+    runRestore({ dryRun, name, setState, verbose });
   }, [name, dryRun, verbose]);
 
   const handleSelect = async (item: { value: Anchor }) => {
     const anchor = item.value;
 
-    await handleRestoreAnchor({ anchor, setState, dryRun, verbose });
+    await handleRestoreAnchor({ anchor, dryRun, setState, verbose });
   };
 
   switch (state.status) {
-    case "checking_permissions":
+    case "checking_permissions": {
       return <Spinner message="Checking permissions..." />;
+    }
 
-    case "no_permission":
+    case "no_permission": {
       return (
         <Box flexDirection="column" gap={1}>
           <StatusMessage type="error">
@@ -175,9 +179,11 @@ function RestoreCommand({ name, dryRun, verbose }: RestoreCommandProps) {
           <Text dimColor>Please grant permissions and try again.</Text>
         </Box>
       );
+    }
 
-    case "loading":
+    case "loading": {
       return <Spinner message={state.message} />;
+    }
 
     case "select_anchor": {
       const items = state.anchors.map((anchor) => ({
@@ -193,20 +199,20 @@ function RestoreCommand({ name, dryRun, verbose }: RestoreCommandProps) {
       );
     }
 
-    case "no_anchors":
+    case "no_anchors": {
       return (
         <Box flexDirection="column" gap={1}>
           <StatusMessage type="error">
             No saved anchors found for the current monitor configuration.
           </StatusMessage>
           <Text dimColor>
-            Use 'anchor save' to save the layout for your current monitor
-            configuration.
+            {`Use 'anchor save' to save the layout for your current monitor configuration.`}
           </Text>
         </Box>
       );
+    }
 
-    case "dry_run":
+    case "dry_run": {
       return (
         <Box flexDirection="column" gap={1}>
           <StatusMessage type="info">
@@ -216,23 +222,31 @@ function RestoreCommand({ name, dryRun, verbose }: RestoreCommandProps) {
           <AnchorDetails anchor={state.anchor} />
         </Box>
       );
+    }
 
-    case "restoring":
+    case "restoring": {
       return <Spinner message="Restoring anchor..." />;
+    }
 
-    case "success":
+    case "success": {
       return (
         <StatusMessage type="success">
           Anchor restored: {state.anchorName}
         </StatusMessage>
       );
+    }
 
-    case "error":
+    case "error": {
       return (
         <StatusMessage type="error">
           Failed to restore anchor: {state.message}
         </StatusMessage>
       );
+    }
+
+    default: {
+      return null;
+    }
   }
 }
 

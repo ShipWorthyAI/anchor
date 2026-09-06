@@ -1,4 +1,4 @@
-import { defaultWindowIcon } from "@tauri-apps/api/app";
+import { defaultWindowIcon, show as showApp } from "@tauri-apps/api/app";
 import {
   Menu,
   MenuItem,
@@ -17,32 +17,28 @@ import { exit } from "@tauri-apps/plugin-process";
 
 import { client } from "./orpc";
 
-export async function initTray() {
-  await refreshTrayMenu();
-}
-
 export async function refreshTrayMenu() {
   const anchors = await client.orpc.anchors.list();
 
   const anchorItems = await Promise.all(
-    anchors.map((anchor) =>
+    anchors.map(async (anchor) =>
       MenuItem.new({
+        action: async () => client.orpc.anchors.restore({ name: anchor.name }),
         text: anchor.name,
-        action: () => client.orpc.anchors.restore({ name: anchor.name }),
       })
     )
   );
 
   const menuItems = [
-    await MenuItem.new({ text: "Anchors", enabled: false }),
+    await MenuItem.new({ enabled: false, text: "Anchors" }),
 
     ...anchorItems.slice(0, 3),
 
     ...(anchorItems.length > 3
       ? [
           await Submenu.new({
-            text: "View more",
             items: anchorItems.slice(3),
+            text: "View more",
           }),
         ]
       : []),
@@ -50,14 +46,13 @@ export async function refreshTrayMenu() {
     await PredefinedMenuItem.new({ item: "Separator" }),
 
     await MenuItem.new({
-      text: "Save...",
       action: async () => {
         await client.orpc.anchors.save();
       },
+      text: "Save...",
     }),
 
     await MenuItem.new({
-      text: "Settings",
       action: async () => {
         const win = getCurrentWindow();
         const [cursor, size] = await Promise.all([
@@ -79,18 +74,20 @@ export async function refreshTrayMenu() {
           await win.setPosition(new PhysicalPosition(x, y));
         }
 
+        await showApp();
         await win.show();
         await win.setFocus();
       },
+      text: "Settings",
     }),
 
     await PredefinedMenuItem.new({ item: "Separator" }),
 
     await MenuItem.new({
-      text: "Quit",
       action: async () => {
         await exit(0);
       },
+      text: "Quit",
     }),
   ];
 
@@ -104,9 +101,13 @@ export async function refreshTrayMenu() {
 
   const defaultIcon = await defaultWindowIcon();
   await TrayIcon.new({
-    id: "anchor-desktop",
     icon: defaultIcon!,
+    id: "anchor-desktop",
     menu,
     showMenuOnLeftClick: true,
   });
+}
+
+export async function initTray() {
+  await refreshTrayMenu();
 }

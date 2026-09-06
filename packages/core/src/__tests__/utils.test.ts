@@ -6,25 +6,25 @@ import { clampBounds } from "../utils.ts";
 describe("utils", () => {
   describe("clampBounds", () => {
     const monitor: AnchorMonitor = {
-      id: "monitor1",
-      name: "Test Monitor",
-      width: 1920,
       height: 1080,
+      id: "monitor1",
+      isPrimary: true,
+      name: "Test Monitor",
+      scaleFactor: 1,
+      width: 1920,
       x: 0,
       y: 0,
-      isPrimary: true,
-      scaleFactor: 1,
     };
 
     it("should not change bounds that are already within monitor", () => {
-      const window = { x: 100, y: 100, width: 800, height: 600 };
+      const window = { height: 600, width: 800, x: 100, y: 100 };
       const clamped = clampBounds(window, monitor);
 
       expect(clamped).toEqual(window);
     });
 
     it("should clamp position when window is outside monitor bounds", () => {
-      const window = { x: -100, y: -100, width: 800, height: 600 };
+      const window = { height: 600, width: 800, x: -100, y: -100 };
       const clamped = clampBounds(window, monitor);
 
       expect(clamped.x).toBe(0);
@@ -34,7 +34,7 @@ describe("utils", () => {
     });
 
     it("should clamp position when window extends beyond monitor", () => {
-      const window = { x: 1500, y: 800, width: 800, height: 600 };
+      const window = { height: 600, width: 800, x: 1500, y: 800 };
       const clamped = clampBounds(window, monitor);
 
       expect(clamped.x).toBe(1120); // 1920 - 800
@@ -44,7 +44,7 @@ describe("utils", () => {
     });
 
     it("should clamp size when window is larger than monitor", () => {
-      const window = { x: 0, y: 0, width: 2500, height: 1500 };
+      const window = { height: 1500, width: 2500, x: 0, y: 0 };
       const clamped = clampBounds(window, monitor);
 
       expect(clamped.x).toBe(0);
@@ -54,7 +54,7 @@ describe("utils", () => {
     });
 
     it("should enforce minimum window size", () => {
-      const window = { x: 100, y: 100, width: 50, height: 25 };
+      const window = { height: 25, width: 50, x: 100, y: 100 };
       const clamped = clampBounds(window, monitor);
 
       expect(clamped.x).toBe(100);
@@ -70,7 +70,7 @@ describe("utils", () => {
         y: 100,
       };
 
-      const window = { x: 1800, y: 50, width: 200, height: 150 };
+      const window = { height: 150, width: 200, x: 1800, y: 50 };
       const clamped = clampBounds(window, offsetMonitor);
 
       expect(clamped.x).toBe(1920); // Clamped to monitor's left edge

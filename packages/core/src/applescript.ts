@@ -4,7 +4,7 @@ import { $ } from "bun";
  * Execute AppleScript code via osascript and return the result
  * @param script - The AppleScript code to execute
  * @returns Promise that resolves to the script's stdout output
- * @throws Error with stderr details if the script fails
+ * @throws {Error} With stderr details if the script fails
  */
 export async function runAppleScript(script: string): Promise<string> {
   try {
@@ -21,7 +21,9 @@ export async function runAppleScript(script: string): Promise<string> {
         stderrText = shellError.stderr.trim();
       }
       const errorMessage = stderrText || shellError.message;
-      throw new Error(`AppleScript execution failed: ${errorMessage}`);
+      throw new Error(`AppleScript execution failed: ${errorMessage}`, {
+        cause: error,
+      });
     }
     throw error;
   }
@@ -34,5 +36,5 @@ export async function runAppleScript(script: string): Promise<string> {
  */
 export function escapeAppleScriptString(str: string): string {
   // Escape backslashes first, then quotes
-  return str.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  return str.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
 }

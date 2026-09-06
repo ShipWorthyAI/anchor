@@ -2,6 +2,7 @@ import { Anchor, getAnchors } from "@shipworthy/anchor";
 import { Command } from "commander";
 import { Box, render, Text, useApp } from "ink";
 import { useCallback, useEffect, useState } from "react";
+
 import { ConfirmInput, Spinner, StatusMessage } from "../components/index.ts";
 import { SelectInput } from "../components/SelectInput.tsx";
 
@@ -20,24 +21,32 @@ interface RemoveCommandProps {
   force?: boolean;
 }
 
+function getInitialRemoveState(name?: string, force?: boolean): RemoveState {
+  if (!name) {
+    return { status: "loading" };
+  }
+
+  if (force) {
+    return { name, status: "removing" };
+  }
+
+  return { name, status: "confirm" };
+}
+
 function RemoveCommand({ name, force }: RemoveCommandProps) {
   const { exit } = useApp();
-  const [state, setState] = useState<RemoveState>(
-    name
-      ? force
-        ? { status: "removing", name }
-        : { status: "confirm", name }
-      : { status: "loading" }
+  const [state, setState] = useState<RemoveState>(() =>
+    getInitialRemoveState(name, force)
   );
 
   const performRemove = useCallback(async (anchorName: string) => {
     try {
       await Anchor.remove(anchorName);
-      setState({ status: "success", name: anchorName });
+      setState({ name: anchorName, status: "success" });
     } catch (error) {
       setState({
-        status: "error",
         message: error instanceof Error ? error.message : String(error),
+        status: "error",
       });
     }
   }, []);
@@ -47,47 +56,49 @@ function RemoveCommand({ name, force }: RemoveCommandProps) {
     const terminalStates = ["success", "cancelled", "error", "no_anchors"];
     if (terminalStates.includes(state.status)) {
       const timer = setTimeout(exit, 50);
-      return () => clearTimeout(timer);
+      return () => {
+        clearTimeout(timer);
+      };
     }
   }, [state.status, exit]);
 
-  // Load anchors if no name provided
+  // Load anchors if no name provided, or force-remove a named anchor
   useEffect(() => {
-    if (state.status !== "loading") return;
-
-    async function loadanchors() {
+    async function loadAnchors() {
       try {
+        if (name && force) {
+          await performRemove(name);
+          return;
+        }
+
+        if (name) {
+          return;
+        }
+
         const anchors = await getAnchors();
         if (anchors.length === 0) {
           setState({ status: "no_anchors" });
         } else {
-          setState({ status: "select_anchor", anchors });
+          setState({ anchors, status: "select_anchor" });
         }
       } catch (error) {
         setState({
-          status: "error",
           message: error instanceof Error ? error.message : String(error),
+          status: "error",
         });
       }
     }
 
-    loadanchors();
-  }, [state.status]);
-
-  // If force mode, start removal immediately
-  useEffect(() => {
-    if (force && state.status === "removing") {
-      performRemove(state.name);
-    }
-  }, [force, state, performRemove]);
+    loadAnchors();
+  }, [force, name, performRemove]);
 
   const handleSelect = (item: { value: Anchor }) => {
     const anchor = item.value;
     if (force) {
-      setState({ status: "removing", name: anchor.name });
+      setState({ name: anchor.name, status: "removing" });
       performRemove(anchor.name);
     } else {
-      setState({ status: "confirm", name: anchor.name });
+      setState({ name: anchor.name, status: "confirm" });
     }
   };
 
@@ -97,15 +108,18 @@ function RemoveCommand({ name, force }: RemoveCommandProps) {
       return;
     }
 
-    if (state.status !== "confirm") return;
+    if (state.status !== "confirm") {
+      return;
+    }
 
-    setState({ status: "removing", name: state.name });
+    setState({ name: state.name, status: "removing" });
     await performRemove(state.name);
   };
 
   switch (state.status) {
-    case "loading":
+    case "loading": {
       return <Spinner message="Loading anchors..." />;
+    }
 
     case "select_anchor": {
       const items = state.anchors.map((anchor) => ({
@@ -121,10 +135,11 @@ function RemoveCommand({ name, force }: RemoveCommandProps) {
       );
     }
 
-    case "no_anchors":
+    case "no_anchors": {
       return <StatusMessage type="info">No saved anchors found.</StatusMessage>;
+    }
 
-    case "confirm":
+    case "confirm": {
       return (
         <Box flexDirection="column" gap={1}>
           <Text>
@@ -144,26 +159,35 @@ function RemoveCommand({ name, force }: RemoveCommandProps) {
           </Box>
         </Box>
       );
+    }
 
-    case "removing":
+    case "removing": {
       return <Spinner message={`Removing anchor: ${state.name}`} />;
+    }
 
-    case "success":
+    case "success": {
       return (
         <StatusMessage type="success">
           anchor removed: {state.name}
         </StatusMessage>
       );
+    }
 
-    case "cancelled":
+    case "cancelled": {
       return <StatusMessage type="info">Operation cancelled.</StatusMessage>;
+    }
 
-    case "error":
+    case "error": {
       return (
         <StatusMessage type="error">
           Failed to remove anchor: {state.message}
         </StatusMessage>
       );
+    }
+
+    default: {
+      return null;
+    }
   }
 }
 

@@ -6,6 +6,7 @@ import {
 import { Command } from "commander";
 import { Box, render, Text, useApp } from "ink";
 import { useEffect, useState } from "react";
+
 import { Spinner, StatusMessage } from "../components/index.ts";
 
 type PermissionsState =
@@ -36,15 +37,15 @@ function PermissionsCommand({ checkOnly }: PermissionsCommandProps) {
         }
 
         if (checkOnly) {
-          setState({ status: "not_granted", checkOnly: true });
+          setState({ checkOnly: true, status: "not_granted" });
           return;
         }
 
-        setState({ status: "not_granted", checkOnly: false });
+        setState({ checkOnly: false, status: "not_granted" });
       } catch (error) {
         setState({
-          status: "error",
           message: error instanceof Error ? error.message : String(error),
+          status: "error",
         });
       }
     }
@@ -73,7 +74,9 @@ function PermissionsCommand({ checkOnly }: PermissionsCommandProps) {
       const timer = setTimeout(() => {
         setState({ status: "opening_preferences" });
       }, 100);
-      return () => clearTimeout(timer);
+      return () => {
+        clearTimeout(timer);
+      };
     }
   }, [state.status, checkOnly]);
 
@@ -91,29 +94,35 @@ function PermissionsCommand({ checkOnly }: PermissionsCommandProps) {
       (state.status !== "not_granted" || checkOnly)
     ) {
       const timer = setTimeout(exit, 50);
-      return () => clearTimeout(timer);
+      return () => {
+        clearTimeout(timer);
+      };
     }
   }, [state.status, checkOnly, exit]);
 
   switch (state.status) {
-    case "checking":
+    case "checking": {
       return <Spinner message="Checking accessibility permissions..." />;
+    }
 
-    case "granted":
+    case "granted": {
       return (
         <StatusMessage type="success">
           Accessibility permissions are granted!
         </StatusMessage>
       );
+    }
 
-    case "not_granted":
+    case "not_granted": {
       if (state.checkOnly) {
         return (
           <Box flexDirection="column" gap={1}>
             <StatusMessage type="error">
               Accessibility permissions are NOT granted.
             </StatusMessage>
-            <Text dimColor>Run 'anchor permissions' to grant permissions.</Text>
+            <Text dimColor>
+              {`Run 'anchor permissions' to grant permissions.`}
+            </Text>
           </Box>
         );
       }
@@ -128,11 +137,13 @@ function PermissionsCommand({ checkOnly }: PermissionsCommandProps) {
           </Box>
         </Box>
       );
+    }
 
-    case "opening_preferences":
+    case "opening_preferences": {
       return <Spinner message="Opening System Preferences..." />;
+    }
 
-    case "preferences_opened":
+    case "preferences_opened": {
       return (
         <Box flexDirection="column" gap={1}>
           <StatusMessage type="success">
@@ -142,12 +153,15 @@ function PermissionsCommand({ checkOnly }: PermissionsCommandProps) {
           <Box flexDirection="column" marginTop={1}>
             <Text bold>After granting permissions:</Text>
             <Text dimColor> 1. You may need to restart your terminal</Text>
-            <Text dimColor> 2. Run 'anchor permissions --check' to verify</Text>
+            <Text dimColor>
+              {` 2. Run 'anchor permissions --check' to verify`}
+            </Text>
           </Box>
         </Box>
       );
+    }
 
-    case "preferences_failed":
+    case "preferences_failed": {
       return (
         <Box flexDirection="column" gap={1}>
           <StatusMessage type="error">
@@ -159,13 +173,19 @@ function PermissionsCommand({ checkOnly }: PermissionsCommandProps) {
           </Text>
         </Box>
       );
+    }
 
-    case "error":
+    case "error": {
       return (
         <StatusMessage type="error">
           Failed to check permissions: {state.message}
         </StatusMessage>
       );
+    }
+
+    default: {
+      return null;
+    }
   }
 }
 

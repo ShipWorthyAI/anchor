@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+
 import {
   checkPermission,
   getExecutableName,
@@ -6,7 +7,7 @@ import {
 } from "../permissions.ts";
 
 // Mock applescript module
-const mockRunAppleScript = mock(() => Promise.resolve("true"));
+const mockRunAppleScript = mock(async () => "true");
 
 mock.module("../applescript.ts", () => ({
   runAppleScript: mockRunAppleScript,
@@ -51,7 +52,9 @@ describe("permissions", () => {
       const otherError = new Error("Some other error");
       mockRunAppleScript.mockRejectedValueOnce(otherError);
 
-      await expect(checkPermission()).rejects.toThrow(otherError);
+      await Promise.resolve(
+        expect(checkPermission()).rejects.toThrow(otherError)
+      );
     });
   });
 

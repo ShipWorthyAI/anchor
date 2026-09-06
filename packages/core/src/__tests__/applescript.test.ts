@@ -2,6 +2,7 @@
 // Note: runAppleScript integration tests should be run in isolation
 // due to module mocking in other test files
 import { describe, expect, it } from "bun:test";
+
 import { escapeAppleScriptString, runAppleScript } from "../applescript.ts";
 
 describe("applescript", () => {

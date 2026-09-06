@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExpandIcon, Trash2 } from "lucide-react";
+
 import { Button } from "@/frontend/components/ui/button";
 import {
   Card,
@@ -19,14 +20,14 @@ export function AnchorsView() {
   );
 
   const restoreMutation = useMutation({
-    mutationFn: (name: string) => client.orpc.anchors.restore({ name }),
+    mutationFn: async (name: string) => client.orpc.anchors.restore({ name }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["anchors"] });
     },
   });
 
   const removeMutation = useMutation({
-    mutationFn: (name: string) => client.orpc.anchors.remove({ name }),
+    mutationFn: async (name: string) => client.orpc.anchors.remove({ name }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["anchors"] });
     },
@@ -36,16 +37,16 @@ export function AnchorsView() {
     return (
       <div className="p-6">
         <div className="animate-pulse space-y-4">
-          <div className="h-8 bg-muted rounded w-1/4" />
-          <div className="h-24 bg-muted rounded" />
-          <div className="h-24 bg-muted rounded" />
+          <div className="bg-muted h-8 w-1/4 rounded" />
+          <div className="bg-muted h-24 rounded" />
+          <div className="bg-muted h-24 rounded" />
         </div>
       </div>
     );
   }
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="space-y-6 p-6">
       <div>
         <h1 className="text-2xl font-bold">Anchors</h1>
         <p className="text-muted-foreground">
@@ -55,7 +56,7 @@ export function AnchorsView() {
 
       {anchors?.length === 0 ? (
         <Card>
-          <CardContent className="py-8 text-center text-muted-foreground">
+          <CardContent className="text-muted-foreground py-8 text-center">
             No anchors saved yet. Use the tray menu to save your first anchor.
           </CardContent>
         </Card>
@@ -74,7 +75,9 @@ export function AnchorsView() {
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    onClick={() => restoreMutation.mutate(anchor.name)}
+                    onClick={() => {
+                      restoreMutation.mutate(anchor.name);
+                    }}
                     disabled={restoreMutation.isPending}
                   >
                     <ExpandIcon className="size-4" />
@@ -82,7 +85,9 @@ export function AnchorsView() {
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    onClick={() => removeMutation.mutate(anchor.name)}
+                    onClick={() => {
+                      removeMutation.mutate(anchor.name);
+                    }}
                     disabled={removeMutation.isPending}
                   >
                     <Trash2 className="size-4" />

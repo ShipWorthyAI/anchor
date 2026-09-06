@@ -1,17 +1,19 @@
 import type { Anchor } from "@shipworthy/anchor";
 import { Box, Text } from "ink";
+
 import Table from "./Table.js";
 
 interface AnchorsListProps {
   anchors: Anchor[];
 }
 
-type AnchorsListRow = {
+interface AnchorsListRow {
+  [key: string]: string | number;
   Name: string;
   Date: string;
   Windows: number;
   Monitors: number;
-};
+}
 
 function formatDate(date: Date): string {
   return `${date.toLocaleDateString()} ${date.toLocaleTimeString()}`;
@@ -19,10 +21,10 @@ function formatDate(date: Date): string {
 
 function transformAnchorsToTableData(anchors: Anchor[]): AnchorsListRow[] {
   return anchors.map((anchor) => ({
-    Name: anchor.name,
     Date: formatDate(anchor.timestamp),
-    Windows: anchor.windows.length,
     Monitors: anchor.monitors.length,
+    Name: anchor.name,
+    Windows: anchor.windows.length,
   }));
 }
 

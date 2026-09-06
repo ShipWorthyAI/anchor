@@ -1,12 +1,9 @@
-import {
-  type Anchor,
-  getAnchor,
-  getAnchors,
-  getMonitors,
-} from "@shipworthy/anchor";
+import { getAnchor, getAnchors, getMonitors } from "@shipworthy/anchor";
+import type { Anchor } from "@shipworthy/anchor";
 import { Command } from "commander";
 import { render, useApp } from "ink";
 import { useEffect, useState } from "react";
+
 import {
   AnchorDetails,
   AnchorsList,
@@ -33,7 +30,9 @@ function ListCommand({ name, all }: ListCommandProps) {
   useEffect(() => {
     if (state.status !== "loading") {
       const timer = setTimeout(exit, 50);
-      return () => clearTimeout(timer);
+      return () => {
+        clearTimeout(timer);
+      };
     }
   }, [state.status, exit]);
 
@@ -43,7 +42,7 @@ function ListCommand({ name, all }: ListCommandProps) {
         if (name) {
           // Show detailed view for that anchor
           const anchor = await getAnchor(name);
-          setState({ status: "detailed", anchor });
+          setState({ anchor, status: "detailed" });
           return;
         }
 
@@ -57,11 +56,11 @@ function ListCommand({ name, all }: ListCommandProps) {
           anchors = await getAnchors({ monitors });
         }
 
-        setState({ status: "summary", anchors });
+        setState({ anchors, status: "summary" });
       } catch (error) {
         setState({
-          status: "error",
           message: error instanceof Error ? error.message : String(error),
+          status: "error",
         });
       }
     }
@@ -70,21 +69,29 @@ function ListCommand({ name, all }: ListCommandProps) {
   }, [name, all]);
 
   switch (state.status) {
-    case "loading":
+    case "loading": {
       return <Spinner message="Loading anchors..." />;
+    }
 
-    case "summary":
+    case "summary": {
       return <AnchorsList anchors={state.anchors} />;
+    }
 
-    case "detailed":
+    case "detailed": {
       return <AnchorDetails anchor={state.anchor} />;
+    }
 
-    case "error":
+    case "error": {
       return (
         <StatusMessage type="error">
           Failed to list anchors: {state.message}
         </StatusMessage>
       );
+    }
+
+    default: {
+      return null;
+    }
   }
 }
 
