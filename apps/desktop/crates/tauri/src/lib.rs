@@ -1,3 +1,5 @@
+use tauri::image::Image;
+use tauri::tray::TrayIconBuilder;
 use tauri::Manager;
 
 /// Hide from the Dock and Cmd+Tab while keeping the tray icon.
@@ -8,6 +10,10 @@ use tauri::Manager;
 fn resign_to_menubar(app: &tauri::AppHandle) {
     let _ = app.hide();
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+}
+
+fn menubar_icon() -> tauri::Result<Image<'static>> {
+    Image::from_bytes(include_bytes!("../icons/menubar.png"))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -24,6 +30,12 @@ pub fn run() {
 
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
+            TrayIconBuilder::with_id("anchor-desktop")
+                .icon(menubar_icon()?)
+                .icon_as_template(true)
+                .tooltip("Anchor")
+                .build(app)?;
 
             Ok(())
         })

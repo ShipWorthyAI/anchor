@@ -14,7 +14,6 @@
     "core:window:allow-set-focus",
     "core:window:allow-close",
     "core:window:allow-set-position",
-    "core:app:allow-default-window-icon",
     "core:app:allow-app-show",
     "process:default"
   ]

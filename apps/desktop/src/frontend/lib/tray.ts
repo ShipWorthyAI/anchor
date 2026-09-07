@@ -1,4 +1,4 @@
-import { defaultWindowIcon, show as showApp } from "@tauri-apps/api/app";
+import { show as showApp } from "@tauri-apps/api/app";
 import {
   Menu,
   MenuItem,
@@ -94,18 +94,11 @@ export async function refreshTrayMenu() {
   const menu = await Menu.new({ items: menuItems });
 
   const trayIcon = await TrayIcon.getById("anchor-desktop");
-  if (trayIcon) {
-    await trayIcon.setMenu(menu);
-    return;
+  if (!trayIcon) {
+    throw new Error("Menubar tray icon was not created");
   }
 
-  const defaultIcon = await defaultWindowIcon();
-  await TrayIcon.new({
-    icon: defaultIcon!,
-    id: "anchor-desktop",
-    menu,
-    showMenuOnLeftClick: true,
-  });
+  await trayIcon.setMenu(menu);
 }
 
 export async function initTray() {
