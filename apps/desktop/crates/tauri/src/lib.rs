@@ -12,6 +12,34 @@ fn resign_to_menubar(app: &tauri::AppHandle) {
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 }
 
+/// Prompt for Accessibility before the app becomes a menu bar extra, so the
+/// system dialog can appear. Window listing via System Events is empty without
+/// this grant — not an error.
+#[cfg(target_os = "macos")]
+fn prompt_accessibility_if_needed() {
+    use core_foundation::base::TCFType;
+    use core_foundation::boolean::CFBoolean;
+    use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
+    use core_foundation::string::CFString;
+
+    #[link(name = "ApplicationServices", kind = "framework")]
+    extern "C" {
+        fn AXIsProcessTrusted() -> bool;
+        fn AXIsProcessTrustedWithOptions(options: CFDictionaryRef) -> bool;
+    }
+
+    if unsafe { AXIsProcessTrusted() } {
+        return;
+    }
+
+    let prompt_key = CFString::new("AXTrustedCheckOptionPrompt");
+    let options: CFDictionary<CFString, CFBoolean> =
+        CFDictionary::from_CFType_pairs(&[(prompt_key, CFBoolean::true_value())]);
+    unsafe {
+        let _ = AXIsProcessTrustedWithOptions(options.as_concrete_TypeRef());
+    }
+}
+
 fn menubar_icon() -> tauri::Result<Image<'static>> {
     Image::from_bytes(include_bytes!("../icons/menubar.png"))
 }
@@ -29,7 +57,10 @@ pub fn run() {
             }
 
             #[cfg(target_os = "macos")]
-            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            {
+                prompt_accessibility_if_needed();
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            }
 
             TrayIconBuilder::with_id("anchor-desktop")
                 .icon(menubar_icon()?)

@@ -10,7 +10,7 @@ import {
 } from "../windows.ts";
 
 // Mock the applescript module
-const mockRunAppleScript = mock<() => Promise<string>>(async () => "");
+const mockRunAppleScript = mock<() => Promise<string>>(async () => "true");
 
 mock.module("../applescript.ts", () => ({
   runAppleScript: mockRunAppleScript,
@@ -130,6 +130,16 @@ Terminal, 9012, "zsh", 300, 150, 600, 400, true, true, false
         const result = await getWindows();
 
         expect(result).toEqual([]);
+      });
+
+      it("should throw when assistive access is denied after listing no windows", async () => {
+        mockRunAppleScript
+          .mockResolvedValueOnce("")
+          .mockResolvedValueOnce("false");
+
+        await Promise.resolve(
+          expect(getWindows()).rejects.toThrow("Permission denied")
+        );
       });
 
       it("should handle malformed AppleScript output gracefully", async () => {
@@ -257,7 +267,9 @@ Safari,5678`;
         const result = await getWindows(undefined, { parallel: true });
 
         expect(result).toEqual([]);
-        expect(mockRunAppleScript).toHaveBeenCalledTimes(1);
+        // Process list + Accessibility probe to distinguish "no windows" from
+        // a permission failure that the listing script swallowed.
+        expect(mockRunAppleScript).toHaveBeenCalledTimes(2);
       });
     });
   });

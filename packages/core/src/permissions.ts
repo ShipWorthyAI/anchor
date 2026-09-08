@@ -8,15 +8,13 @@ import { runAppleScript } from "./applescript.ts";
  */
 export async function checkPermission(): Promise<boolean> {
   try {
-    // Try to run a simple AppleScript that requires accessibility permissions
-    const testScript = `
-tell application "System Events"
-  return exists (processes whose name is "Finder")
-end tell
-    `.trim();
-
-    await runAppleScript(testScript);
-    return true;
+    // Listing processes does not require Accessibility. AXIsProcessTrusted
+    // reports whether *this* app can read other apps' windows.
+    const result = await runAppleScript(
+      'ObjC.import("ApplicationServices"); $.AXIsProcessTrusted()',
+      { language: "JavaScript" }
+    );
+    return result === "true";
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     if (
@@ -35,16 +33,16 @@ end tell
  */
 export async function openAccessibilityPreferences(): Promise<void> {
   try {
-    // Open System Preferences to the Accessibility pane
-    await $`open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"`.quiet();
-  } catch (error) {
-    console.error("Failed to open System Preferences:", error);
-    // Fallback to opening just Security & Privacy
+    await $`open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility"`.quiet();
+  } catch {
     try {
-      await $`open "x-apple.systempreferences:com.apple.preference.security"`.quiet();
+      await $`open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"`.quiet();
     } catch {
-      // Last resort - just open System Preferences
-      await $`open -a "System Preferences"`.quiet();
+      try {
+        await $`open -a "System Settings"`.quiet();
+      } catch {
+        await $`open -a "System Preferences"`.quiet();
+      }
     }
   }
 }
@@ -53,6 +51,15 @@ export async function openAccessibilityPreferences(): Promise<void> {
  * Get the name of the current executable/app that needs permissions
  */
 export function getExecutableName(): string {
+  const execPath = process.execPath.toLowerCase();
+  if (
+    execPath.includes("anchor.app") ||
+    execPath.includes("anchor-desktop") ||
+    execPath.includes("anchor-server")
+  ) {
+    return "Anchor";
+  }
+
   // In a bundled app, this would return the app name
   // For CLI usage, we return the terminal app name
   const terminalApp = process.env.TERM_PROGRAM || "Terminal";

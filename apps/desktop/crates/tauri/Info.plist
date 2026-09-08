@@ -4,5 +4,7 @@
 <dict>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Anchor reads and restores window positions through System Events.</string>
 </dict>
 </plist>

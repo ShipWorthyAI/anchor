@@ -3,6 +3,7 @@ import z from "zod/v4";
 import { escapeAppleScriptString, runAppleScript } from "./applescript.ts";
 import { getMonitorByCoordinates, getMonitors } from "./monitors.ts";
 import type { AnchorMonitor } from "./monitors.ts";
+import { checkPermission, getExecutableName } from "./permissions.ts";
 import { clampBounds, parseCSVLine } from "./utils.ts";
 
 export const AnchorWindowSchema = z.object({
@@ -410,6 +411,15 @@ export async function getWindows(
       ? await getWindowsParallel()
       : await getWindowsBatched();
 
+    // The batched listing swallows per-window AX failures, so an empty result
+    // can mean "no windows" or "no Accessibility permission". Probe before
+    // treating it as a real empty layout.
+    if (windows.length === 0 && !(await checkPermission())) {
+      throw new Error(
+        "System Events got an error: osascript is not allowed assistive access"
+      );
+    }
+
     // Assign proper monitorId based on window coordinates
     for (const window of windows) {
       const monitor = getMonitorByCoordinates(
@@ -436,9 +446,12 @@ export async function getWindows(
   } catch (error) {
     // Check for permission errors
     const errorMessage = error instanceof Error ? error.message : String(error);
-    if (errorMessage.includes("assistive access")) {
+    if (
+      errorMessage.includes("assistive access") ||
+      errorMessage.includes("not allowed")
+    ) {
       throw new Error(
-        "Permission denied: Please grant Terminal/your application permission to control System Events in System Preferences > Privacy & Security > Accessibility",
+        `Permission denied: Please grant ${getExecutableName()} permission to control System Events in System Settings > Privacy & Security > Accessibility`,
         { cause: error }
       );
     }

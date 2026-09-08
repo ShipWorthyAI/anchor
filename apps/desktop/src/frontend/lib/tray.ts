@@ -17,8 +17,31 @@ import { exit } from "@tauri-apps/plugin-process";
 
 import { client } from "./orpc";
 
+async function showSettings() {
+  const win = getCurrentWindow();
+  const [cursor, size] = await Promise.all([cursorPosition(), win.outerSize()]);
+
+  const monitor = await monitorFromPoint(cursor.x, cursor.y);
+  const targetMonitor = monitor ?? (await primaryMonitor());
+
+  if (targetMonitor) {
+    const { workArea } = targetMonitor;
+    const x = Math.round(
+      workArea.position.x + (workArea.size.width - size.width) / 2
+    );
+    const y = Math.round(
+      workArea.position.y + (workArea.size.height - size.height) / 2
+    );
+    await win.setPosition(new PhysicalPosition(x, y));
+  }
+
+  await showApp();
+  await win.show();
+  await win.setFocus();
+}
+
 export async function refreshTrayMenu() {
-  const anchors = await client.orpc.anchors.list();
+  const anchors = await client.orpc.anchors.list({ matchingMonitors: true });
 
   const anchorItems = await Promise.all(
     anchors.map(async (anchor) =>
@@ -30,53 +53,37 @@ export async function refreshTrayMenu() {
   );
 
   const menuItems = [
-    await MenuItem.new({ enabled: false, text: "Anchors" }),
-
-    ...anchorItems.slice(0, 3),
-
-    ...(anchorItems.length > 3
+    ...(anchorItems.length > 0
       ? [
-          await Submenu.new({
-            items: anchorItems.slice(3),
-            text: "View more",
-          }),
+          await MenuItem.new({ enabled: false, text: "Anchors" }),
+          ...anchorItems.slice(0, 3),
+          ...(anchorItems.length > 3
+            ? [
+                await Submenu.new({
+                  items: anchorItems.slice(3),
+                  text: "View more",
+                }),
+              ]
+            : []),
+          await PredefinedMenuItem.new({ item: "Separator" }),
         ]
       : []),
 
-    await PredefinedMenuItem.new({ item: "Separator" }),
-
     await MenuItem.new({
       action: async () => {
-        await client.orpc.anchors.save();
+        try {
+          await client.orpc.anchors.save();
+          await refreshTrayMenu();
+        } catch {
+          await showSettings();
+        }
       },
       text: "Save...",
     }),
 
     await MenuItem.new({
       action: async () => {
-        const win = getCurrentWindow();
-        const [cursor, size] = await Promise.all([
-          cursorPosition(),
-          win.outerSize(),
-        ]);
-
-        const monitor = await monitorFromPoint(cursor.x, cursor.y);
-        const targetMonitor = monitor ?? (await primaryMonitor());
-
-        if (targetMonitor) {
-          const { workArea } = targetMonitor;
-          const x = Math.round(
-            workArea.position.x + (workArea.size.width - size.width) / 2
-          );
-          const y = Math.round(
-            workArea.position.y + (workArea.size.height - size.height) / 2
-          );
-          await win.setPosition(new PhysicalPosition(x, y));
-        }
-
-        await showApp();
-        await win.show();
-        await win.setFocus();
+        await showSettings();
       },
       text: "Settings",
     }),

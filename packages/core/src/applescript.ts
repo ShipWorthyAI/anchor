@@ -6,9 +6,15 @@ import { $ } from "bun";
  * @returns Promise that resolves to the script's stdout output
  * @throws {Error} With stderr details if the script fails
  */
-export async function runAppleScript(script: string): Promise<string> {
+export async function runAppleScript(
+  script: string,
+  options?: { language?: "JavaScript" }
+): Promise<string> {
   try {
-    const result = await $`osascript -e ${script}`.quiet();
+    const result =
+      options?.language === "JavaScript"
+        ? await $`osascript -l JavaScript -e ${script}`.quiet()
+        : await $`osascript -e ${script}`.quiet();
     return result.text().trim();
   } catch (error) {
     // Re-throw with stderr details for better debugging

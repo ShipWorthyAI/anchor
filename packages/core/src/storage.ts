@@ -36,6 +36,28 @@ function getAnchorPath(id: string): string {
   return path.join(anchorsDir, `${slugify(id)}.json`);
 }
 
+async function findAnchorPath(id: string): Promise<string | null> {
+  const anchorsDir = getAnchorsDirectory();
+  const candidates = [
+    ...new Set([
+      path.join(anchorsDir, `${slugify(id)}.json`),
+      path.join(anchorsDir, `${id}.json`),
+    ]),
+  ];
+
+  const matches = await Promise.all(
+    candidates.map(async (filePath) =>
+      (await Bun.file(filePath).exists()) ? filePath : null
+    )
+  );
+
+  return matches.find((filePath) => filePath !== null) ?? null;
+}
+
+export async function exists(id: string): Promise<boolean> {
+  return (await findAnchorPath(id)) !== null;
+}
+
 /**
  * Saves an anchor to disk
  * @param anchor The anchor to save
@@ -86,16 +108,12 @@ export async function list() {
  * @throws {Error} If the layout does not exist or is invalid
  */
 export async function load(id: string) {
-  const filePath = getAnchorPath(id);
-
-  // Check if file exists
-  const file = Bun.file(filePath);
-  if (!(await file.exists())) {
+  const filePath = await findAnchorPath(id);
+  if (!filePath) {
     throw new Error(`Anchor '${id}' not found`);
   }
 
-  // Read the JSON file content
-  return await file.json();
+  return await Bun.file(filePath).json();
 }
 
 /**
@@ -104,13 +122,10 @@ export async function load(id: string) {
  * @throws {Error} If the layout does not exist
  */
 export async function remove(id: string) {
-  const filePath = getAnchorPath(id);
-
-  // Check if file exists
-  const file = Bun.file(filePath);
-  if (!(await file.exists())) {
+  const filePath = await findAnchorPath(id);
+  if (!filePath) {
     throw new Error(`Anchor '${id}' not found`);
   }
 
-  await file.delete();
+  await Bun.file(filePath).delete();
 }

@@ -7,7 +7,9 @@ import {
 } from "../permissions.ts";
 
 // Mock applescript module
-const mockRunAppleScript = mock(async () => "true");
+const mockRunAppleScript = mock<(script: string) => Promise<string>>(
+  async () => "true"
+);
 
 mock.module("../applescript.ts", () => ({
   runAppleScript: mockRunAppleScript,
@@ -24,6 +26,23 @@ describe("permissions", () => {
 
       const result = await checkPermission();
       expect(result).toBe(true);
+    });
+
+    it("should return false when the process is not trusted", async () => {
+      mockRunAppleScript.mockResolvedValueOnce("false");
+
+      const result = await checkPermission();
+      expect(result).toBe(false);
+    });
+
+    it("should probe Accessibility trust rather than only listing processes", async () => {
+      mockRunAppleScript.mockResolvedValueOnce("true");
+
+      await checkPermission();
+
+      expect(mockRunAppleScript).toHaveBeenCalledTimes(1);
+      const script = mockRunAppleScript.mock.calls[0]?.[0] ?? "";
+      expect(script).toContain("AXIsProcessTrusted");
     });
 
     it("should return false when assistive access error occurs", async () => {
@@ -92,6 +111,23 @@ describe("permissions", () => {
     it("should return unmapped terminal names as-is", () => {
       process.env.TERM_PROGRAM = "CustomTerminal";
       expect(getExecutableName()).toBe("CustomTerminal");
+    });
+
+    it("should name the desktop app Anchor when running from the app bundle", () => {
+      const original = process.execPath;
+      Object.defineProperty(process, "execPath", {
+        configurable: true,
+        value: "/Applications/anchor.app/Contents/MacOS/anchor-server",
+      });
+
+      try {
+        expect(getExecutableName()).toBe("Anchor");
+      } finally {
+        Object.defineProperty(process, "execPath", {
+          configurable: true,
+          value: original,
+        });
+      }
     });
   });
 

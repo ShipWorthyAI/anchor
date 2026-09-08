@@ -4,7 +4,7 @@ import { AnchorConfigSchema } from "./config.ts";
 import type { AnchorConfig } from "./config.ts";
 import { hashAnchorMonitors } from "./monitors.ts";
 import type { AnchorMonitor } from "./monitors.ts";
-import { list, load, remove, save, slugify } from "./storage.ts";
+import { exists, list, load, remove, save, slugify } from "./storage.ts";
 import { hashWindow, restoreAnchorWindows } from "./windows.ts";
 import type { AnchorWindow } from "./windows.ts";
 
@@ -115,6 +115,30 @@ export class Anchor {
 
   public async save() {
     return save(this.id, this.toString());
+  }
+
+  public async rename(newName: string) {
+    const name = newName.trim();
+    if (!name) {
+      throw new Error("Anchor name cannot be empty");
+    }
+
+    const nextId = slugify(name);
+    if (!nextId) {
+      throw new Error("Anchor name must contain letters or numbers");
+    }
+
+    const previousId = this.id;
+    if (nextId !== previousId && (await exists(nextId))) {
+      throw new Error(`An anchor named '${name}' already exists`);
+    }
+
+    this.name = name;
+    await this.save();
+
+    if (previousId !== this.id) {
+      await remove(previousId);
+    }
   }
 
   public async restore() {

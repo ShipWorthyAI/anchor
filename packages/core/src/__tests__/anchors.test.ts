@@ -290,6 +290,40 @@ describe("anchors", () => {
       expect(result[0]?.name).toBe("layout2");
     });
 
+    it("should exclude anchors saved for a different monitor configuration", async () => {
+      const deskJSON = {
+        ...sampleAnchor.config,
+        name: "desk",
+        timestamp: "2024-01-02T12:00:00.000Z",
+      };
+      const laptopJSON = {
+        ...sampleAnchor.config,
+        monitors: [
+          {
+            ...sampleMonitor,
+            height: 1440,
+            id: "monitor2",
+            width: 2560,
+          },
+        ],
+        name: "laptop",
+        timestamp: "2024-01-01T12:00:00.000Z",
+      };
+
+      mockMkdir.mockResolvedValue();
+      mockBunGlobScan.mockReturnValue(
+        createAsyncIterable(["desk.json", "laptop.json"])
+      );
+      mockFileJson
+        .mockResolvedValueOnce(deskJSON)
+        .mockResolvedValueOnce(laptopJSON);
+
+      const result = await getAnchors({ monitors: [sampleMonitor] });
+
+      expect(result).toHaveLength(1);
+      expect(result[0]?.name).toBe("desk");
+    });
+
     it("should skip invalid files and log warnings", async () => {
       const validLayout = {
         ...sampleAnchor.config,
@@ -328,6 +362,104 @@ describe("anchors", () => {
     });
   });
 
+  describe("rename", () => {
+    it("should save under the new slug and remove the old file", async () => {
+      mockMkdir.mockResolvedValue();
+      mockBunWrite.mockResolvedValue(0);
+      mockFileExists.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      mockBunDelete.mockResolvedValue();
+
+      const anchor = new Anchor({
+        monitors: [sampleMonitor],
+        name: "test-anchor",
+        timestamp: new Date("2024-01-01T12:00:00Z"),
+        windows: [sampleWindow],
+      });
+
+      await anchor.rename("Desk Setup");
+
+      expect(anchor.name).toBe("Desk Setup");
+      expect(lastWrittenPath).toBe(
+        `${mockHomeDirPath}/.anchor/anchors/desk-setup.json`
+      );
+      expect(JSON.parse(lastWrittenContent).name).toBe("Desk Setup");
+      expect(Bun.file).toHaveBeenCalledWith(
+        `${mockHomeDirPath}/.anchor/anchors/test-anchor.json`
+      );
+      expect(mockBunDelete).toHaveBeenCalled();
+    });
+
+    it("should keep the same file when the slug does not change", async () => {
+      mockMkdir.mockResolvedValue();
+      mockBunWrite.mockResolvedValue(0);
+
+      const anchor = new Anchor({
+        monitors: [sampleMonitor],
+        name: "test-anchor",
+        timestamp: new Date("2024-01-01T12:00:00Z"),
+        windows: [sampleWindow],
+      });
+
+      await anchor.rename("Test Anchor");
+
+      expect(anchor.name).toBe("Test Anchor");
+      expect(lastWrittenPath).toBe(
+        `${mockHomeDirPath}/.anchor/anchors/test-anchor.json`
+      );
+      expect(mockBunDelete).not.toHaveBeenCalled();
+    });
+
+    it("should reject an empty name", async () => {
+      const anchor = new Anchor({
+        monitors: [sampleMonitor],
+        name: "test-anchor",
+        timestamp: new Date("2024-01-01T12:00:00Z"),
+        windows: [sampleWindow],
+      });
+
+      await Promise.resolve(
+        expect(anchor.rename("   ")).rejects.toThrow(
+          "Anchor name cannot be empty"
+        )
+      );
+      expect(mockBunWrite).not.toHaveBeenCalled();
+    });
+
+    it("should reject a name that cannot be used as a file id", async () => {
+      const anchor = new Anchor({
+        monitors: [sampleMonitor],
+        name: "test-anchor",
+        timestamp: new Date("2024-01-01T12:00:00Z"),
+        windows: [sampleWindow],
+      });
+
+      await Promise.resolve(
+        expect(anchor.rename("!!!")).rejects.toThrow(
+          "Anchor name must contain letters or numbers"
+        )
+      );
+      expect(mockBunWrite).not.toHaveBeenCalled();
+    });
+
+    it("should reject a name that collides with another anchor", async () => {
+      mockFileExists.mockResolvedValue(true);
+
+      const anchor = new Anchor({
+        monitors: [sampleMonitor],
+        name: "test-anchor",
+        timestamp: new Date("2024-01-01T12:00:00Z"),
+        windows: [sampleWindow],
+      });
+
+      await Promise.resolve(
+        expect(anchor.rename("Desk Setup")).rejects.toThrow(
+          "An anchor named 'Desk Setup' already exists"
+        )
+      );
+      expect(mockBunWrite).not.toHaveBeenCalled();
+    });
+  });
+
   describe("remove", () => {
     it("should remove a anchor from disk", async () => {
       mockFileExists.mockResolvedValue(true);
@@ -352,6 +484,18 @@ describe("anchors", () => {
       );
 
       expect(mockBunDelete).not.toHaveBeenCalled();
+    });
+
+    it("should remove anchors saved with underscores still in the filename", async () => {
+      mockFileExists.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      mockBunDelete.mockResolvedValue();
+
+      await Anchor.remove("20260202_35199559");
+
+      expect(Bun.file).toHaveBeenCalledWith(
+        `${mockHomeDirPath}/.anchor/anchors/20260202_35199559.json`
+      );
+      expect(mockBunDelete).toHaveBeenCalled();
     });
 
     it("should handle file system errors during removal", async () => {

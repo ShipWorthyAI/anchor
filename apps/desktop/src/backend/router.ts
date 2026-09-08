@@ -4,11 +4,13 @@ import {
   AnchorConfigSchema,
   AnchorMonitorSchema,
   AnchorWindowSchema,
+  checkPermission,
   getAnchor,
   getAnchors,
   getMonitors,
   getWindows,
   hashWindow,
+  openAccessibilityPreferences,
 } from "@shipworthy/anchor";
 import type { AnchorMonitor, AnchorWindow } from "@shipworthy/anchor";
 import * as z from "zod";
@@ -43,11 +45,14 @@ export const router = {
       .route({
         method: "GET",
         path: "/anchors",
-        summary: "List all saved anchors",
+        summary: "List saved anchors",
       })
+      .input(z.object({ matchingMonitors: z.boolean().optional() }).optional())
       .output(z.array(AnchorSummarySchema))
-      .handler(async () => {
-        const anchors = await getAnchors();
+      .handler(async ({ input }) => {
+        const anchors = input?.matchingMonitors
+          ? await getAnchors({ monitors: await getMonitors() })
+          : await getAnchors();
         return anchors.map((anchor) => ({
           name: anchor.name,
           timestamp: anchor.timestamp,
@@ -72,6 +77,20 @@ export const router = {
         return { success: true };
       }),
 
+    rename: os
+      .route({
+        method: "PATCH",
+        path: "/anchors/{name}",
+        summary: "Rename a saved anchor",
+      })
+      .input(z.object({ name: z.string(), newName: z.string() }))
+      .output(AnchorConfigSchema)
+      .handler(async ({ input }) => {
+        const anchor = await getAnchor(input.name);
+        await anchor.rename(input.newName);
+        return anchor.config;
+      }),
+
     restore: os
       .route({
         method: "POST",
@@ -81,6 +100,13 @@ export const router = {
       .input(z.object({ name: z.string() }))
       .output(AnchorConfigSchema)
       .handler(async ({ input }) => {
+        if (!(await checkPermission())) {
+          await openAccessibilityPreferences();
+          throw new Error(
+            "Accessibility permission is required to restore window layouts. Enable Anchor in System Settings > Privacy & Security > Accessibility, then try again."
+          );
+        }
+
         const anchor = await getAnchor(input.name);
         await anchor.restore();
         return anchor.config;
@@ -95,6 +121,13 @@ export const router = {
       .input(z.object({ name: z.string().optional() }).optional())
       .output(AnchorConfigSchema)
       .handler(async ({ input }) => {
+        if (!(await checkPermission())) {
+          await openAccessibilityPreferences();
+          throw new Error(
+            "Accessibility permission is required to save window layouts. Enable Anchor in System Settings > Privacy & Security > Accessibility, then try again."
+          );
+        }
+
         const monitors = await getMonitors();
         const windows = await getWindows(monitors);
 
@@ -105,6 +138,34 @@ export const router = {
         });
         await anchor.save();
         return anchor.config;
+      }),
+  },
+
+  permissions: {
+    check: os
+      .route({
+        method: "GET",
+        path: "/permissions",
+        summary: "Check whether Accessibility permission is granted",
+      })
+      .output(z.object({ granted: z.boolean() }))
+      .handler(async () => ({
+        granted: await checkPermission(),
+      })),
+
+    request: os
+      .route({
+        method: "POST",
+        path: "/permissions/request",
+        summary: "Open System Settings to grant Accessibility permission",
+      })
+      .output(z.object({ granted: z.boolean() }))
+      .handler(async () => {
+        const granted = await checkPermission();
+        if (!granted) {
+          await openAccessibilityPreferences();
+        }
+        return { granted };
       }),
   },
 

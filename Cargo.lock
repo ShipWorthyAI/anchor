@@ -47,6 +47,7 @@ dependencies = [
 name = "anchor-desktop"
 version = "0.1.0"
 dependencies = [
+ "core-foundation",
  "log",
  "serde",
  "serde_json",
