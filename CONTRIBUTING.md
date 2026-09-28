@@ -249,11 +249,31 @@ If running from VS Code's integrated terminal, grant permission to VS Code itsel
 
 ### Desktop app
 
-The desktop app is ad-hoc signed. Each rebuild is a new TCC identity:
+Release builds use **Developer ID Application: Christopher Lott (BD4C967293)**.
+Tauri signs the app and its embedded helper before creating the DMG. Keep this
+identity and the `com.shipworthy.anchor` bundle identifier stable across builds
+so macOS can recognize the existing Accessibility grant.
 
-1. Replace `/Applications/anchor.app` with the new build
-2. Enable **anchor** in **System Settings** > **Privacy & Security** > **Accessibility** (and **anchor-server** if it appears)
-3. **Quit and reopen** Anchor — a grant does not apply to the already-running process
+Build from the repo root with `bun run build --filter=anchor-desktop`. This builds
+the core package, regenerates the frontend and helper, then signs and packages
+the app. The signing certificate and its private key must be available in the
+login Keychain (`security find-identity -v -p codesigning`). A missing certificate
+fails the build; it does not silently fall back to ad-hoc signing. Another
+developer can explicitly override the identity with `APPLE_SIGNING_IDENTITY`.
+Changing identities requires granting Accessibility again. `bun dev` still uses
+a separate development executable and may require its own grant.
+
+When migrating from an old ad-hoc build, refresh the grant once:
+
+1. Quit Anchor and replace `/Applications/anchor.app` with the signed build
+2. Remove the old **anchor.app** entry from **System Settings** > **Privacy & Security** > **Accessibility**
+3. Add `/Applications/anchor.app` again and enable it
+4. Reopen Anchor and save a layout
+
+The old entry can remain visibly enabled while macOS rejects the new signature;
+quitting alone does not update that entry. Certificate signing does not grant
+Accessibility automatically. Notarization for public distribution is separate
+from this local signing setup.
 
 Saving with no Accessibility grant used to write an empty `windows: []` layout. Save now refuses that and opens Accessibility settings instead.
 

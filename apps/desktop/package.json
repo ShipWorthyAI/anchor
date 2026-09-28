@@ -7,7 +7,7 @@
     "dev": "tauri dev",
     "dev.frontend": "portless anchor bun --hot src/frontend/index.html",
     "dev.backend": "bun --watch run scripts/build-backend.ts -- --watch",
-    "build": "tauri build && bun run scripts/sign-bundle.ts",
+    "build": "tauri build",
     "build.frontend": "bun run scripts/build-frontend.ts",
     "build.backend": "bun run scripts/build-backend.ts",
     "icons": "bunx tauri icon --output crates/tauri/icons assets/icons/anchor.png",

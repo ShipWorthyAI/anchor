@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "identifier": "com.shipworthy.anchor",
   "build": {
+    "beforeBuildCommand": "bun run build.frontend && bun run build.backend",
     "additionalWatchFolders": ["binaries"],
     "frontendDist": "../../dist",
     "devUrl": "http://anchor.localhost:1355"
@@ -29,7 +30,7 @@
     "externalBin": ["binaries/anchor-server"],
     "macOS": {
       "entitlements": "entitlements.plist",
-      "signingIdentity": "-"
+      "signingIdentity": "Developer ID Application: Christopher Lott (BD4C967293)"
     },
     "targets": "all",
     "icon": [

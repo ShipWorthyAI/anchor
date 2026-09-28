@@ -3,8 +3,9 @@
   "extends": ["//"],
   "tasks": {
     "build": {
-      "dependsOn": ["^build", "build.frontend", "build.backend"],
-      "cache": false
+      "dependsOn": ["^build"],
+      "cache": false,
+      "passThroughEnv": ["APPLE_SIGNING_IDENTITY"]
     },
     "dev": {
       "cache": false,
