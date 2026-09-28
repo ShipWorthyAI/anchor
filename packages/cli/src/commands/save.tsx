@@ -1,10 +1,4 @@
-import {
-  Anchor,
-  checkPermission,
-  getAnchors,
-  getMonitors,
-  getWindows,
-} from "@shipworthy/anchor";
+import { Anchor, captureCurrentLayout, getAnchors } from "@shipworthy/anchor";
 import { Command } from "commander";
 import { Box, render, Text, useApp } from "ink";
 import { useEffect, useState } from "react";
@@ -45,22 +39,9 @@ function SaveCommand({ name, dryRun, verbose }: SaveCommandProps) {
   useEffect(() => {
     async function run() {
       try {
-        // Check for accessibility permissions first
-        const hasPermission = await checkPermission();
-        if (!hasPermission) {
-          setState({ status: "no_permission" });
-          return;
-        }
-
-        setState({ message: "Getting current monitors...", status: "saving" });
-
-        // 1. Get current monitors
-        const monitors = await getMonitors();
-
         setState({ message: "Getting current windows...", status: "saving" });
 
-        // 2. Get current windows
-        const windows = await getWindows(monitors);
+        const { monitors, windows } = await captureCurrentLayout();
 
         setState({
           message: "Checking for existing layout...",
@@ -104,8 +85,13 @@ function SaveCommand({ name, dryRun, verbose }: SaveCommandProps) {
         // 5. Success
         setState({ anchor, isUpdate, status: "success" });
       } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (message.includes("Accessibility permission is required")) {
+          setState({ status: "no_permission" });
+          return;
+        }
         setState({
-          message: error instanceof Error ? error.message : String(error),
+          message,
           status: "error",
         });
       }

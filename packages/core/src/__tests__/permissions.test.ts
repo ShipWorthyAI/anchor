@@ -4,6 +4,7 @@ import {
   checkPermission,
   getExecutableName,
   getPermissionInstructions,
+  promptAccessibility,
 } from "../permissions.ts";
 
 // Mock applescript module
@@ -74,6 +75,31 @@ describe("permissions", () => {
       await Promise.resolve(
         expect(checkPermission()).rejects.toThrow(otherError)
       );
+    });
+  });
+
+  describe("promptAccessibility", () => {
+    beforeEach(() => {
+      mockRunAppleScript.mockClear();
+    });
+
+    it("prompts with AXIsProcessTrustedWithOptions", async () => {
+      mockRunAppleScript.mockResolvedValueOnce("false");
+
+      const result = await promptAccessibility();
+
+      expect(result).toBe(false);
+      expect(mockRunAppleScript).toHaveBeenCalledTimes(1);
+      const script = mockRunAppleScript.mock.calls[0]?.[0] ?? "";
+      expect(script).toContain("AXIsProcessTrustedWithOptions");
+      expect(script).toContain("AXTrustedCheckOptionPrompt");
+    });
+
+    it("returns true when the process is already trusted", async () => {
+      mockRunAppleScript.mockResolvedValueOnce("true");
+
+      const result = await promptAccessibility();
+      expect(result).toBe(true);
     });
   });
 

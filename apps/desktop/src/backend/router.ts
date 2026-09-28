@@ -4,11 +4,11 @@ import {
   AnchorConfigSchema,
   AnchorMonitorSchema,
   AnchorWindowSchema,
+  captureCurrentLayout,
   checkPermission,
   getAnchor,
   getAnchors,
   getMonitors,
-  getWindows,
   hashWindow,
   openAccessibilityPreferences,
 } from "@shipworthy/anchor";
@@ -121,15 +121,7 @@ export const router = {
       .input(z.object({ name: z.string().optional() }).optional())
       .output(AnchorConfigSchema)
       .handler(async ({ input }) => {
-        if (!(await checkPermission())) {
-          await openAccessibilityPreferences();
-          throw new Error(
-            "Accessibility permission is required to save window layouts. Enable Anchor in System Settings > Privacy & Security > Accessibility, then try again."
-          );
-        }
-
-        const monitors = await getMonitors();
-        const windows = await getWindows(monitors);
+        const { monitors, windows } = await captureCurrentLayout();
 
         const anchor = new Anchor({
           name: input?.name,

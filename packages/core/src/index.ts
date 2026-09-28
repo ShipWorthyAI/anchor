@@ -9,6 +9,7 @@ export {
   getAnchor,
   getAnchors,
 } from "./anchors.ts";
+export { captureCurrentLayout, type CurrentLayout } from "./capture.ts";
 // Monitor service
 export {
   type AnchorMonitor,
@@ -20,6 +21,7 @@ export {
   checkPermission,
   getPermissionInstructions,
   openAccessibilityPreferences,
+  promptAccessibility,
 } from "./permissions.ts";
 // Window service
 export {

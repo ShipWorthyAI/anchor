@@ -2,6 +2,14 @@ import { $ } from "bun";
 
 import { runAppleScript } from "./applescript.ts";
 
+function isAssistiveAccessError(error: unknown): boolean {
+  const errorMessage = error instanceof Error ? error.message : String(error);
+  return (
+    errorMessage.includes("assistive access") ||
+    errorMessage.includes("not allowed")
+  );
+}
+
 /**
  * Check if the current process has accessibility permissions
  * @returns Promise resolving to true if permissions are granted, false otherwise
@@ -16,14 +24,29 @@ export async function checkPermission(): Promise<boolean> {
     );
     return result === "true";
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
-    if (
-      errorMessage.includes("assistive access") ||
-      errorMessage.includes("not allowed")
-    ) {
+    if (isAssistiveAccessError(error)) {
       return false;
     }
     // If it's a different error, we assume permissions are granted but something else went wrong
+    throw error;
+  }
+}
+
+/**
+ * Ask macOS to prompt for Accessibility if this process is not trusted.
+ * The grant does not apply until the process is quit and reopened.
+ */
+export async function promptAccessibility(): Promise<boolean> {
+  try {
+    const result = await runAppleScript(
+      'ObjC.import("ApplicationServices"); $.AXIsProcessTrustedWithOptions($({"AXTrustedCheckOptionPrompt": true}))',
+      { language: "JavaScript" }
+    );
+    return result === "true";
+  } catch (error) {
+    if (isAssistiveAccessError(error)) {
+      return false;
+    }
     throw error;
   }
 }

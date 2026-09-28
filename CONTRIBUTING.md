@@ -236,14 +236,26 @@ Changesets are required for any changes that affect the published packages.
 
 ## macOS Permissions
 
-Anchor requires accessibility permissions to manage windows. When developing:
+Anchor requires accessibility permissions to manage windows.
 
-1. Open **System Preferences** > **Privacy & Security** > **Accessibility**
+### CLI / terminal
+
+1. Open **System Settings** > **Privacy & Security** > **Accessibility**
 2. Add your terminal application (Terminal, iTerm2, VS Code, etc.)
 3. Ensure the checkbox is enabled
 4. Restart your terminal if needed
 
 If running from VS Code's integrated terminal, grant permission to VS Code itself.
+
+### Desktop app
+
+The desktop app is ad-hoc signed. Each rebuild is a new TCC identity:
+
+1. Replace `/Applications/anchor.app` with the new build
+2. Enable **anchor** in **System Settings** > **Privacy & Security** > **Accessibility** (and **anchor-server** if it appears)
+3. **Quit and reopen** Anchor — a grant does not apply to the already-running process
+
+Saving with no Accessibility grant used to write an empty `windows: []` layout. Save now refuses that and opens Accessibility settings instead.
 
 ## Troubleshooting
 
