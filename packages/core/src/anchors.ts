@@ -2,6 +2,7 @@ import { z } from "zod/v4";
 
 import { AnchorConfigSchema } from "./config.ts";
 import type { AnchorConfig } from "./config.ts";
+import { getCurrentLocation } from "./location.ts";
 import { hashAnchorMonitors } from "./monitors.ts";
 import type { AnchorMonitor } from "./monitors.ts";
 import { exists, list, load, remove, save, slugify } from "./storage.ts";
@@ -38,6 +39,7 @@ export class Anchor {
       this.#config = AnchorConfigCodec.decode(content);
     } else {
       this.#config = AnchorConfigSchema.parse({
+        location: content?.location,
         monitors: content?.monitors || [],
         name: content?.name || "",
         timestamp: content?.timestamp || new Date(),
@@ -46,10 +48,7 @@ export class Anchor {
     }
 
     if (!this.#config.name) {
-      const timestamp = this.timestamp
-        .toISOString()
-        .split("T")[0]!
-        .replaceAll("-", "");
+      const timestamp = this.timestamp.toISOString().replaceAll(/[-:.]/g, "");
       this.#config.name = `${timestamp}_${this.monitorsHash}`;
     }
   }
@@ -62,6 +61,7 @@ export class Anchor {
   public get config() {
     return {
       id: this.id,
+      location: this.location,
       monitors: this.monitors,
       name: this.name,
       timestamp: this.timestamp,
@@ -89,6 +89,10 @@ export class Anchor {
     this.#config.timestamp = timestamp;
   }
 
+  public get location() {
+    return this.#config.location;
+  }
+
   public get monitors() {
     return this.#config.monitors;
   }
@@ -114,6 +118,7 @@ export class Anchor {
   }
 
   public async save() {
+    this.#config.location = await getCurrentLocation();
     return save(this.id, this.toString());
   }
 
@@ -134,7 +139,7 @@ export class Anchor {
     }
 
     this.name = name;
-    await this.save();
+    await save(this.id, this.toString());
 
     if (previousId !== this.id) {
       await remove(previousId);
@@ -159,6 +164,7 @@ export class Anchor {
 
   public toString() {
     return AnchorConfigCodec.encode({
+      location: this.location,
       monitors: this.monitors,
       name: this.name,
       timestamp: this.timestamp,

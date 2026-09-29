@@ -2,6 +2,7 @@ import { os } from "@orpc/server";
 import {
   Anchor,
   AnchorConfigSchema,
+  AnchorLocationSchema,
   AnchorMonitorSchema,
   AnchorWindowSchema,
   captureCurrentLayout,
@@ -13,10 +14,12 @@ import {
   openAccessibilityPreferences,
 } from "@shipworthy/anchor";
 import type { AnchorMonitor, AnchorWindow } from "@shipworthy/anchor";
+import { $ } from "bun";
 import * as z from "zod";
 
 // Schema for anchor list summary (lightweight)
 const AnchorSummarySchema = z.object({
+  location: AnchorLocationSchema.optional(),
   appsCount: z.number(),
   monitorsCount: z.number(),
   name: z.string(),
@@ -28,6 +31,18 @@ export type Router = typeof router;
 
 export const router = {
   anchors: {
+    openLocation: os
+      .input(z.object({ name: z.string() }))
+      .output(z.object({ success: z.boolean() }))
+      .handler(async ({ input }) => {
+        const { location } = await getAnchor(input.name);
+        if (!location) {
+          return { success: false };
+        }
+        const url = `https://maps.apple.com/?ll=${location.latitude},${location.longitude}&q=Saved%20Anchor`;
+        await $`open ${url}`.quiet();
+        return { success: true };
+      }),
     get: os
       .route({
         method: "GET",
@@ -54,6 +69,7 @@ export const router = {
           ? await getAnchors({ monitors: await getMonitors() })
           : await getAnchors();
         return anchors.map((anchor) => ({
+          location: anchor.location,
           name: anchor.name,
           timestamp: anchor.timestamp,
           monitorsCount: anchor.monitors.length,

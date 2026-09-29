@@ -49,11 +49,7 @@ function SaveCommand({ name, dryRun, verbose }: SaveCommandProps) {
         });
 
         // 3. Check if this layout already exists
-        const existingAnchors = await getAnchors({
-          monitors,
-          name,
-          windows,
-        });
+        const existingAnchors = name ? await getAnchors({ name }) : [];
         let [anchor] = existingAnchors;
 
         const isUpdate = !!anchor;
@@ -62,6 +58,8 @@ function SaveCommand({ name, dryRun, verbose }: SaveCommandProps) {
           // Update existing layout
           anchor.name = name || anchor.name;
           anchor.timestamp = new Date();
+          anchor.monitors = monitors;
+          anchor.windows = windows;
         } else {
           // Create new layout
           anchor = new Anchor({

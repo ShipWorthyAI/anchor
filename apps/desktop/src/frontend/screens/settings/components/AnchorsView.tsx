@@ -1,3 +1,4 @@
+import type { AnchorLocation } from "@shipworthy/anchor";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExpandIcon, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -16,6 +17,7 @@ import { client, queryUtils } from "@/frontend/lib/orpc";
 import { refreshTrayMenu } from "@/frontend/lib/tray";
 
 interface AnchorSummary {
+  location?: AnchorLocation;
   appsCount: number;
   monitorsCount: number;
   name: string;
@@ -85,6 +87,24 @@ function AnchorCard({
 
         <CardDescription>
           {new Date(anchor.timestamp).toLocaleString()}
+        </CardDescription>
+
+        <CardDescription>
+          {anchor.location ? (
+            <Button
+              variant="link"
+              className="h-auto p-0"
+              title={`Accuracy: approximately ${Math.round(anchor.location.accuracy)} m`}
+              onClick={async () =>
+                client.orpc.anchors.openLocation({ name: anchor.name })
+              }
+            >
+              Saved at {anchor.location.latitude.toFixed(4)},{" "}
+              {anchor.location.longitude.toFixed(4)} · View map
+            </Button>
+          ) : (
+            "Location not recorded"
+          )}
         </CardDescription>
 
         <CardAction>

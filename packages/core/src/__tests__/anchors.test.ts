@@ -9,6 +9,7 @@ import {
 } from "bun:test";
 
 import { Anchor, getAnchor, getAnchors } from "../anchors.ts";
+import * as location from "../location.ts";
 import type { AnchorMonitor, AnchorWindow } from "../types.ts";
 
 // Mock node:fs/promises
@@ -110,7 +111,12 @@ const sampleAnchor = new Anchor({
 const mockHomeDirPath = "/mock/home";
 
 describe("anchors", () => {
+  let getCurrentLocation: ReturnType<typeof spyOn>;
   beforeEach(() => {
+    getCurrentLocation = spyOn(
+      location,
+      "getCurrentLocation"
+    ).mockImplementation(async () => {});
     mockMkdir.mockClear();
     mockBunGlobScan.mockClear();
     mockFileExists.mockClear();
@@ -123,6 +129,7 @@ describe("anchors", () => {
   });
 
   afterEach(() => {
+    getCurrentLocation.mockRestore();
     mockMkdir.mockReset();
     mockBunGlobScan.mockReset();
     mockFileExists.mockReset();
@@ -132,6 +139,74 @@ describe("anchors", () => {
   });
 
   describe("save", () => {
+    const home = {
+      latitude: 30.2672,
+      longitude: -97.7431,
+      accuracy: 25,
+      timestamp: new Date("2026-09-28T12:00:00Z"),
+    };
+
+    it("persists the location and measurement time and restores them on load", async () => {
+      getCurrentLocation.mockResolvedValue(home);
+      const anchor = new Anchor({ name: "home" });
+      await anchor.save();
+      const restored = new Anchor(lastWrittenContent);
+      expect(restored.location).toEqual(home);
+      expect(restored.config.location).toEqual(home);
+      expect(restored.validate().location).toEqual(home);
+    });
+
+    it("refreshes the location for each save", async () => {
+      const office = { ...home, latitude: 30.3 };
+      getCurrentLocation
+        .mockResolvedValueOnce(home)
+        .mockResolvedValueOnce(office);
+      const anchor = new Anchor({ name: "desk" });
+      await anchor.save();
+      await anchor.save();
+      expect(new Anchor(lastWrittenContent).location).toEqual(office);
+      expect(getCurrentLocation).toHaveBeenCalledTimes(2);
+    });
+
+    it("clears a previous location when the next save cannot locate the user", async () => {
+      const anchor = new Anchor({ name: "desk", location: home });
+      await anchor.save();
+      expect(new Anchor(lastWrittenContent).location).toBeUndefined();
+      expect(JSON.parse(lastWrittenContent)).not.toHaveProperty("location");
+    });
+
+    it("preserves the saved location when renaming at another desk", async () => {
+      mockFileExists.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      const anchor = new Anchor({ name: "desk", location: home });
+      await anchor.rename("Home");
+      expect(new Anchor(lastWrittenContent).location).toEqual(home);
+      expect(getCurrentLocation).not.toHaveBeenCalled();
+    });
+
+    it("loads legacy anchors without location", () => {
+      const anchor = new Anchor(
+        JSON.stringify({
+          name: "old desk",
+          monitors: [],
+          windows: [],
+          timestamp: "2024-01-01T12:00:00Z",
+        })
+      );
+      expect(anchor.location).toBeUndefined();
+    });
+
+    it("keeps unnamed home and office saves distinct with the same monitors", () => {
+      const homeAnchor = new Anchor({
+        monitors: [sampleMonitor],
+        timestamp: new Date("2026-09-28T08:00:00Z"),
+      });
+      const officeAnchor = new Anchor({
+        monitors: [sampleMonitor],
+        timestamp: new Date("2026-09-28T09:00:00Z"),
+      });
+      expect(homeAnchor.id).not.toBe(officeAnchor.id);
+    });
+
     it("should save a anchor to disk", async () => {
       mockMkdir.mockResolvedValue();
       mockBunWrite.mockResolvedValue(0);
@@ -167,7 +242,7 @@ describe("anchors", () => {
         new RegExp(`${mockHomeDirPath}/.anchor/anchors/.+\\.json`)
       );
       const writtenData = JSON.parse(lastWrittenContent);
-      expect(writtenData.name).toMatch(/^\d{8}_f8dedd8$/);
+      expect(writtenData.name).toMatch(/^\d{8}T\d{9}Z_f8dedd8$/);
     });
 
     it("should handle file system errors", async () => {
@@ -217,7 +292,8 @@ describe("anchors", () => {
         ).resolves.toEqual({
           id: expect.any(String),
           // Name is auto-generated from timestamp + monitorsHash when empty
-          name: expect.stringMatching(/^\d{8}_/),
+          name: expect.stringMatching(/^\d{8}T/),
+          location: undefined,
           timestamp: expect.any(Date),
           monitors: [],
           windows: [],

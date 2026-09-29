@@ -13,6 +13,7 @@ interface AnchorsListRow {
   Date: string;
   Windows: number;
   Monitors: number;
+  Location: string;
 }
 
 function formatDate(date: Date): string {
@@ -21,6 +22,9 @@ function formatDate(date: Date): string {
 
 function transformAnchorsToTableData(anchors: Anchor[]): AnchorsListRow[] {
   return anchors.map((anchor) => ({
+    Location: anchor.location
+      ? `${anchor.location.latitude.toFixed(4)}, ${anchor.location.longitude.toFixed(4)}`
+      : "Not recorded",
     Date: formatDate(anchor.timestamp),
     Monitors: anchor.monitors.length,
     Name: anchor.name,
@@ -46,7 +50,7 @@ export function AnchorsList({ anchors }: AnchorsListProps) {
       </Box>
       <Table
         data={transformAnchorsToTableData(anchors)}
-        columns={["Name", "Date", "Windows", "Monitors"]}
+        columns={["Name", "Date", "Location", "Windows", "Monitors"]}
       />
     </Box>
   );

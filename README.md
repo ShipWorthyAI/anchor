@@ -15,6 +15,7 @@ Anchor is a **developer-friendly CLI, SDK and Desktop App** that lets you save, 
 
 - 🛟 Save window anchors (positions & sizes) across all connected monitors
 - ⛵️ View saved anchors and monitor configurations
+- 📍 See where an anchor was saved, with saved coordinates and a desktop map button
 - ⚓️ Restore windows to their saved anchors
 
 ## Installation
@@ -82,6 +83,12 @@ anchor remove <name>
 
 - macOS 13 or later
 - Accessibility permissions (see below)
+
+### Saved locations
+
+Each save requests a fresh location from macOS Location Services and stores the coordinates, accuracy in meters, and measurement time in the local Anchor file under `~/.anchor/anchors`. The desktop app displays the coordinates with a **View map** button; the CLI includes them in lists and details. Rename anchors to “Home” or “Office” for a recognizable label.
+
+Allow location access when macOS prompts, or enable it for Anchor (or your terminal when using the CLI) in **System Settings > Privacy & Security > Location Services**. A save still succeeds if access is denied or no recent location is available within about ten seconds; it displays **Location not recorded**. Saving again refreshes the location, while renaming preserves it. Existing anchors continue to work without location data. Unnamed saves create distinct layouts; use the same explicit name to replace a saved setup.
 
 ### macOS Accessibility Permission
 

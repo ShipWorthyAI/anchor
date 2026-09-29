@@ -6,5 +6,9 @@
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Anchor reads and restores window positions through System Events.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>Anchor saves your location with each window layout so you can distinguish setups at home and at work.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Anchor saves your location with each window layout so you can distinguish setups at home and at work.</string>
 </dict>
 </plist>

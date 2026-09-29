@@ -8,9 +8,37 @@ import { $ } from "bun";
  */
 export async function runAppleScript(
   script: string,
-  options?: { language?: "JavaScript" }
+  options?: { language?: "JavaScript"; timeoutMs?: number }
 ): Promise<string> {
   try {
+    if (options?.timeoutMs) {
+      const subprocess = Bun.spawn(
+        [
+          "osascript",
+          ...(options.language ? ["-l", options.language] : []),
+          "-e",
+          script,
+        ],
+        { stdout: "pipe", stderr: "pipe" }
+      );
+      const timeout = setTimeout(
+        () => subprocess.kill("SIGKILL"),
+        options.timeoutMs
+      );
+      try {
+        const [stdout, stderr, code] = await Promise.all([
+          new Response(subprocess.stdout).text(),
+          new Response(subprocess.stderr).text(),
+          subprocess.exited,
+        ]);
+        if (code !== 0) {
+          throw new Error(stderr || "AppleScript execution timed out");
+        }
+        return stdout.trim();
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
     const result =
       options?.language === "JavaScript"
         ? await $`osascript -l JavaScript -e ${script}`.quiet()

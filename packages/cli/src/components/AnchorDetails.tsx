@@ -1,4 +1,4 @@
-import type { Anchor, AnchorWindow } from "@shipworthy/anchor";
+import type { Anchor, AnchorLocation, AnchorWindow } from "@shipworthy/anchor";
 import { Box, Text } from "ink";
 
 import Table from "./Table.js";
@@ -10,8 +10,13 @@ function formatDate(date: Date): string {
 function AnchorDetailsHeader({
   name,
   timestamp,
+  location,
   children,
-}: React.PropsWithChildren<{ name: string; timestamp: Date }>) {
+}: React.PropsWithChildren<{
+  name: string;
+  timestamp: Date;
+  location?: AnchorLocation;
+}>) {
   return (
     <Box flexDirection="column" gap={1}>
       <Box flexDirection="column">
@@ -19,6 +24,11 @@ function AnchorDetailsHeader({
           {`⚓ ${name}`}
         </Text>
         <Text dimColor>{`📅 ${formatDate(timestamp)}`}</Text>
+        <Text dimColor>
+          {location
+            ? `Saved at ${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)} (±${Math.round(location.accuracy)} m)`
+            : "Location not recorded"}
+        </Text>
       </Box>
 
       {children}
@@ -95,7 +105,11 @@ export function AnchorDetails({ anchor }: { anchor: Anchor }) {
     }
 
     return (
-      <AnchorDetailsHeader name={anchor.name} timestamp={anchor.timestamp}>
+      <AnchorDetailsHeader
+        name={anchor.name}
+        timestamp={anchor.timestamp}
+        location={anchor.location}
+      >
         {anchor.monitors.map((monitor) => {
           const monitorWindows = windowsByMonitor.get(monitor.id) || [];
           const monitorLabel = monitor.isPrimary
@@ -133,7 +147,11 @@ export function AnchorDetails({ anchor }: { anchor: Anchor }) {
 
   // Simple list without monitor grouping
   return (
-    <AnchorDetailsHeader name={anchor.name} timestamp={anchor.timestamp}>
+    <AnchorDetailsHeader
+      name={anchor.name}
+      timestamp={anchor.timestamp}
+      location={anchor.location}
+    >
       <AnchorDetailsTable windows={anchor.windows} />
     </AnchorDetailsHeader>
   );

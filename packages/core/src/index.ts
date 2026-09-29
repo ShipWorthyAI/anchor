@@ -10,6 +10,7 @@ export {
   getAnchors,
 } from "./anchors.ts";
 export { captureCurrentLayout, type CurrentLayout } from "./capture.ts";
+export { type AnchorLocation, AnchorLocationSchema } from "./location.ts";
 // Monitor service
 export {
   type AnchorMonitor,
