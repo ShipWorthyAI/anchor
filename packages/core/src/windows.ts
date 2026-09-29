@@ -1,7 +1,11 @@
 import z from "zod/v4";
 
 import { escapeAppleScriptString, runAppleScript } from "./applescript.ts";
-import { getMonitorByCoordinates, getMonitors } from "./monitors.ts";
+import {
+  getMonitorByCoordinates,
+  getMonitors,
+  toWindowCoordinates,
+} from "./monitors.ts";
 import type { AnchorMonitor } from "./monitors.ts";
 import { checkPermission, getExecutableName } from "./permissions.ts";
 import { clampBounds, parseCSVLine } from "./utils.ts";
@@ -401,7 +405,7 @@ export async function getWindows(
   options: GetAnchorWindowsOptions = {}
 ): Promise<AnchorWindow[]> {
   const { parallel = false } = options;
-  const monitorsToUse = monitors ?? (await getMonitors());
+  const monitorsToUse = toWindowCoordinates(monitors ?? (await getMonitors()));
 
   // const start = performance.now();
   // const mode = parallel ? "parallel" : "batched";
@@ -636,6 +640,7 @@ export async function restoreAnchorWindows(
 
   // Get all currently open windows
   const currentWindows = await getWindows(monitors);
+  const windowMonitors = toWindowCoordinates(monitors);
 
   // Match each current window to a saved window or fallback
   const usedSavedIndices = new Set<number>();
@@ -682,9 +687,9 @@ export async function restoreAnchorWindows(
   // Pass operations directly - the restore functions now handle
   // position-based matching to support multiple windows with same title
   if (parallel) {
-    await restoreAnchorWindowsParallel(windowsToPosition, monitors);
+    await restoreAnchorWindowsParallel(windowsToPosition, windowMonitors);
   } else {
-    await restoreAnchorWindowsBatched(windowsToPosition, monitors);
+    await restoreAnchorWindowsBatched(windowsToPosition, windowMonitors);
   }
 }
 

@@ -1,9 +1,54 @@
 import { describe, expect, it } from "bun:test";
 
-import { getMonitorByCoordinates, hashAnchorMonitors } from "../monitors.ts";
+import {
+  getMonitorByCoordinates,
+  hashAnchorMonitors,
+  toWindowCoordinates,
+} from "../monitors.ts";
 import type { AnchorMonitor } from "../types.ts";
 
 describe("monitors", () => {
+  it.each([
+    { name: "above and right", x: 1728, appKitY: 720, expectedY: -1043 },
+    { name: "below", x: 0, appKitY: -1440, expectedY: 1117 },
+    { name: "left, top aligned", x: -2560, appKitY: -323, expectedY: 0 },
+  ])(
+    "converts $name screen bounds without changing saved monitor data",
+    ({ name, x, appKitY, expectedY }) => {
+      const monitors: AnchorMonitor[] = [
+        {
+          id: "1",
+          name: "Laptop",
+          isPrimary: true,
+          x: 0,
+          y: 0,
+          width: 1728,
+          height: 1117,
+          scaleFactor: 2,
+        },
+        {
+          id: "5",
+          name,
+          isPrimary: false,
+          x,
+          y: appKitY,
+          width: 2560,
+          height: 1440,
+          scaleFactor: 1,
+        },
+      ];
+      const original = structuredClone(monitors);
+      const converted = toWindowCoordinates(monitors);
+      expect(converted[0]?.y).toBe(0);
+      expect(converted[1]).toEqual({ ...monitors[1]!, y: expectedY });
+      expect(monitors).toEqual(original);
+    }
+  );
+
+  it("handles no monitors", () => {
+    expect(toWindowCoordinates([])).toEqual([]);
+  });
+
   describe("hashAnchorMonitors", () => {
     it("should generate consistent hash for same monitor setup", () => {
       const monitors: AnchorMonitor[] = [

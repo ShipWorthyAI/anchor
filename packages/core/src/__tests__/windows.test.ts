@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 
+import * as monitorService from "../monitors.ts";
 import type { AnchorWindow } from "../types.ts";
 import {
   getFallbackPosition,
@@ -17,19 +18,18 @@ mock.module("../applescript.ts", () => ({
 }));
 
 // Mock the monitorService module
+const primaryMonitor = {
+  height: 1080,
+  id: "primary",
+  isPrimary: true,
+  name: "Primary Monitor",
+  scaleFactor: 1,
+  width: 1920,
+  x: 0,
+  y: 0,
+};
 mock.module("../monitors.ts", () => ({
-  getMonitors: mock(async () => [
-    {
-      height: 1080,
-      id: "primary",
-      isPrimary: true,
-      name: "Primary Monitor",
-      scaleFactor: 1,
-      width: 1920,
-      x: 0,
-      y: 0,
-    },
-  ]),
+  getMonitors: mock(async () => [primaryMonitor]),
 }));
 
 function mockCurrentWindowsOutput(windows: AnchorWindow[]) {
@@ -60,7 +60,92 @@ function createWindow(overrides: Partial<AnchorWindow> = {}): AnchorWindow {
 
 describe("windows", () => {
   beforeEach(() => {
-    mockRunAppleScript.mockClear();
+    mockRunAppleScript.mockReset().mockResolvedValue("true");
+  });
+
+  it("restores an office window above the laptop to its external-monitor coordinates", async () => {
+    const monitorSpy = spyOn(monitorService, "getMonitors").mockResolvedValue([
+      {
+        id: "1",
+        name: "Built-in Retina Display",
+        isPrimary: true,
+        x: 0,
+        y: 0,
+        width: 1728,
+        height: 1117,
+        scaleFactor: 2,
+      },
+      {
+        id: "5",
+        name: "LG QHD",
+        isPrimary: false,
+        x: 1728,
+        y: 720,
+        width: 2560,
+        height: 1440,
+        scaleFactor: 1,
+      },
+    ]);
+    try {
+      const saved = createWindow({
+        appName: "OrbStack",
+        title: "OrbStack",
+        monitorId: "1",
+        x: 1728,
+        y: -1013,
+        width: 1846,
+        height: 1410,
+      });
+      mockRunAppleScript
+        .mockResolvedValueOnce(
+          mockCurrentWindowsOutput([
+            createWindow({
+              appName: "OrbStack",
+              title: "OrbStack",
+              x: 0,
+              y: 33,
+              width: 1728,
+              height: 1084,
+            }),
+          ])
+        )
+        .mockResolvedValue("");
+      await restoreAnchorWindows([saved]);
+      const calls = mockRunAppleScript.mock.calls as unknown as string[][];
+      expect(calls.at(-1)![0]).toContain("set position of w to {1728, -1013}");
+      expect(calls.at(-1)![0]).toContain("set size of w to {1846, 1410}");
+    } finally {
+      monitorSpy.mockResolvedValue([primaryMonitor]);
+    }
+  });
+
+  it("assigns windows above the laptop to the external monitor when capturing", async () => {
+    mockRunAppleScript.mockResolvedValueOnce(
+      mockCurrentWindowsOutput([createWindow({ x: 1728, y: -1013 })])
+    );
+    const windows = await getWindows([
+      {
+        id: "1",
+        name: "Built-in Retina Display",
+        isPrimary: true,
+        x: 0,
+        y: 0,
+        width: 1728,
+        height: 1117,
+        scaleFactor: 2,
+      },
+      {
+        id: "5",
+        name: "LG QHD",
+        isPrimary: false,
+        x: 1728,
+        y: 720,
+        width: 2560,
+        height: 1440,
+        scaleFactor: 1,
+      },
+    ]);
+    expect(windows[0]?.monitorId).toBe("5");
   });
 
   describe("getWindows", () => {

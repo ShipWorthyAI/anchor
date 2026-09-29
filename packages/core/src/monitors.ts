@@ -14,6 +14,21 @@ export const AnchorMonitorSchema = z.object({
 
 export type AnchorMonitor = z.infer<typeof AnchorMonitorSchema>;
 
+/** Convert stored AppKit screen bounds to the top-left coordinates used by Accessibility windows. */
+export function toWindowCoordinates(
+  monitors: AnchorMonitor[]
+): AnchorMonitor[] {
+  const primary = monitors.find((monitor) => monitor.isPrimary) ?? monitors[0];
+  if (!primary) {
+    return [];
+  }
+  const primaryTop = primary.y + primary.height;
+  return monitors.map((monitor) => ({
+    ...monitor,
+    y: primaryTop - monitor.y - monitor.height,
+  }));
+}
+
 /**
  * JXA script to get monitor information from NSScreen.
  *
@@ -66,6 +81,8 @@ interface RawScreenData {
  *
  * The first screen in NSScreen.screens is always the primary display
  * (the one with the menu bar).
+ * Bounds stay in AppKit coordinates for compatibility with saved anchors and
+ * monitor hashes. Convert with toWindowCoordinates before comparing AX positions.
  */
 export async function getMonitors(): Promise<AnchorMonitor[]> {
   try {
