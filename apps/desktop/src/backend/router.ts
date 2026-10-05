@@ -19,6 +19,7 @@ import * as z from "zod";
 
 // Schema for anchor list summary (lightweight)
 const AnchorSummarySchema = z.object({
+  isCurrent: z.boolean(),
   location: AnchorLocationSchema.optional(),
   appsCount: z.number(),
   monitorsCount: z.number(),
@@ -65,19 +66,32 @@ export const router = {
       .input(z.object({ matchingMonitors: z.boolean().optional() }).optional())
       .output(z.array(AnchorSummarySchema))
       .handler(async ({ input }) => {
-        const anchors = input?.matchingMonitors
-          ? await getAnchors({ monitors: await getMonitors() })
-          : await getAnchors();
-        return anchors.map((anchor) => ({
-          location: anchor.location,
-          name: anchor.name,
-          timestamp: anchor.timestamp,
-          monitorsCount: anchor.monitors.length,
-          windowsCount: anchor.windows.length,
-          appsCount: Object.keys(
-            Object.groupBy(anchor.windows, (window) => window.appName)
-          ).length,
-        }));
+        const [anchors, monitors] = await Promise.all([
+          getAnchors(),
+          getMonitors(),
+        ]);
+        const currentMonitorsHash = new Anchor({ monitors }).monitorsHash;
+        return anchors
+          .filter(
+            (anchor) =>
+              !input?.matchingMonitors ||
+              anchor.monitorsHash === currentMonitorsHash
+          )
+          .map((anchor) => ({
+            isCurrent: anchor.monitorsHash === currentMonitorsHash,
+            location: anchor.location,
+            name: anchor.name,
+            timestamp: anchor.timestamp,
+            monitorsCount: anchor.monitors.length,
+            windowsCount: anchor.windows.length,
+            appsCount: new Set(anchor.windows.map((window) => window.appName))
+              .size,
+          }))
+          .sort(
+            (a, b) =>
+              Number(b.isCurrent) - Number(a.isCurrent) ||
+              b.timestamp.getTime() - a.timestamp.getTime()
+          );
       }),
 
     remove: os

@@ -9,7 +9,7 @@ export type ScreenViewState =
 
 export interface AnchorsViewState {
   view: "anchors";
-  state?: undefined;
+  state?: { anchorName?: string; appName?: never };
 }
 export interface MonitorsViewState {
   view: "monitors";
@@ -18,6 +18,7 @@ export interface MonitorsViewState {
 export interface WindowsViewState {
   view: "windows";
   state?: {
+    anchorName?: never;
     appName?: string;
   };
 }

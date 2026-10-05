@@ -1,282 +1,224 @@
-import type { AnchorLocation } from "@shipworthy/anchor";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExpandIcon, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { ArrowLeft } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@/frontend/components/ui/alert";
 import { Button } from "@/frontend/components/ui/button";
 import {
   Card,
-  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
 } from "@/frontend/components/ui/card";
-import { Input } from "@/frontend/components/ui/input";
+import { Skeleton } from "@/frontend/components/ui/skeleton";
 import { client, queryUtils } from "@/frontend/lib/orpc";
 import { refreshTrayMenu } from "@/frontend/lib/tray";
+import { useScreenView } from "@/frontend/providers/screen";
 
-interface AnchorSummary {
-  location?: AnchorLocation;
-  appsCount: number;
-  monitorsCount: number;
-  name: string;
-  timestamp: Date;
-  windowsCount: number;
-}
+import { AnchorCard } from "./AnchorCard";
+import { AnchorLayoutDetails } from "./AnchorLayoutDetails";
 
-function AnchorCard({
-  anchor,
-  isRemoving,
-  isRenaming,
-  isRestoring,
-  onRemove,
-  onRename,
-  onRestore,
-}: {
-  anchor: AnchorSummary;
-  isRemoving: boolean;
-  isRenaming: boolean;
-  isRestoring: boolean;
-  onRemove: (name: string) => void;
-  onRename: (name: string, newName: string) => Promise<unknown>;
-  onRestore: (name: string) => void;
-}) {
-  const [name, setName] = useState(anchor.name);
-
-  const commitRename = async () => {
-    const next = name.trim();
-    if (!next || next === anchor.name) {
-      setName(anchor.name);
-      return;
-    }
-
-    try {
-      await onRename(anchor.name, next);
-    } catch {
-      setName(anchor.name);
-    }
-  };
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-lg">
-          <Input
-            aria-label="Anchor name"
-            className="h-8 text-lg font-semibold"
-            disabled={isRenaming}
-            onBlur={() => {
-              void commitRename();
-            }}
-            onChange={(event) => {
-              setName(event.target.value);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.currentTarget.blur();
-              }
-              if (event.key === "Escape") {
-                setName(anchor.name);
-                event.currentTarget.blur();
-              }
-            }}
-            value={name}
-          />
-        </CardTitle>
-
-        <CardDescription>
-          {new Date(anchor.timestamp).toLocaleString()}
-        </CardDescription>
-
-        <CardDescription>
-          {anchor.location ? (
-            <Button
-              variant="link"
-              className="h-auto p-0"
-              title={`Accuracy: approximately ${Math.round(anchor.location.accuracy)} m`}
-              onClick={async () =>
-                client.orpc.anchors.openLocation({ name: anchor.name })
-              }
-            >
-              Saved at {anchor.location.latitude.toFixed(4)},{" "}
-              {anchor.location.longitude.toFixed(4)} · View map
-            </Button>
-          ) : (
-            "Location not recorded"
-          )}
-        </CardDescription>
-
-        <CardAction>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={() => {
-              onRestore(anchor.name);
-            }}
-            disabled={isRestoring}
-          >
-            <ExpandIcon className="size-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={() => {
-              onRemove(anchor.name);
-            }}
-            disabled={isRemoving}
-          >
-            <Trash2 className="size-4" />
-          </Button>
-        </CardAction>
-      </CardHeader>
-
-      <CardContent className="flex items-center gap-4">
-        <span>{anchor.monitorsCount} monitors</span>
-        <span>{anchor.windowsCount} windows</span>
-        <span>{anchor.appsCount} apps</span>
-      </CardContent>
-    </Card>
-  );
-}
-
-export function AnchorsView() {
+function useAnchorActions() {
+  const { state, setActiveView } = useScreenView();
+  const anchorName = state?.anchorName;
   const queryClient = useQueryClient();
-  const listQuery = queryUtils.anchors.list.queryOptions();
+  const [notice, setNotice] = useState("");
+  const [actionError, setActionError] = useState("");
   const permissionQuery = queryUtils.permissions.check.queryOptions();
-  const { data: anchors, isLoading } = useQuery(listQuery);
-  const { data: permission } = useQuery(permissionQuery);
-
+  const syncAnchors = async () => {
+    await queryClient.invalidateQueries();
+    await refreshTrayMenu();
+  };
+  const startAction = () => {
+    setNotice("");
+    setActionError("");
+  };
+  const showError = (error: Error) => {
+    setActionError(error.message);
+  };
   const requestPermissionMutation = useMutation({
     mutationFn: async () => client.orpc.permissions.request(),
+    onError: showError,
     onSettled: () => {
       void queryClient.invalidateQueries({
         queryKey: permissionQuery.queryKey,
       });
     },
   });
-
-  const syncAnchors = async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: listQuery.queryKey }),
-      refreshTrayMenu(),
-    ]);
-  };
-
   const restoreMutation = useMutation({
     mutationFn: async (name: string) => client.orpc.anchors.restore({ name }),
-    onSuccess: () => {
-      void syncAnchors();
+    onMutate: startAction,
+    onError: showError,
+    onSuccess: async (anchor) => {
+      setNotice(`Restored ${anchor.name}.`);
+      await syncAnchors();
     },
   });
-
+  const saveMutation = useMutation({
+    mutationFn: async (name: string) => client.orpc.anchors.save({ name }),
+    onMutate: startAction,
+    onError: showError,
+    onSuccess: async (anchor) => {
+      setNotice(`Saved current layout to ${anchor.name}.`);
+      await syncAnchors();
+    },
+  });
   const removeMutation = useMutation({
     mutationFn: async (name: string) => client.orpc.anchors.remove({ name }),
-    onMutate: async (name) => {
-      await queryClient.cancelQueries({ queryKey: listQuery.queryKey });
-      const previous = queryClient.getQueryData<AnchorSummary[]>(
-        listQuery.queryKey
-      );
-      queryClient.setQueryData<AnchorSummary[]>(listQuery.queryKey, (current) =>
-        current?.filter((anchor) => anchor.name !== name)
-      );
-      return { previous };
-    },
-    onError: (_error, _name, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(listQuery.queryKey, context.previous);
+    onMutate: startAction,
+    onError: showError,
+    onSuccess: async (_result, name) => {
+      if (anchorName === name) {
+        setActiveView({ view: "anchors" });
       }
-    },
-    onSettled: () => {
-      void syncAnchors();
+      setNotice(`Deleted ${name}.`);
+      await syncAnchors();
     },
   });
-
   const renameMutation = useMutation({
     mutationFn: async ({ name, newName }: { name: string; newName: string }) =>
       client.orpc.anchors.rename({ name, newName }),
-    onMutate: async ({ name, newName }) => {
-      await queryClient.cancelQueries({ queryKey: listQuery.queryKey });
-      const previous = queryClient.getQueryData<AnchorSummary[]>(
-        listQuery.queryKey
-      );
-      queryClient.setQueryData<AnchorSummary[]>(listQuery.queryKey, (current) =>
-        current?.map((anchor) =>
-          anchor.name === name ? { ...anchor, name: newName } : anchor
-        )
-      );
-      return { previous };
-    },
-    onError: (_error, _variables, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(listQuery.queryKey, context.previous);
+    onMutate: startAction,
+    onError: showError,
+    onSuccess: async (anchor, { name }) => {
+      if (anchorName === name) {
+        setActiveView({ view: "anchors", state: { anchorName: anchor.name } });
       }
-    },
-    onSettled: () => {
-      void syncAnchors();
+      await syncAnchors();
     },
   });
+  const busy =
+    restoreMutation.isPending ||
+    saveMutation.isPending ||
+    removeMutation.isPending ||
+    renameMutation.isPending;
+  return {
+    notice,
+    actionError,
+    requestPermissionMutation,
+    restoreMutation,
+    saveMutation,
+    removeMutation,
+    renameMutation,
+    busy,
+  };
+}
 
-  if (isLoading) {
-    return (
-      <div className="p-6">
-        <div className="animate-pulse space-y-4">
-          <div className="bg-muted h-8 w-1/4 rounded" />
-          <div className="bg-muted h-24 rounded" />
-          <div className="bg-muted h-24 rounded" />
-        </div>
-      </div>
-    );
-  }
+export function AnchorsView() {
+  const { state, setActiveView } = useScreenView();
+  const anchorName = state?.anchorName;
+  const containerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (anchorName) {
+      containerRef.current?.scrollIntoView({ block: "start" });
+    }
+  }, [anchorName]);
+  const {
+    notice,
+    actionError,
+    requestPermissionMutation,
+    restoreMutation,
+    saveMutation,
+    removeMutation,
+    renameMutation,
+    busy,
+  } = useAnchorActions();
+  const {
+    data: anchors,
+    isLoading,
+    error: listError,
+  } = useQuery({
+    ...queryUtils.anchors.list.queryOptions(),
+    refetchInterval: 10_000,
+  });
+  const permissionQuery = queryUtils.permissions.check.queryOptions();
+  const { data: permission } = useQuery(permissionQuery);
+
+  const error = actionError || listError?.message;
+  const visibleAnchors = anchorName
+    ? anchors?.filter((anchor) => anchor.name === anchorName)
+    : anchors;
 
   return (
-    <div className="space-y-6 p-6">
-      <div>
-        <h1 className="text-2xl font-bold">Anchors</h1>
-        <p className="text-muted-foreground">
-          Manage your saved window layouts. Edit an anchor&apos;s name to rename
-          it.
-        </p>
-      </div>
-
+    <div ref={containerRef} className="flex flex-col gap-6 p-6">
+      {anchorName ? (
+        <Button
+          variant="ghost"
+          className="w-fit"
+          onClick={() => {
+            containerRef.current?.scrollIntoView({ block: "start" });
+            setActiveView({ view: "anchors" });
+          }}
+        >
+          <ArrowLeft data-icon="inline-start" />
+          Back to anchors
+        </Button>
+      ) : (
+        <div>
+          <h1 className="text-2xl font-bold">Anchors</h1>
+          <p className="text-muted-foreground">
+            Manage your saved window layouts. Select an anchor to view it, or
+            edit its name to rename it.
+          </p>
+        </div>
+      )}
+      {error && (
+        <Alert variant="destructive">
+          <AlertTitle>Unable to complete action</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      {notice && (
+        <output className="text-muted-foreground text-sm">{notice}</output>
+      )}
       {permission && !permission.granted && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Accessibility needed</CardTitle>
+            <CardTitle>Accessibility needed</CardTitle>
             <CardDescription>
-              Anchor can see your displays, but macOS is blocking window access.
               Enable Anchor in System Settings &gt; Privacy &amp; Security &gt;
-              Accessibility, then save again.
+              Accessibility to save or restore windows.
             </CardDescription>
           </CardHeader>
           <CardContent>
             <Button
+              disabled={requestPermissionMutation.isPending}
               onClick={() => {
                 requestPermissionMutation.mutate();
               }}
-              disabled={requestPermissionMutation.isPending}
             >
               Open Accessibility Settings
             </Button>
           </CardContent>
         </Card>
       )}
-
-      {anchors?.length === 0 ? (
-        <Card>
-          <CardContent className="text-muted-foreground py-8 text-center">
-            No anchors saved yet. Use the tray menu to save your first anchor.
-          </CardContent>
-        </Card>
+      {isLoading ? (
+        <Skeleton className="h-40 w-full" />
       ) : (
         <div className="flex flex-col gap-3.5">
-          {anchors?.map((anchor) => (
+          {visibleAnchors?.map((anchor) => (
             <AnchorCard
               key={anchor.name}
               anchor={anchor}
-              isRemoving={removeMutation.isPending}
-              isRenaming={renameMutation.isPending}
-              isRestoring={restoreMutation.isPending}
+              busy={busy}
+              isSaving={
+                saveMutation.isPending && saveMutation.variables === anchor.name
+              }
+              onOpen={
+                anchorName
+                  ? undefined
+                  : () => {
+                      setActiveView({
+                        view: "anchors",
+                        state: { anchorName: anchor.name },
+                      });
+                    }
+              }
               onRemove={(name) => {
                 removeMutation.mutate(name);
               }}
@@ -286,10 +228,19 @@ export function AnchorsView() {
               onRestore={(name) => {
                 restoreMutation.mutate(name);
               }}
+              onSave={(name) => {
+                saveMutation.mutate(name);
+              }}
             />
           ))}
+          {anchors?.length === 0 && (
+            <p className="text-muted-foreground">
+              No anchors saved yet. Use the tray menu to save your first anchor.
+            </p>
+          )}
         </div>
       )}
+      {anchorName && <AnchorLayoutDetails name={anchorName} />}
     </div>
   );
 }

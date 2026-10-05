@@ -18,6 +18,8 @@ Anchor is a **developer-friendly CLI, SDK and Desktop App** that lets you save, 
 - 📍 See where an anchor was saved, with saved coordinates and a desktop map button
 - ⚓️ Restore windows to their saved anchors
 
+In the desktop app, anchors matching your connected monitors appear first with a **Current** badge. Use an anchor's **Save** button to replace it with your current window layout. Select a card to view its saved monitors, apps, and windows, with the anchor card and its actions at the top.
+
 ## Installation
 
 ### Desktop App (Recommended)
