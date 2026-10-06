@@ -38,25 +38,40 @@ export function LayoutContents({ anchor }: { anchor: AnchorConfig }) {
             No monitors saved in this layout.
           </p>
         )}
-        {anchor.monitors.map((monitor) => (
-          <Card key={monitor.id}>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-3">
-                {monitor.name || "Unknown monitor"}
-                {monitor.isPrimary && (
-                  <Badge variant="secondary">Primary</Badge>
-                )}
-              </CardTitle>
-              <CardDescription>
-                {monitor.width} × {monitor.height} · {monitor.scaleFactor}x
-                scale
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="text-sm">
-              Position: ({monitor.x}, {monitor.y})
-            </CardContent>
-          </Card>
-        ))}
+        {anchor.monitors.map((monitor) => {
+          const windows = anchor.windows.filter(
+            (window) => window.monitorId === monitor.id
+          );
+          const appsCount = new Set(windows.map((window) => window.appName))
+            .size;
+          return (
+            <Card key={monitor.id}>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-3">
+                  {monitor.name || "Unknown monitor"}
+                  {monitor.isPrimary && (
+                    <Badge variant="secondary">Primary</Badge>
+                  )}
+                </CardTitle>
+                <CardDescription>
+                  {monitor.width} × {monitor.height} · {monitor.scaleFactor}x
+                  scale
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-wrap gap-4 text-sm">
+                <span>
+                  Position: ({monitor.x}, {monitor.y})
+                </span>
+                <span>
+                  {appsCount} {appsCount === 1 ? "app" : "apps"}
+                </span>
+                <span>
+                  {windows.length} {windows.length === 1 ? "window" : "windows"}
+                </span>
+              </CardContent>
+            </Card>
+          );
+        })}
       </section>
       <section className="flex flex-col gap-3" aria-labelledby={`${id}-apps`}>
         <h2 id={`${id}-apps`} className="text-lg font-semibold">
