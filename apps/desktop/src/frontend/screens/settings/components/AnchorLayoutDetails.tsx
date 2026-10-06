@@ -1,5 +1,6 @@
 import type { AnchorConfig } from "@shipworthy/anchor";
 import { useQuery } from "@tanstack/react-query";
+import { ChevronRight } from "lucide-react";
 import { useId } from "react";
 
 import {
@@ -65,56 +66,55 @@ export function LayoutContents({ anchor }: { anchor: AnchorConfig }) {
           <p className="text-muted-foreground">No apps saved in this layout.</p>
         )}
         {apps.map(([name, windows]) => (
-          <Card key={name}>
-            <CardHeader>
-              <CardTitle>{name}</CardTitle>
-              <CardDescription>
-                {windows?.length ?? 0}{" "}
-                {windows?.length === 1 ? "window" : "windows"}
-              </CardDescription>
-            </CardHeader>
-          </Card>
-        ))}
-      </section>
-      <section
-        className="flex flex-col gap-3"
-        aria-labelledby={`${id}-windows`}
-      >
-        <h2 id={`${id}-windows`} className="text-lg font-semibold">
-          Windows
-        </h2>
-        {anchor.windows.length === 0 && (
-          <p className="text-muted-foreground">
-            No windows saved in this layout.
-          </p>
-        )}
-        {anchor.windows.map((window) => (
-          <Card
-            key={`${window.id}-${window.x}-${window.y}-${window.width}-${window.height}`}
-          >
-            <CardHeader>
-              <CardTitle>{window.title || "Untitled window"}</CardTitle>
-              <CardDescription>
-                {window.appName} ·{" "}
-                {anchor.monitors.find(
-                  (monitor) => monitor.id === window.monitorId
-                )?.name || "Unknown monitor"}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-wrap gap-4 text-sm">
-              <span>
-                Position: ({window.x}, {window.y})
-              </span>
-              <span>
-                Size: {window.width} × {window.height}
-              </span>
-              {window.isMinimized && (
-                <Badge variant="secondary">Minimized</Badge>
-              )}
-              {window.isMaximized && (
-                <Badge variant="secondary">Maximized</Badge>
-              )}
-            </CardContent>
+          <Card key={name} className="py-0">
+            <details className="group">
+              <summary className="focus-visible:ring-ring cursor-pointer list-none rounded-xl focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
+                <CardHeader className="flex flex-row items-center justify-between py-3.5">
+                  <div className="flex flex-col gap-2">
+                    <CardTitle>{name}</CardTitle>
+                    <CardDescription>
+                      {windows?.length ?? 0}{" "}
+                      {windows?.length === 1 ? "window" : "windows"}
+                    </CardDescription>
+                  </div>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="text-muted-foreground size-4 shrink-0 group-open:rotate-90"
+                  />
+                </CardHeader>
+              </summary>
+              <CardContent className="flex flex-col gap-3 pb-3.5">
+                {windows?.map((window) => (
+                  <Card
+                    key={`${window.id}-${window.x}-${window.y}-${window.width}-${window.height}`}
+                  >
+                    <CardHeader>
+                      <CardTitle>{window.title || "Untitled window"}</CardTitle>
+                      <CardDescription>
+                        {window.appName} ·{" "}
+                        {anchor.monitors.find(
+                          (monitor) => monitor.id === window.monitorId
+                        )?.name || "Unknown monitor"}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="flex flex-wrap gap-4 text-sm">
+                      <span>
+                        Position: ({window.x}, {window.y})
+                      </span>
+                      <span>
+                        Size: {window.width} × {window.height}
+                      </span>
+                      {window.isMinimized && (
+                        <Badge variant="secondary">Minimized</Badge>
+                      )}
+                      {window.isMaximized && (
+                        <Badge variant="secondary">Maximized</Badge>
+                      )}
+                    </CardContent>
+                  </Card>
+                ))}
+              </CardContent>
+            </details>
           </Card>
         ))}
       </section>
