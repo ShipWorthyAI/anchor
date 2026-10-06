@@ -147,7 +147,7 @@ export class Anchor {
   }
 
   public async restore() {
-    return restoreAnchorWindows(this.windows);
+    return restoreAnchorWindows(this.windows, { anchorName: this.name });
   }
 
   public static async remove(id: string) {

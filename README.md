@@ -108,6 +108,14 @@ Anchor requires permission to access window information through System Events. I
 
 > **Note:** If using the CLI from VS Code's integrated terminal, grant permission to VS Code itself.
 
+## Restore diagnostics
+
+Restore logs are written to `~/.anchor/logs/restore.jsonl` and console output. Each restore has an ID and numbered events showing captured windows, exact matches, unlisted fallback targets, skipped windows within the 1% tolerance, actual movement results, and errors.
+
+```bash
+tail -f ~/.anchor/logs/restore.jsonl
+```
+
 ## Contributing
 
 Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full guidelines on setting up the project, running dev servers, testing, linting, and more.

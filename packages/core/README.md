@@ -92,6 +92,8 @@ bun test --filter @shipworthy/anchor
 
 ## Window Restoration Behavior
 
-When restoring a layout, Anchor reserves exact app-and-title matches first. For every app, changed titles can match through a shared trailing context segment, such as a workspace name. Standalone app-name labels are excluded from contextual matching, and distinct context names remain distinct, including hyphenated names.
+Anchor matches saved windows by the exact app name and window title. A different title is an unlisted window, even if part of its title is shared with a saved window.
 
-Every unmatched window uses the most common saved position and size for its app. This applies to additional windows as well as windows whose titles changed. If an app has no saved windows, Anchor leaves its windows in place.
+Restore captures all current windows and plans the complete layout before moving anything. Unlisted windows move first, to the most common saved position and size for their app. Listed windows move afterwards only when outside a 1% tolerance: horizontal position and width use 1% of the target width; vertical position and height use 1% of the target height, with a minimum of one pixel. Apps absent from the anchor are left in place.
+
+Native moves resolve windows using their captured title and bounds, then report their actual resulting bounds. Failed or incomplete moves raise an error instead of reporting a successful restore. Structured logs include a restore ID, event order, captured layouts, classification, targets, native results, and failures in `~/.anchor/logs/restore.jsonl` and console output.
