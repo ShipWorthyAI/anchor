@@ -32,6 +32,36 @@ export type Router = typeof router;
 
 export const router = {
   anchors: {
+    preview: os
+      .output(AnchorConfigSchema)
+      .handler(async () => new Anchor(await captureCurrentLayout()).config),
+
+    create: os
+      .input(
+        z.object({
+          name: z
+            .string()
+            .trim()
+            .min(1)
+            .regex(
+              /[a-zA-Z0-9]/,
+              "Anchor name must contain letters or numbers"
+            ),
+          monitors: z.array(AnchorMonitorSchema),
+          windows: z.array(AnchorWindowSchema).min(1),
+        })
+      )
+      .output(AnchorConfigSchema)
+      .handler(async ({ input }) => {
+        const anchor = new Anchor(input);
+        const anchors = await getAnchors();
+        if (anchors.some((saved) => saved.id === anchor.id)) {
+          throw new Error(`An anchor named '${input.name}' already exists`);
+        }
+        await anchor.save();
+        return anchor.config;
+      }),
+
     openLocation: os
       .input(z.object({ name: z.string() }))
       .output(z.object({ success: z.boolean() }))

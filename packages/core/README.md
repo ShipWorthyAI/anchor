@@ -92,9 +92,6 @@ bun test --filter @shipworthy/anchor
 
 ## Window Restoration Behavior
 
-When restoring window layouts, Anchor uses intelligent matching:
+When restoring a layout, Anchor reserves exact app-and-title matches first. Cursor windows can also match their saved workspace when the open filename changes; distinct workspace names remain distinct, including hyphenated names.
 
-1. **Exact Match**: First attempts to find and position windows with matching app name AND window title
-2. **App-Based Fallback**: If no exact match is found, positions the frontmost window of the matching app
-
-This means that applications like Arc browser will be restored to their saved positions even when browsing different tabs (which changes the window title). The same applies to code editors when different files are open.
+Every unmatched window uses the most common saved position and size for its app. This applies to additional windows as well as windows whose titles changed. If an app has no saved windows, Anchor leaves its windows in place.

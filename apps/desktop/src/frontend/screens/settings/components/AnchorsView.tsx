@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import { toast } from "sonner";
 
 import {
   Alert,
@@ -22,24 +23,20 @@ import { useScreenView } from "@/frontend/providers/screen";
 
 import { AnchorCard } from "./AnchorCard";
 import { AnchorLayoutDetails } from "./AnchorLayoutDetails";
+import { NewAnchorDialog } from "./NewAnchorDialog";
+
+function showError(error: Error) {
+  toast.error(error.message);
+}
 
 function useAnchorActions() {
   const { state, setActiveView } = useScreenView();
   const anchorName = state?.anchorName;
   const queryClient = useQueryClient();
-  const [notice, setNotice] = useState("");
-  const [actionError, setActionError] = useState("");
   const permissionQuery = queryUtils.permissions.check.queryOptions();
   const syncAnchors = async () => {
     await queryClient.invalidateQueries();
     await refreshTrayMenu();
-  };
-  const startAction = () => {
-    setNotice("");
-    setActionError("");
-  };
-  const showError = (error: Error) => {
-    setActionError(error.message);
   };
   const requestPermissionMutation = useMutation({
     mutationFn: async () => client.orpc.permissions.request(),
@@ -52,43 +49,40 @@ function useAnchorActions() {
   });
   const restoreMutation = useMutation({
     mutationFn: async (name: string) => client.orpc.anchors.restore({ name }),
-    onMutate: startAction,
     onError: showError,
     onSuccess: async (anchor) => {
-      setNotice(`Restored ${anchor.name}.`);
+      toast.success(`Restored ${anchor.name}.`);
       await syncAnchors();
     },
   });
   const saveMutation = useMutation({
     mutationFn: async (name: string) => client.orpc.anchors.save({ name }),
-    onMutate: startAction,
     onError: showError,
     onSuccess: async (anchor) => {
-      setNotice(`Saved current layout to ${anchor.name}.`);
+      toast.success(`Saved current layout to ${anchor.name}.`);
       await syncAnchors();
     },
   });
   const removeMutation = useMutation({
     mutationFn: async (name: string) => client.orpc.anchors.remove({ name }),
-    onMutate: startAction,
     onError: showError,
     onSuccess: async (_result, name) => {
       if (anchorName === name) {
         setActiveView({ view: "anchors" });
       }
-      setNotice(`Deleted ${name}.`);
+      toast.success(`Deleted ${name}.`);
       await syncAnchors();
     },
   });
   const renameMutation = useMutation({
     mutationFn: async ({ name, newName }: { name: string; newName: string }) =>
       client.orpc.anchors.rename({ name, newName }),
-    onMutate: startAction,
     onError: showError,
     onSuccess: async (anchor, { name }) => {
       if (anchorName === name) {
         setActiveView({ view: "anchors", state: { anchorName: anchor.name } });
       }
+      toast.success(`Renamed ${name} to ${anchor.name}.`);
       await syncAnchors();
     },
   });
@@ -98,8 +92,6 @@ function useAnchorActions() {
     removeMutation.isPending ||
     renameMutation.isPending;
   return {
-    notice,
-    actionError,
     requestPermissionMutation,
     restoreMutation,
     saveMutation,
@@ -119,8 +111,6 @@ export function AnchorsView() {
     }
   }, [anchorName]);
   const {
-    notice,
-    actionError,
     requestPermissionMutation,
     restoreMutation,
     saveMutation,
@@ -139,7 +129,7 @@ export function AnchorsView() {
   const permissionQuery = queryUtils.permissions.check.queryOptions();
   const { data: permission } = useQuery(permissionQuery);
 
-  const error = actionError || listError?.message;
+  const error = listError?.message;
   const visibleAnchors = anchorName
     ? anchors?.filter((anchor) => anchor.name === anchorName)
     : anchors;
@@ -172,9 +162,6 @@ export function AnchorsView() {
           <AlertTitle>Unable to complete action</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
-      )}
-      {notice && (
-        <output className="text-muted-foreground text-sm">{notice}</output>
       )}
       {permission && !permission.granted && (
         <Card>
@@ -241,6 +228,14 @@ export function AnchorsView() {
         </div>
       )}
       {anchorName && <AnchorLayoutDetails name={anchorName} />}
+      {state?.newAnchor && (
+        <NewAnchorDialog
+          layout={state.newAnchor}
+          onClose={() => {
+            setActiveView({ view: "anchors" });
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -1,6 +1,17 @@
 import { ExpandIcon, SaveIcon, Trash2 } from "lucide-react";
 import { useState } from "react";
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/frontend/components/ui/alert-dialog";
 import { Badge } from "@/frontend/components/ui/badge";
 import { Button } from "@/frontend/components/ui/button";
 import {
@@ -129,18 +140,39 @@ export function AnchorCard({
           >
             <ExpandIcon />
           </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Delete ${anchor.name}`}
-            title="Delete anchor"
-            disabled={busy}
-            onClick={() => {
-              onRemove(anchor.name);
-            }}
-          >
-            <Trash2 />
-          </Button>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Delete ${anchor.name}`}
+                title="Delete anchor"
+                disabled={busy}
+              >
+                <Trash2 />
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Delete {anchor.name}?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  This will permanently delete the saved anchor. This action
+                  cannot be undone.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={() => {
+                    onRemove(anchor.name);
+                  }}
+                  disabled={busy}
+                >
+                  Delete
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </CardAction>
       </CardHeader>
       <CardContent className="pointer-events-none relative flex flex-wrap items-center gap-4">

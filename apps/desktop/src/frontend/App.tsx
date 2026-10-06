@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+import { Toaster } from "./components/ui/sonner";
 import { ScreenViewProvider } from "./providers/screen";
 import { SettingsScreen } from "./screens/settings/screen";
 
@@ -19,6 +20,7 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <ScreenViewProvider>
         <SettingsScreen />
+        <Toaster position="bottom-right" />
       </ScreenViewProvider>
     </QueryClientProvider>
   );

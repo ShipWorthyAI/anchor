@@ -1,3 +1,4 @@
+import type { AnchorConfig } from "@shipworthy/anchor";
 import { createContext, useContext, useMemo, useState } from "react";
 
 export type ScreenView = "anchors" | "monitors" | "apps" | "windows";
@@ -9,7 +10,7 @@ export type ScreenViewState =
 
 export interface AnchorsViewState {
   view: "anchors";
-  state?: { anchorName?: string; appName?: never };
+  state?: { anchorName?: string; appName?: never; newAnchor?: AnchorConfig };
 }
 export interface MonitorsViewState {
   view: "monitors";
@@ -19,6 +20,7 @@ export interface WindowsViewState {
   view: "windows";
   state?: {
     anchorName?: never;
+    newAnchor?: never;
     appName?: string;
   };
 }

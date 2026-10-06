@@ -585,6 +585,34 @@ Safari,5678`;
   });
 
   describe("matchWindowToLayout", () => {
+    it("does not match an unlisted Cursor workspace through the app name", () => {
+      const current = createWindow({
+        appName: "Cursor",
+        title: "new.ts - ExtraProject - Cursor",
+      });
+      const saved = [
+        createWindow({
+          appName: "Cursor",
+          title: "saved.ts - SavedProject - Cursor",
+        }),
+      ];
+      expect(matchWindowToLayout(current, saved, new Set())).toBeNull();
+    });
+
+    it("keeps hyphenated Cursor workspace names distinct", () => {
+      const current = createWindow({
+        appName: "Cursor",
+        title: "package.json — inkind-new-service",
+      });
+      const saved = [
+        createWindow({
+          appName: "Cursor",
+          title: "package.json — inkind-hotel-service",
+        }),
+      ];
+      expect(matchWindowToLayout(current, saved, new Set())).toBeNull();
+    });
+
     it("should return exact title match with index", () => {
       const currentWindow = createWindow({
         appName: "Cursor",
@@ -973,6 +1001,105 @@ Safari,5678`;
   });
 
   describe("restoreAnchorWindows - multi-window scenarios", () => {
+    it("reserves listed Cursor windows before matching an extra window in the same workspace", async () => {
+      const saved = [
+        createWindow({
+          appName: "Cursor",
+          title: "saved.ts - SpecialProject - Cursor",
+          x: 100,
+          y: 50,
+        }),
+        createWindow({
+          appName: "Cursor",
+          title: "file.ts - ProjectA - Cursor",
+          x: 300,
+          y: 150,
+        }),
+        createWindow({
+          appName: "Cursor",
+          title: "file.ts - ProjectB - Cursor",
+          x: 300,
+          y: 150,
+        }),
+      ];
+      const current = [
+        createWindow({
+          appName: "Cursor",
+          title: "extra.ts - SpecialProject - Cursor",
+          x: 0,
+          y: 0,
+        }),
+        createWindow({
+          appName: "Cursor",
+          title: saved[0]!.title,
+          x: 50,
+          y: 50,
+        }),
+      ];
+      mockRunAppleScript
+        .mockResolvedValueOnce(mockCurrentWindowsOutput(current))
+        .mockResolvedValue("");
+      await restoreAnchorWindows(saved, { parallel: false });
+      const script = (
+        mockRunAppleScript.mock.calls as unknown as string[][]
+      ).at(-1)![0]!;
+      expect(script).toContain(
+        "if posX = 0 and posY = 0 then\n            set position of w to {300, 150}"
+      );
+      expect(script).toContain(
+        "if posX = 50 and posY = 50 then\n            set position of w to {100, 50}"
+      );
+    });
+    it("uses the most common saved Cursor bounds for an extra workspace before listed windows", async () => {
+      const saved = [
+        createWindow({
+          appName: "Cursor",
+          title: "file.ts - SpecialProject - Cursor",
+          x: 100,
+          y: 50,
+        }),
+        createWindow({
+          appName: "Cursor",
+          title: "file.ts - ProjectA - Cursor",
+          x: 300,
+          y: 150,
+        }),
+        createWindow({
+          appName: "Cursor",
+          title: "file.ts - ProjectB - Cursor",
+          x: 300,
+          y: 150,
+        }),
+      ];
+      const current = [
+        createWindow({
+          appName: "Cursor",
+          title: "file.ts - ExtraProject - Cursor",
+          x: 0,
+          y: 0,
+        }),
+        createWindow({
+          appName: "Cursor",
+          title: saved[0]!.title,
+          x: 50,
+          y: 50,
+        }),
+      ];
+      mockRunAppleScript
+        .mockResolvedValueOnce(mockCurrentWindowsOutput(current))
+        .mockResolvedValue("");
+      await restoreAnchorWindows(saved, { parallel: false });
+      const script = (
+        mockRunAppleScript.mock.calls as unknown as string[][]
+      ).at(-1)![0]!;
+      expect(script).toContain(
+        "if posX = 0 and posY = 0 then\n            set position of w to {300, 150}"
+      );
+      expect(script).toContain(
+        "if posX = 50 and posY = 50 then\n            set position of w to {100, 50}"
+      );
+    });
+
     it("should restore multiple windows of same app to their correct positions", async () => {
       // Mock getWindows to return 3 current Cursor windows
       const currentWindows = [

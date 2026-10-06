@@ -11,13 +11,10 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
-import { initTray } from "./lib/tray";
 
 function updateTheme(theme: Theme | null) {
   document.body.classList.toggle("dark", theme === "dark");
 }
-
-await initTray();
 
 const currentTheme = await getCurrentWindow().theme();
 updateTheme(currentTheme);

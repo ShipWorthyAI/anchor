@@ -1,3 +1,4 @@
+import type { AnchorConfig } from "@shipworthy/anchor";
 import { show as showApp } from "@tauri-apps/api/app";
 import {
   Menu,
@@ -14,8 +15,17 @@ import {
   primaryMonitor,
 } from "@tauri-apps/api/window";
 import { exit } from "@tauri-apps/plugin-process";
+import { toast } from "sonner";
 
 import { client } from "./orpc";
+
+let handlers:
+  | {
+      showAnchors: (layout?: AnchorConfig) => void;
+      onSaved: () => Promise<void>;
+    }
+  | undefined;
+let saving = false;
 
 async function showSettings() {
   const win = getCurrentWindow();
@@ -46,7 +56,19 @@ export async function refreshTrayMenu() {
   const anchorItems = await Promise.all(
     anchors.map(async (anchor) =>
       MenuItem.new({
-        action: async () => client.orpc.anchors.restore({ name: anchor.name }),
+        action: async () => {
+          try {
+            await client.orpc.anchors.restore({ name: anchor.name });
+            toast.success(`Restored ${anchor.name}.`);
+          } catch (error) {
+            await showSettings();
+            toast.error(
+              error instanceof Error
+                ? error.message
+                : "Unable to restore anchor"
+            );
+          }
+        },
         text: anchor.name,
       })
     )
@@ -71,11 +93,37 @@ export async function refreshTrayMenu() {
 
     await MenuItem.new({
       action: async () => {
+        if (saving) {
+          return;
+        }
+        saving = true;
         try {
-          await client.orpc.anchors.save();
-          await refreshTrayMenu();
-        } catch {
+          const current = await client.orpc.anchors.list({
+            matchingMonitors: true,
+          });
+          if (current.length === 1) {
+            const anchor = await client.orpc.anchors.save({
+              name: current[0]!.name,
+            });
+            toast.success(`Saved current layout to ${anchor.name}.`);
+            await handlers?.onSaved();
+            await refreshTrayMenu();
+          } else {
+            const layout =
+              current.length === 0
+                ? await client.orpc.anchors.preview()
+                : undefined;
+            handlers?.showAnchors(layout);
+            await showSettings();
+          }
+        } catch (error) {
+          handlers?.showAnchors();
           await showSettings();
+          toast.error(
+            error instanceof Error ? error.message : "Unable to save anchor"
+          );
+        } finally {
+          saving = false;
         }
       },
       text: "Save...",
@@ -108,6 +156,7 @@ export async function refreshTrayMenu() {
   await trayIcon.setMenu(menu);
 }
 
-export async function initTray() {
+export async function initTray(callbacks: NonNullable<typeof handlers>) {
+  handlers = callbacks;
   await refreshTrayMenu();
 }

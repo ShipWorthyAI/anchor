@@ -38,7 +38,7 @@ export function tokenizeTitle(title: string): string[] {
   }
 
   // Split by common separators: dash, pipe, forward slash, em dash
-  const tokens = title.split(/\s*[-|/—]\s*/);
+  const tokens = title.split(/(?<=\s)-(?=\s)|[|/—]/);
 
   // Trim and filter out empty tokens
   return tokens.map((t) => t.trim()).filter((t) => t.length > 0);
@@ -81,6 +81,20 @@ export function matchWindowToLayout(
     const savedTokens = tokenizeTitle(savedWindow.title);
     if (savedTokens.length === 0) {
       continue;
+    }
+
+    // Cursor changes the filename as tabs change; the workspace identifies the
+    // window. A shared filename, app name, or project prefix is not a match.
+    if (currentWindow.appName === "Cursor") {
+      const currentWorkspace = currentTokens.findLast(
+        (token) => token !== "Cursor"
+      );
+      const savedWorkspace = savedTokens.findLast(
+        (token) => token !== "Cursor"
+      );
+      if (!currentWorkspace || currentWorkspace !== savedWorkspace) {
+        continue;
+      }
     }
 
     // Count shared tokens
@@ -644,12 +658,30 @@ export async function restoreAnchorWindows(
 
   // Match each current window to a saved window or fallback
   const usedSavedIndices = new Set<number>();
+  const exactMatches = new Map<AnchorWindow, AnchorWindow>();
+  for (const currentWindow of currentWindows) {
+    const index = savedWindows.findIndex(
+      (savedWindow, savedIndex) =>
+        !usedSavedIndices.has(savedIndex) &&
+        savedWindow.appName === currentWindow.appName &&
+        savedWindow.title === currentWindow.title
+    );
+    if (index !== -1) {
+      usedSavedIndices.add(index);
+      exactMatches.set(currentWindow, savedWindows[index]!);
+    }
+  }
   const windowsToPosition: {
     currentWindow: AnchorWindow;
     targetPosition: AnchorWindow;
   }[] = [];
 
   for (const currentWindow of currentWindows) {
+    const exactMatch = exactMatches.get(currentWindow);
+    if (exactMatch) {
+      windowsToPosition.push({ currentWindow, targetPosition: exactMatch });
+      continue;
+    }
     // Try to find a matching saved window
     const match = matchWindowToLayout(
       currentWindow,

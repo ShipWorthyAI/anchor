@@ -1,7 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Anchor, AppWindow, Monitor } from "lucide-react";
+import { useEffect } from "react";
+import { toast } from "sonner";
 
 import { queryUtils } from "@/frontend/lib/orpc";
+import { initTray } from "@/frontend/lib/tray";
 
 import {
   Sidebar,
@@ -51,6 +54,27 @@ function WindowsAppsList() {
 
 export function SettingsScreen() {
   const { view, setActiveView } = useScreenView();
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    const initialize = async () => {
+      try {
+        await initTray({
+          showAnchors: (newAnchor) => {
+            setActiveView({ view: "anchors", state: { newAnchor } });
+            void queryClient.invalidateQueries();
+          },
+          onSaved: async () => {
+            await queryClient.invalidateQueries();
+          },
+        });
+      } catch (error) {
+        toast.error(
+          error instanceof Error ? error.message : "Unable to initialize menu"
+        );
+      }
+    };
+    void initialize();
+  }, [queryClient, setActiveView]);
 
   return (
     <SidebarProvider className="h-screen">

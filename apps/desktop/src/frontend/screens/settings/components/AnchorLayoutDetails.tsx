@@ -1,5 +1,6 @@
 import type { AnchorConfig } from "@shipworthy/anchor";
 import { useQuery } from "@tanstack/react-query";
+import { useId } from "react";
 
 import {
   Alert,
@@ -17,7 +18,8 @@ import {
 import { Skeleton } from "@/frontend/components/ui/skeleton";
 import { queryUtils } from "@/frontend/lib/orpc";
 
-function LayoutContents({ anchor }: { anchor: AnchorConfig }) {
+export function LayoutContents({ anchor }: { anchor: AnchorConfig }) {
+  const id = useId();
   const apps = Object.entries(
     Object.groupBy(anchor.windows, (window) => window.appName)
   ).sort(([a], [b]) => a.localeCompare(b));
@@ -25,9 +27,9 @@ function LayoutContents({ anchor }: { anchor: AnchorConfig }) {
     <div className="flex flex-col gap-6">
       <section
         className="flex flex-col gap-3"
-        aria-labelledby="anchor-monitors"
+        aria-labelledby={`${id}-monitors`}
       >
-        <h2 id="anchor-monitors" className="text-lg font-semibold">
+        <h2 id={`${id}-monitors`} className="text-lg font-semibold">
           Monitors
         </h2>
         {anchor.monitors.length === 0 && (
@@ -55,8 +57,8 @@ function LayoutContents({ anchor }: { anchor: AnchorConfig }) {
           </Card>
         ))}
       </section>
-      <section className="flex flex-col gap-3" aria-labelledby="anchor-apps">
-        <h2 id="anchor-apps" className="text-lg font-semibold">
+      <section className="flex flex-col gap-3" aria-labelledby={`${id}-apps`}>
+        <h2 id={`${id}-apps`} className="text-lg font-semibold">
           Apps
         </h2>
         {apps.length === 0 && (
@@ -74,8 +76,11 @@ function LayoutContents({ anchor }: { anchor: AnchorConfig }) {
           </Card>
         ))}
       </section>
-      <section className="flex flex-col gap-3" aria-labelledby="anchor-windows">
-        <h2 id="anchor-windows" className="text-lg font-semibold">
+      <section
+        className="flex flex-col gap-3"
+        aria-labelledby={`${id}-windows`}
+      >
+        <h2 id={`${id}-windows`} className="text-lg font-semibold">
           Windows
         </h2>
         {anchor.windows.length === 0 && (
