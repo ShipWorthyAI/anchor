@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { ExpandIcon, SaveIcon, Trash2 } from "lucide-react";
 import { useState } from "react";
 
@@ -23,7 +24,7 @@ import {
   CardTitle,
 } from "@/frontend/components/ui/card";
 import { Input } from "@/frontend/components/ui/input";
-import { client } from "@/frontend/lib/orpc";
+import { client, queryUtils } from "@/frontend/lib/orpc";
 
 export function AnchorCard({
   anchor,
@@ -45,6 +46,12 @@ export function AnchorCard({
   onSave: (name: string) => void;
 }) {
   const [name, setName] = useState(anchor.name);
+  const queryClient = useQueryClient();
+  const anchors = queryClient.getQueryData(
+    queryUtils.anchors.list.queryOptions().queryKey
+  );
+  const showSave =
+    anchor.isCurrent || !anchors?.some((saved) => saved.isCurrent);
 
   const commitRename = async (value: string) => {
     const next = value.trim();
@@ -116,18 +123,20 @@ export function AnchorCard({
           )}
         </CardDescription>
         <CardAction className="pointer-events-auto flex items-center gap-1">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={busy}
-            onClick={() => {
-              onSave(anchor.name);
-            }}
-            title="Save current windows and monitors to this anchor"
-          >
-            <SaveIcon data-icon="inline-start" />
-            {isSaving ? "Saving…" : "Save"}
-          </Button>
+          {showSave && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                onSave(anchor.name);
+              }}
+              title="Save current windows and monitors to this anchor"
+            >
+              <SaveIcon data-icon="inline-start" />
+              {isSaving ? "Saving…" : "Save"}
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="icon-sm"
