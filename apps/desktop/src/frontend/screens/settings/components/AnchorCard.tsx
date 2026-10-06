@@ -18,8 +18,8 @@ import { Button } from "@/frontend/components/ui/button";
 import {
   Card,
   CardAction,
-  CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/frontend/components/ui/card";
@@ -46,6 +46,7 @@ export function AnchorCard({
   onSave: (name: string) => void;
 }) {
   const [name, setName] = useState(anchor.name);
+  const savedAt = new Date(anchor.timestamp);
   const queryClient = useQueryClient();
   const anchors = queryClient.getQueryData(
     queryUtils.anchors.list.queryOptions().queryKey
@@ -102,11 +103,8 @@ export function AnchorCard({
           />
           {anchor.isCurrent && <Badge>Current</Badge>}
         </CardTitle>
-        <CardDescription>
-          {new Date(anchor.timestamp).toLocaleString()}
-        </CardDescription>
-        <CardDescription>
-          {anchor.location ? (
+        {anchor.location && (
+          <CardDescription>
             <Button
               variant="link"
               className="pointer-events-auto h-auto p-0"
@@ -118,10 +116,8 @@ export function AnchorCard({
               Saved at {anchor.location.latitude.toFixed(4)},{" "}
               {anchor.location.longitude.toFixed(4)} · View map
             </Button>
-          ) : (
-            "Location not recorded"
-          )}
-        </CardDescription>
+          </CardDescription>
+        )}
         <CardAction className="pointer-events-auto flex items-center gap-1">
           {showSave && (
             <Button
@@ -184,19 +180,27 @@ export function AnchorCard({
           </AlertDialog>
         </CardAction>
       </CardHeader>
-      <CardContent className="pointer-events-none relative flex flex-wrap items-center gap-4">
-        <span>
-          {anchor.monitorsCount}{" "}
-          {anchor.monitorsCount === 1 ? "monitor" : "monitors"}
-        </span>
-        <span>
-          {anchor.appsCount} {anchor.appsCount === 1 ? "app" : "apps"}
-        </span>
-        <span>
-          {anchor.windowsCount}{" "}
-          {anchor.windowsCount === 1 ? "window" : "windows"}
-        </span>
-      </CardContent>
+      <CardFooter className="pointer-events-none relative flex-wrap items-baseline gap-4">
+        <div className="flex flex-wrap items-center gap-4">
+          <span>
+            {anchor.monitorsCount}{" "}
+            {anchor.monitorsCount === 1 ? "monitor" : "monitors"}
+          </span>
+          <span>
+            {anchor.appsCount} {anchor.appsCount === 1 ? "app" : "apps"}
+          </span>
+          <span>
+            {anchor.windowsCount}{" "}
+            {anchor.windowsCount === 1 ? "window" : "windows"}
+          </span>
+        </div>
+        <time
+          className="text-muted-foreground ml-auto text-right text-sm"
+          dateTime={savedAt.toISOString()}
+        >
+          Last saved {savedAt.toLocaleString()}
+        </time>
+      </CardFooter>
     </Card>
   );
 }
