@@ -181,11 +181,11 @@ export function AnchorCard({
           {anchor.monitorsCount === 1 ? "monitor" : "monitors"}
         </span>
         <span>
-          {anchor.windowsCount}{" "}
-          {anchor.windowsCount === 1 ? "window" : "windows"}
+          {anchor.appsCount} {anchor.appsCount === 1 ? "app" : "apps"}
         </span>
         <span>
-          {anchor.appsCount} {anchor.appsCount === 1 ? "app" : "apps"}
+          {anchor.windowsCount}{" "}
+          {anchor.windowsCount === 1 ? "window" : "windows"}
         </span>
       </CardContent>
     </Card>
