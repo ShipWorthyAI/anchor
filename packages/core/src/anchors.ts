@@ -122,6 +122,58 @@ export class Anchor {
     return save(this.id, this.toString());
   }
 
+  public async saveWindow(
+    currentWindow: AnchorWindow,
+    monitor: AnchorMonitor,
+    anchorWindow?: AnchorWindow
+  ) {
+    if (currentWindow.monitorId !== monitor.id) {
+      throw new Error("The selected window's monitor was not found");
+    }
+    if (
+      anchorWindow &&
+      (anchorWindow.appName !== currentWindow.appName ||
+        anchorWindow.title !== currentWindow.title)
+    ) {
+      throw new Error(
+        "The selected current window does not match the saved window"
+      );
+    }
+    const index = anchorWindow
+      ? this.windows.findIndex(
+          (window) =>
+            window.id === anchorWindow.id &&
+            window.appName === anchorWindow.appName &&
+            window.title === anchorWindow.title &&
+            hashWindow(window) === hashWindow(anchorWindow)
+        )
+      : -1;
+    if (anchorWindow && index === -1) {
+      throw new Error(
+        "The saved window changed. Refresh the anchor and try again"
+      );
+    }
+    const windows = [...this.windows];
+    if (index === -1) {
+      windows.push(currentWindow);
+    } else {
+      windows[index] = currentWindow;
+    }
+    const monitorIndex = this.monitors.findIndex(
+      (saved) => saved.id === monitor.id
+    );
+    const monitors = [...this.monitors];
+    if (monitorIndex === -1) {
+      monitors.push(monitor);
+    } else {
+      monitors[monitorIndex] = monitor;
+    }
+    this.windows = windows;
+    this.monitors = monitors;
+    this.timestamp = new Date();
+    await save(this.id, this.toString());
+  }
+
   public async rename(newName: string) {
     const name = newName.trim();
     if (!name) {

@@ -1,4 +1,4 @@
-import type { AnchorConfig } from "@shipworthy/anchor";
+import type { AnchorConfig, AnchorWindow } from "@shipworthy/anchor";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { useId } from "react";
@@ -17,12 +17,34 @@ import {
   CardTitle,
 } from "@/frontend/components/ui/card";
 import { Skeleton } from "@/frontend/components/ui/skeleton";
+import type { client } from "@/frontend/lib/orpc";
 import { queryUtils } from "@/frontend/lib/orpc";
+import { compareWindowLayouts } from "@/shared/window-layout";
 
-export function LayoutContents({ anchor }: { anchor: AnchorConfig }) {
+import { AnchorWindowCard } from "./AnchorWindowCard";
+
+export function LayoutContents({
+  anchor,
+  currentLayout,
+  onSaveWindow,
+  busy = false,
+  savingWindowId,
+}: {
+  anchor: AnchorConfig;
+  currentLayout?: Awaited<ReturnType<typeof client.orpc.windows.current>>;
+  onSaveWindow?: (
+    currentWindow: AnchorWindow,
+    anchorWindow?: AnchorWindow
+  ) => void;
+  busy?: boolean;
+  savingWindowId?: string;
+}) {
   const id = useId();
   const apps = Object.entries(
-    Object.groupBy(anchor.windows, (window) => window.appName)
+    Object.groupBy(
+      compareWindowLayouts(anchor.windows, currentLayout?.windows ?? []),
+      (comparison) => comparison.window.appName
+    )
   ).sort(([a], [b]) => a.localeCompare(b));
   return (
     <div className="flex flex-col gap-6">
@@ -99,34 +121,18 @@ export function LayoutContents({ anchor }: { anchor: AnchorConfig }) {
                 </CardHeader>
               </summary>
               <CardContent className="flex flex-col gap-3 pb-3.5">
-                {windows?.map((window) => (
-                  <Card
-                    key={`${window.id}-${window.x}-${window.y}-${window.width}-${window.height}`}
-                  >
-                    <CardHeader>
-                      <CardTitle>{window.title || "Untitled window"}</CardTitle>
-                      <CardDescription>
-                        {window.appName} ·{" "}
-                        {anchor.monitors.find(
-                          (monitor) => monitor.id === window.monitorId
-                        )?.name || "Unknown monitor"}
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent className="flex flex-wrap gap-4 text-sm">
-                      <span>
-                        Position: ({window.x}, {window.y})
-                      </span>
-                      <span>
-                        Size: {window.width} × {window.height}
-                      </span>
-                      {window.isMinimized && (
-                        <Badge variant="secondary">Minimized</Badge>
-                      )}
-                      {window.isMaximized && (
-                        <Badge variant="secondary">Maximized</Badge>
-                      )}
-                    </CardContent>
-                  </Card>
+                {windows?.map((comparison) => (
+                  <AnchorWindowCard
+                    key={comparison.key}
+                    comparison={comparison}
+                    anchorMonitors={anchor.monitors}
+                    currentMonitors={currentLayout?.monitors}
+                    onSave={onSaveWindow}
+                    busy={busy}
+                    isSaving={
+                      busy && comparison.currentWindow?.id === savingWindowId
+                    }
+                  />
                 ))}
               </CardContent>
             </details>
@@ -137,11 +143,29 @@ export function LayoutContents({ anchor }: { anchor: AnchorConfig }) {
   );
 }
 
-export function AnchorLayoutDetails({ name }: { name: string }) {
-  const { data, isLoading, error } = useQuery(
-    queryUtils.anchors.get.queryOptions({ input: { name } })
-  );
-  if (isLoading) {
+export function AnchorLayoutDetails({
+  name,
+  onSaveWindow,
+  busy,
+  savingWindowId,
+}: {
+  name: string;
+  onSaveWindow: (
+    currentWindow: AnchorWindow,
+    anchorWindow?: AnchorWindow
+  ) => void;
+  busy: boolean;
+  savingWindowId?: string;
+}) {
+  const { data, isLoading, error } = useQuery({
+    ...queryUtils.anchors.get.queryOptions({ input: { name } }),
+    refetchInterval: 10_000,
+  });
+  const current = useQuery({
+    ...queryUtils.windows.current.queryOptions(),
+    refetchInterval: 10_000,
+  });
+  if (isLoading || current.isLoading) {
     return <Skeleton className="h-40 w-full" />;
   }
   if (error) {
@@ -152,5 +176,21 @@ export function AnchorLayoutDetails({ name }: { name: string }) {
       </Alert>
     );
   }
-  return data ? <LayoutContents anchor={data} /> : null;
+  return data ? (
+    <>
+      {current.error && (
+        <Alert variant="destructive">
+          <AlertTitle>Unable to load current windows</AlertTitle>
+          <AlertDescription>{current.error.message}</AlertDescription>
+        </Alert>
+      )}
+      <LayoutContents
+        anchor={data}
+        currentLayout={current.data}
+        onSaveWindow={onSaveWindow}
+        busy={busy || current.isError}
+        savingWindowId={savingWindowId}
+      />
+    </>
+  ) : null;
 }

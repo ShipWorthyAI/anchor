@@ -1,4 +1,4 @@
-import { os } from "@orpc/server";
+import { ORPCError, os } from "@orpc/server";
 import {
   Anchor,
   AnchorConfigSchema,
@@ -10,12 +10,15 @@ import {
   getAnchor,
   getAnchors,
   getMonitors,
+  getWindows,
   hashWindow,
   openAccessibilityPreferences,
 } from "@shipworthy/anchor";
 import type { AnchorWindow } from "@shipworthy/anchor";
 import { $ } from "bun";
 import * as z from "zod";
+
+import { sameWindowConfig, sameWindowIdentity } from "../shared/window-layout";
 
 // Schema for anchor list summary (lightweight)
 const AnchorSummarySchema = z.object({
@@ -36,6 +39,54 @@ export type Router = typeof router;
 
 export const router = {
   anchors: {
+    saveWindow: os
+      .input(
+        z.object({
+          name: z.string(),
+          currentWindow: AnchorWindowSchema,
+          anchorWindow: AnchorWindowSchema.optional(),
+        })
+      )
+      .output(AnchorConfigSchema)
+      .handler(async ({ input }) => {
+        const layout = await captureCurrentLayout();
+        const candidates = layout.windows.filter(
+          (window) =>
+            window.id === input.currentWindow.id &&
+            sameWindowIdentity(window, input.currentWindow)
+        );
+        const matching =
+          candidates.length === 1
+            ? candidates
+            : candidates.filter((window) =>
+                sameWindowConfig(window, input.currentWindow)
+              );
+        if (matching.length !== 1) {
+          throw new ORPCError("CONFLICT", {
+            message:
+              "The selected window is no longer available or is ambiguous. Refresh and try again.",
+          });
+        }
+        const currentWindow = matching[0]!;
+        const monitor = layout.monitors.find(
+          (display) => display.id === currentWindow.monitorId
+        );
+        if (!monitor) {
+          throw new ORPCError("CONFLICT", {
+            message: "The selected window's monitor is no longer available.",
+          });
+        }
+        const anchor = await getAnchor(input.name);
+        try {
+          await anchor.saveWindow(currentWindow, monitor, input.anchorWindow);
+        } catch (error) {
+          throw new ORPCError("CONFLICT", {
+            message:
+              error instanceof Error ? error.message : "Unable to save window",
+          });
+        }
+        return anchor.config;
+      }),
     preview: os
       .output(AnchorConfigSchema)
       .handler(async () => new Anchor(await captureCurrentLayout()).config),
@@ -293,6 +344,23 @@ export const router = {
   },
 
   windows: {
+    current: os
+      .output(
+        z.object({
+          monitors: z.array(AnchorMonitorSchema),
+          windows: z.array(AnchorWindowSchema),
+        })
+      )
+      .handler(async () => {
+        if (!(await checkPermission())) {
+          throw new ORPCError("FORBIDDEN", {
+            message:
+              "Accessibility permission is required to read current windows.",
+          });
+        }
+        const monitors = await getMonitors();
+        return { monitors, windows: await getWindows(monitors) };
+      }),
     list: os
       .route({
         method: "GET",

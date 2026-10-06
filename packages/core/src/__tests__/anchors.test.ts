@@ -138,6 +138,112 @@ describe("anchors", () => {
     mockBunDelete.mockReset();
   });
 
+  describe("saveWindow", () => {
+    it("updates only the selected window and monitor while preserving location", async () => {
+      const originalLocation = {
+        latitude: 30.2,
+        longitude: -97.7,
+        accuracy: 10,
+        timestamp: new Date("2026-09-28T12:00:00Z"),
+      };
+      const other = { ...sampleWindow, id: "other", title: "Other", x: 500 };
+      const otherMonitor = {
+        ...sampleMonitor,
+        id: "other-display",
+        name: "Other display",
+      };
+      const anchor = new Anchor({
+        name: "Selected update",
+        monitors: [sampleMonitor, otherMonitor],
+        windows: [sampleWindow, other],
+        location: originalLocation,
+        timestamp: new Date("2024-01-01T12:00:00Z"),
+      });
+      const updated = {
+        ...sampleWindow,
+        id: "new-process-window",
+        x: 250,
+        width: 900,
+      };
+      const monitor = { ...sampleMonitor, name: "Current display" };
+      await anchor.saveWindow(updated, monitor, sampleWindow);
+      const saved = new Anchor(lastWrittenContent);
+      expect(saved.windows).toEqual([updated, other]);
+      expect(saved.monitors).toEqual([monitor, otherMonitor]);
+      expect(saved.location).toEqual(originalLocation);
+      expect(saved.name).toBe("Selected update");
+      expect(saved.timestamp.getTime()).toBeGreaterThan(
+        new Date("2024-01-01T12:00:00Z").getTime()
+      );
+      expect(getCurrentLocation).not.toHaveBeenCalled();
+    });
+
+    it("adds an unlisted window and its monitor without replacing saved windows", async () => {
+      const monitor = {
+        ...sampleMonitor,
+        id: "new-display",
+        name: "New display",
+      };
+      const added = {
+        ...sampleWindow,
+        id: "new-window",
+        title: "New window",
+        monitorId: monitor.id,
+      };
+      const anchor = new Anchor({
+        name: "Add window",
+        monitors: [sampleMonitor],
+        windows: [sampleWindow],
+      });
+      await anchor.saveWindow(added, monitor);
+      const saved = new Anchor(lastWrittenContent);
+      expect(saved.windows).toEqual([sampleWindow, added]);
+      expect(saved.monitors).toEqual([sampleMonitor, monitor]);
+      expect(getCurrentLocation).not.toHaveBeenCalled();
+    });
+
+    it("rejects a stale saved-window selection before writing", async () => {
+      const anchor = new Anchor({
+        name: "Stale",
+        monitors: [sampleMonitor],
+        windows: [{ ...sampleWindow, x: 999 }],
+      });
+      let caught: unknown;
+      try {
+        await anchor.saveWindow(
+          { ...sampleWindow, x: 250 },
+          sampleMonitor,
+          sampleWindow
+        );
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(Error);
+      expect(mockBunWrite).not.toHaveBeenCalled();
+      expect(anchor.windows[0]?.x).toBe(999);
+    });
+
+    it("rejects an unrelated monitor before writing", async () => {
+      const anchor = new Anchor({
+        name: "Wrong monitor",
+        monitors: [sampleMonitor],
+        windows: [sampleWindow],
+      });
+      let caught: unknown;
+      try {
+        await anchor.saveWindow(
+          sampleWindow,
+          { ...sampleMonitor, id: "wrong" },
+          sampleWindow
+        );
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(Error);
+      expect(mockBunWrite).not.toHaveBeenCalled();
+    });
+  });
+
   describe("save", () => {
     const home = {
       latitude: 30.2672,

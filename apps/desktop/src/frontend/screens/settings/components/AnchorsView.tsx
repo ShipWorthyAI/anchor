@@ -86,17 +86,31 @@ export function useAnchorActions() {
       await syncAnchors();
     },
   });
+  const saveWindowMutation = useMutation({
+    mutationFn: async (
+      input: Parameters<typeof client.orpc.anchors.saveWindow>[0]
+    ) => client.orpc.anchors.saveWindow(input),
+    onError: showError,
+    onSuccess: async (anchor, input) => {
+      toast.success(
+        `Saved ${input.currentWindow.title || "window"} to ${anchor.name}.`
+      );
+      await syncAnchors();
+    },
+  });
   const busy =
     restoreMutation.isPending ||
     saveMutation.isPending ||
     removeMutation.isPending ||
-    renameMutation.isPending;
+    renameMutation.isPending ||
+    saveWindowMutation.isPending;
   return {
     requestPermissionMutation,
     restoreMutation,
     saveMutation,
     removeMutation,
     renameMutation,
+    saveWindowMutation,
     busy,
   };
 }
@@ -116,6 +130,7 @@ export function AnchorsView() {
     saveMutation,
     removeMutation,
     renameMutation,
+    saveWindowMutation,
     busy,
   } = useAnchorActions();
   const {
@@ -227,7 +242,24 @@ export function AnchorsView() {
           )}
         </div>
       )}
-      {anchorName && <AnchorLayoutDetails name={anchorName} />}
+      {anchorName && (
+        <AnchorLayoutDetails
+          name={anchorName}
+          busy={busy}
+          savingWindowId={
+            saveWindowMutation.isPending
+              ? saveWindowMutation.variables?.currentWindow.id
+              : undefined
+          }
+          onSaveWindow={(currentWindow, anchorWindow) => {
+            saveWindowMutation.mutate({
+              name: anchorName,
+              currentWindow,
+              anchorWindow,
+            });
+          }}
+        />
+      )}
       {state?.newAnchor && (
         <NewAnchorDialog
           layout={state.newAnchor}
