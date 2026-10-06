@@ -92,6 +92,6 @@ bun test --filter @shipworthy/anchor
 
 ## Window Restoration Behavior
 
-When restoring a layout, Anchor reserves exact app-and-title matches first. Cursor windows can also match their saved workspace when the open filename changes; distinct workspace names remain distinct, including hyphenated names.
+When restoring a layout, Anchor reserves exact app-and-title matches first. For every app, changed titles can match through a shared trailing context segment, such as a workspace name. Standalone app-name labels are excluded from contextual matching, and distinct context names remain distinct, including hyphenated names.
 
 Every unmatched window uses the most common saved position and size for its app. This applies to additional windows as well as windows whose titles changed. If an app has no saved windows, Anchor leaves its windows in place.

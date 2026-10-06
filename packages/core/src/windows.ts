@@ -60,6 +60,10 @@ export function matchWindowToLayout(
   if (currentTokens.length === 0) {
     return null;
   }
+  const appLabel = currentWindow.appName.toLowerCase();
+  const currentContext = currentTokens.findLast(
+    (token) => token.toLowerCase() !== appLabel
+  );
 
   let bestMatch: AnchorWindow | null = null;
   let bestMatchIndex = -1;
@@ -77,29 +81,27 @@ export function matchWindowToLayout(
     if (savedWindow.appName !== currentWindow.appName) {
       continue;
     }
+    if (savedWindow.title === currentWindow.title) {
+      return { index: i, window: savedWindow };
+    }
 
     const savedTokens = tokenizeTitle(savedWindow.title);
     if (savedTokens.length === 0) {
       continue;
     }
 
-    // Cursor changes the filename as tabs change; the workspace identifies the
-    // window. A shared filename, app name, or project prefix is not a match.
-    if (currentWindow.appName === "Cursor") {
-      const currentWorkspace = currentTokens.findLast(
-        (token) => token !== "Cursor"
-      );
-      const savedWorkspace = savedTokens.findLast(
-        (token) => token !== "Cursor"
-      );
-      if (!currentWorkspace || currentWorkspace !== savedWorkspace) {
-        continue;
-      }
+    // Treat the last non-app title segment as context. Shared content or an
+    // app label alone must not assign an unrelated window to a saved slot.
+    const savedContext = savedTokens.findLast(
+      (token) => token.toLowerCase() !== appLabel
+    );
+    if (!currentContext || currentContext !== savedContext) {
+      continue;
     }
 
     // Count shared tokens
-    const sharedTokens = currentTokens.filter((token) =>
-      savedTokens.includes(token)
+    const sharedTokens = currentTokens.filter(
+      (token) => token.toLowerCase() !== appLabel && savedTokens.includes(token)
     );
     const sharedCount = sharedTokens.length;
 
