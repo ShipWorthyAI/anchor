@@ -29,7 +29,7 @@ function showError(error: Error) {
   toast.error(error.message);
 }
 
-function useAnchorActions() {
+export function useAnchorActions() {
   const { state, setActiveView } = useScreenView();
   const anchorName = state?.anchorName;
   const queryClient = useQueryClient();

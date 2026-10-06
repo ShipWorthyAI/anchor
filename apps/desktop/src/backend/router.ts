@@ -13,7 +13,7 @@ import {
   hashWindow,
   openAccessibilityPreferences,
 } from "@shipworthy/anchor";
-import type { AnchorMonitor, AnchorWindow } from "@shipworthy/anchor";
+import type { AnchorWindow } from "@shipworthy/anchor";
 import { $ } from "bun";
 import * as z from "zod";
 
@@ -26,6 +26,10 @@ const AnchorSummarySchema = z.object({
   name: z.string(),
   timestamp: z.coerce.date(),
   windowsCount: z.number(),
+});
+
+const MonitorSummarySchema = AnchorMonitorSchema.extend({
+  anchorNames: z.array(z.string()),
 });
 
 export type Router = typeof router;
@@ -260,24 +264,31 @@ export const router = {
         path: "/monitors",
         summary: "List monitors for all anchors",
       })
-      .output(z.array(AnchorMonitorSchema))
+      .output(z.array(MonitorSummarySchema))
       .handler(async () => {
         const anchors = await getAnchors();
-        const monitorHashes = new Set(
-          anchors.map((anchor) => anchor.monitorsHash)
-        );
-        const monitors: AnchorMonitor[] = [];
+        const monitors = new Map<
+          string,
+          z.infer<typeof MonitorSummarySchema>
+        >();
 
-        for (const monitorHash of monitorHashes) {
-          const monitorsForHash = anchors.find(
-            (anchor) => anchor.monitorsHash === monitorHash
-          )?.monitors;
-          if (monitorsForHash) {
-            monitors.push(...monitorsForHash);
+        for (const anchor of anchors) {
+          for (const monitor of anchor.monitors) {
+            const key = new Anchor({ monitors: [monitor] }).monitorsHash;
+            const savedMonitor = monitors.get(key);
+            if (savedMonitor) {
+              if (!savedMonitor.anchorNames.includes(anchor.name)) {
+                savedMonitor.anchorNames.push(anchor.name);
+              }
+            } else {
+              monitors.set(key, { ...monitor, anchorNames: [anchor.name] });
+            }
           }
         }
 
-        return monitors.sort((a, b) => a.name.localeCompare(b.name));
+        return [...monitors.values()].sort((a, b) =>
+          a.name.localeCompare(b.name)
+        );
       }),
   },
 
