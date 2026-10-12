@@ -36,7 +36,7 @@ async function mockMovementOutput(script: string): Promise<string> {
     .join("\n");
 }
 
-async function captureFailure(promise: Promise<void>): Promise<unknown> {
+async function captureFailure(promise: Promise<unknown>): Promise<unknown> {
   try {
     await promise;
   } catch (error) {
@@ -90,6 +90,126 @@ describe("windows", () => {
   beforeEach(() => {
     mockRunAppleScript.mockReset().mockResolvedValue("true");
     mockRestoreLog.mockClear();
+  });
+
+  it("preserves Arc's left-edge offset when the office display moves and its ID changes", async () => {
+    const laptop = {
+      ...primaryMonitor,
+      id: "1",
+      width: 1728,
+      height: 1117,
+      scaleFactor: 2,
+    };
+    const external = {
+      ...primaryMonitor,
+      id: "5",
+      name: "LG QHD",
+      isPrimary: false,
+      width: 2560,
+      height: 1440,
+      x: 1728,
+      y: 720,
+    };
+    const monitorSpy = spyOn(monitorService, "getMonitors").mockResolvedValue([
+      laptop,
+      { ...external, id: "2", x: 876, y: 1117 },
+    ]);
+    const saved = createWindow({
+      appName: "Arc",
+      title: "Old page",
+      monitorId: "1",
+      x: 1727,
+      y: -1013,
+      width: 1838,
+      height: 1410,
+    });
+    mockRunAppleScript
+      .mockResolvedValueOnce(
+        mockCurrentWindowsOutput([
+          createWindow({ appName: "Arc", title: "New page" }),
+        ])
+      )
+      .mockImplementation(mockMovementOutput);
+    try {
+      await restoreAnchorWindows([saved], {
+        savedMonitors: [laptop, external],
+      });
+      expect(mockRestoreLog.mock.calls.map(([entry]) => entry)).toContainEqual(
+        expect.objectContaining({
+          event: "window.moved",
+          actual: { x: 876, y: -1410, width: 1838, height: 1410 },
+        })
+      );
+    } finally {
+      monitorSpy.mockResolvedValue([primaryMonitor]);
+    }
+  });
+
+  it("reports an app-constrained size without failing a verified placement", async () => {
+    const saved = createWindow({
+      appName: "System Settings",
+      title: "Appearance",
+      x: 983,
+      y: 124,
+      width: 723,
+      height: 888,
+    });
+    mockRunAppleScript
+      .mockResolvedValueOnce(
+        mockCurrentWindowsOutput([{ ...saved, x: 0, y: 0, width: 740 }])
+      )
+      .mockResolvedValueOnce("constrained,1,983,124,740,888");
+    const result = await restoreAnchorWindows([saved]);
+    expect(result.adjustedWindows).toHaveLength(1);
+    expect(mockRestoreLog.mock.calls.map(([entry]) => entry)).toContainEqual(
+      expect.objectContaining({
+        event: "window.constrained",
+        actual: { x: 983, y: 124, width: 740, height: 888 },
+      })
+    );
+  });
+
+  it("still fails when a size-constrained window does not reach its position", async () => {
+    const saved = createWindow({ x: 100, y: 100 });
+    mockRunAppleScript
+      .mockResolvedValueOnce(
+        mockCurrentWindowsOutput([{ ...saved, x: 0, y: 0 }])
+      )
+      .mockResolvedValueOnce("constrained,1,0,0,900,600");
+    await captureFailure(restoreAnchorWindows([saved]));
+  });
+
+  it("excludes Arc's AXUnknown internals but keeps its standard browser window", async () => {
+    const unknown = createWindow({ appName: "Arc", title: "" });
+    const standard = createWindow({ appName: "Arc", title: "Page" });
+    mockRunAppleScript.mockResolvedValueOnce(
+      `${mockCurrentWindowsOutput([
+        unknown,
+      ])}, AXUnknown\n${mockCurrentWindowsOutput([standard])}, AXStandardWindow`
+    );
+    const windows = await getWindows();
+    expect(windows.map((window) => window.title)).toEqual(["Page"]);
+  });
+
+  it("reserves exact native matches before allowing a unique changed-title match", async () => {
+    const saved = createWindow({
+      appName: "Arc",
+      title: "Loading",
+      x: 100,
+      y: 100,
+    });
+    mockRunAppleScript
+      .mockResolvedValueOnce(
+        mockCurrentWindowsOutput([{ ...saved, x: 0, y: 0 }])
+      )
+      .mockImplementation(mockMovementOutput);
+    await restoreAnchorWindows([saved]);
+    const [script] = mockRunAppleScript.mock.calls[1]!;
+    expect(script.indexOf('name of candidate is "Loading"')).toBeLessThan(
+      script.indexOf("set matchingIndices to {}")
+    );
+    expect(script).toContain('candidateSubrole is not "AXUnknown"');
+    expect(script).toContain("if count of matchingIndices is 1 then");
   });
 
   it("restores an office window above the laptop to its external-monitor coordinates", async () => {
@@ -1479,7 +1599,7 @@ Safari,5678`;
       const positionMatches = positioningCall.match(
         /set position of w to \{200, 100\}/g
       );
-      expect(positionMatches).toHaveLength(10);
+      expect(positionMatches).toHaveLength(5);
     });
 
     it("should generate early-exit AppleScript when multiple windows share same position", async () => {

@@ -20,7 +20,7 @@ Anchor is a **developer-friendly CLI, SDK and Desktop App** that lets you save, 
 
 In anchor details, each window shows aligned **Anchor** and **Current** monitor, position, and size rows. Use a changed window's **Save** button to update only that window, or add a currently open window that is not saved. Closed windows display **Not open**.
 
-In the desktop app, anchors matching your connected monitors appear first with a **Current** badge. Use an anchor's **Save** button to replace it with your current window layout. Select a card to view its saved monitors, apps, and windows, with the anchor card and its actions at the top.
+In the desktop app, anchors matching your connected physical monitors appear first with a **Current** badge, even when macOS changes display IDs or their arrangement. The menubar updates when displays change. Use an anchor's **Save** button to replace it with your current window layout. Select a card to view its saved monitors, apps, and windows, with the anchor card and its actions at the top.
 
 The menubar **Save…** action updates the anchor when exactly one matches your connected monitors. With multiple matches, it opens Anchors settings so you can choose which to save. With no matches, it opens a naming dialog showing the captured monitors, apps, and windows. Deleting an anchor requires confirmation, and completed actions show a toast.
 
@@ -111,6 +111,8 @@ Anchor requires permission to access window information through System Events. I
 > **Note:** If using the CLI from VS Code's integrated terminal, grant permission to VS Code itself.
 
 ## Restore diagnostics
+
+Restoration preserves each saved window’s offset within its monitor when that monitor moves. Nonstandard Accessibility entries such as Arc’s internal windows are excluded. If an app constrains a window’s size, Anchor verifies its placement and shows a warning rather than failing the entire restore.
 
 Restore logs are written to `~/.anchor/logs/restore.jsonl` and console output. Each restore has an ID and numbered events showing captured windows, exact matches, unlisted fallback targets, skipped windows within the 1% tolerance, actual movement results, and errors.
 

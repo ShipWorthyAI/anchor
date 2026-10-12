@@ -56,9 +56,11 @@ export function SettingsScreen() {
   const { view, setActiveView } = useScreenView();
   const queryClient = useQueryClient();
   useEffect(() => {
+    let disposed = false;
+    let cleanup: (() => void) | undefined;
     const initialize = async () => {
       try {
-        await initTray({
+        const stop = await initTray({
           showAnchors: (newAnchor) => {
             setActiveView({ view: "anchors", state: { newAnchor } });
             void queryClient.invalidateQueries();
@@ -67,6 +69,11 @@ export function SettingsScreen() {
             await queryClient.invalidateQueries();
           },
         });
+        if (disposed) {
+          stop();
+        } else {
+          cleanup = stop;
+        }
       } catch (error) {
         toast.error(
           error instanceof Error ? error.message : "Unable to initialize menu"
@@ -74,6 +81,10 @@ export function SettingsScreen() {
       }
     };
     void initialize();
+    return () => {
+      disposed = true;
+      cleanup?.();
+    };
   }, [queryClient, setActiveView]);
 
   return (

@@ -3,9 +3,10 @@ import { describe, expect, it } from "bun:test";
 import {
   getMonitorByCoordinates,
   hashAnchorMonitors,
+  matchMonitors,
   toWindowCoordinates,
 } from "../monitors.ts";
-import type { AnchorMonitor } from "../types.ts";
+import type { AnchorMonitor } from "../monitors.ts";
 
 describe("monitors", () => {
   it.each([
@@ -210,5 +211,49 @@ describe("monitors", () => {
       // Exactly at left edge of Built-in (x = 0)
       expect(getMonitorByCoordinates(0, 100, monitors)).toBe(builtInDisplay);
     });
+  });
+});
+
+describe("physical monitor matching", () => {
+  const display: AnchorMonitor = {
+    id: "5",
+    uuid: "office",
+    name: "LG QHD",
+    x: 1728,
+    y: 720,
+    width: 2560,
+    height: 1440,
+    scaleFactor: 1,
+    isPrimary: false,
+  };
+  it("matches a stable UUID despite resolution, arrangement, and display ID changes", () => {
+    expect(
+      matchMonitors(
+        [display],
+        [{ ...display, id: "2", width: 1920, x: 876, y: 1117 }]
+      )
+    ).toBe(true);
+  });
+  it("does not match a different physical display with the same model and reused ID", () => {
+    expect(matchMonitors([display], [{ ...display, uuid: "other" }])).toBe(
+      false
+    );
+  });
+  it("distinguishes legacy LG QHD and UltraFine even when display IDs are reused", () => {
+    const { uuid: _uuid, ...legacy } = display;
+    expect(matchMonitors([legacy], [{ ...legacy, name: "LG UltraFine" }])).toBe(
+      false
+    );
+    expect(
+      matchMonitors([legacy], [{ ...display, id: "2", x: 876, y: 1117 }])
+    ).toBe(true);
+  });
+  it("does not reuse one current display to match multiple saved displays", () => {
+    expect(
+      matchMonitors(
+        [display, display],
+        [display, { ...display, uuid: "other" }]
+      )
+    ).toBe(false);
   });
 });

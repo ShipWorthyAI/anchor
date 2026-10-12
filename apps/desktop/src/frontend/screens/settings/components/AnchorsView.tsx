@@ -51,9 +51,15 @@ export function useAnchorActions() {
     mutationFn: async (name: string) => client.orpc.anchors.restore({ name }),
     onError: showError,
     onSuccess: async (anchor) => {
-      toast.success(`Restored ${anchor.name}.`);
-      await syncAnchors();
+      if (anchor.adjustedWindows.length) {
+        toast.warning(
+          `Restored ${anchor.name}. ${anchor.adjustedWindows.length} window(s) kept sizes allowed by their apps.`
+        );
+      } else {
+        toast.success(`Restored ${anchor.name}.`);
+      }
     },
+    onSettled: syncAnchors,
   });
   const saveMutation = useMutation({
     mutationFn: async (name: string) => client.orpc.anchors.save({ name }),

@@ -4,6 +4,7 @@ import { z } from "zod/v4";
 export const AnchorMonitorSchema = z.object({
   height: z.number(),
   id: z.string(),
+  uuid: z.string().optional(),
   isPrimary: z.boolean(),
   name: z.string(),
   scaleFactor: z.number(),
@@ -39,13 +40,21 @@ export function toWindowCoordinates(
  */
 const GET_SCREENS_JXA = `
 ObjC.import("AppKit");
+ObjC.import("CoreGraphics");
+ObjC.import("CoreFoundation");
 const screens = $.NSScreen.screens.js;
 const result = screens.map((s, i) => {
   const f = s.frame;
   const desc = s.deviceDescription;
   const screenNumber = ObjC.unwrap(desc.objectForKey($("NSScreenNumber")));
+  let uuid;
+  try {
+    const ref = $.CFUUIDCreateString(null, $.CGDisplayCreateUUIDFromDisplayID(screenNumber));
+    uuid = ObjC.unwrap(ObjC.castRefToObject(ref));
+  } catch {}
   return {
     id: String(screenNumber),
+    uuid,
     name: ObjC.unwrap(s.localizedName),
     x: f.origin.x,
     y: f.origin.y,
@@ -63,6 +72,7 @@ JSON.stringify(result);
  */
 interface RawScreenData {
   id: string;
+  uuid?: string;
   name: string;
   x: number;
   y: number;
@@ -100,6 +110,7 @@ export async function getMonitors(): Promise<AnchorMonitor[]> {
       AnchorMonitorSchema.parse({
         height: screen.height,
         id: screen.id,
+        uuid: screen.uuid,
         isPrimary: screen.isPrimary,
         name: screen.name,
         scaleFactor: screen.scaleFactor,
@@ -185,4 +196,70 @@ export function hashAnchorMonitors(monitors: AnchorMonitor[]): string {
     .join("|");
 
   return Bun.hash.xxHash32(monitorSignature).toString(16);
+}
+
+/** Match physical displays independently of transient display IDs or arrangement. */
+export function sameDisplay(
+  first: AnchorMonitor,
+  second: AnchorMonitor
+): boolean {
+  if (first.uuid && second.uuid) {
+    return first.uuid === second.uuid;
+  }
+  // Legacy anchors have no UUID. Distinguish models using their saved display traits.
+  return (
+    first.name === second.name &&
+    first.width === second.width &&
+    first.height === second.height &&
+    first.scaleFactor === second.scaleFactor
+  );
+}
+
+export function matchMonitors(
+  saved: AnchorMonitor[],
+  current: AnchorMonitor[]
+): boolean {
+  if (saved.length !== current.length) {
+    return false;
+  }
+  const remaining = [...current];
+  // Resolve UUID matches first so legacy fallback cannot consume another display's match.
+  for (const monitor of [...saved].sort(
+    (a, b) => Number(Boolean(b.uuid)) - Number(Boolean(a.uuid))
+  )) {
+    const index = remaining.findIndex((candidate) =>
+      sameDisplay(monitor, candidate)
+    );
+    if (index === -1) {
+      return false;
+    }
+    remaining.splice(index, 1);
+  }
+  return true;
+}
+
+/** Prefer the display containing most of a window, including windows straddling an edge. */
+export function getMonitorForBounds(
+  bounds: Pick<AnchorMonitor, "x" | "y" | "width" | "height">,
+  monitors: AnchorMonitor[]
+): AnchorMonitor | null {
+  let best: AnchorMonitor | null = null;
+  let largestArea = 0;
+  for (const monitor of monitors) {
+    const width = Math.max(
+      0,
+      Math.min(bounds.x + bounds.width, monitor.x + monitor.width) -
+        Math.max(bounds.x, monitor.x)
+    );
+    const height = Math.max(
+      0,
+      Math.min(bounds.y + bounds.height, monitor.y + monitor.height) -
+        Math.max(bounds.y, monitor.y)
+    );
+    if (width * height > largestArea) {
+      best = monitor;
+      largestArea = width * height;
+    }
+  }
+  return best ?? getMonitorByCoordinates(bounds.x, bounds.y, monitors);
 }

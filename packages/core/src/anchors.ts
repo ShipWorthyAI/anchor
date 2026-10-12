@@ -3,7 +3,7 @@ import { z } from "zod/v4";
 import { AnchorConfigSchema } from "./config.ts";
 import type { AnchorConfig } from "./config.ts";
 import { getCurrentLocation } from "./location.ts";
-import { hashAnchorMonitors } from "./monitors.ts";
+import { hashAnchorMonitors, matchMonitors } from "./monitors.ts";
 import type { AnchorMonitor } from "./monitors.ts";
 import { exists, list, load, remove, save, slugify } from "./storage.ts";
 import { hashWindow, restoreAnchorWindows } from "./windows.ts";
@@ -105,6 +105,10 @@ export class Anchor {
     return hashAnchorMonitors(this.monitors);
   }
 
+  public matchesMonitors(monitors: AnchorMonitor[]) {
+    return matchMonitors(this.monitors, monitors);
+  }
+
   public get windows() {
     return this.#config.windows;
   }
@@ -199,7 +203,10 @@ export class Anchor {
   }
 
   public async restore() {
-    return restoreAnchorWindows(this.windows, { anchorName: this.name });
+    return restoreAnchorWindows(this.windows, {
+      anchorName: this.name,
+      savedMonitors: this.monitors,
+    });
   }
 
   public static async remove(id: string) {
@@ -243,10 +250,6 @@ export async function getAnchors(filter?: {
     anchors.push(anchor);
   }
 
-  const monitorsHash = filter?.monitors
-    ? hashAnchorMonitors(filter.monitors)
-    : undefined;
-
   const windowsHashes = filter?.windows
     ? filter.windows.map(hashWindow)
     : undefined;
@@ -257,7 +260,7 @@ export async function getAnchors(filter?: {
         return false;
       }
 
-      if (monitorsHash && monitorsHash !== anchor.monitorsHash) {
+      if (filter.monitors && !anchor.matchesMonitors(filter.monitors)) {
         return false;
       }
 

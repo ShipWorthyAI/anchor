@@ -96,7 +96,7 @@ Anchor matches saved windows by the exact app name and window title. A different
 
 Restore captures all current windows and plans the complete layout before moving anything. Unlisted windows move first, to the most common saved position and size for their app. Listed windows move afterwards only when outside a 1% tolerance: horizontal position and width use 1% of the target width; vertical position and height use 1% of the target height, with a minimum of one pixel. Apps absent from the anchor are left in place.
 
-Native moves resolve windows using their captured title and bounds, then report their actual resulting bounds. Failed or incomplete moves raise an error instead of reporting a successful restore. Structured logs include a restore ID, event order, captured layouts, classification, targets, native results, and failures in `~/.anchor/logs/restore.jsonl` and console output.
+Native moves resolve windows using their captured title and bounds, then report their actual resulting bounds. Failed placements raise an error. App-constrained sizes are verified at the intended position, recorded as `window.constrained`, and returned by `anchor.restore()` in `adjustedWindows`. Restoration uses saved monitor-relative offsets after display IDs or arrangements change. `anchor.matchesMonitors(monitors)` compares physical displays using stable UUIDs, with a model/resolution/scale fallback for legacy anchors. Structured logs include a restore ID, event order, captured layouts, classification, targets, native results, and failures in `~/.anchor/logs/restore.jsonl` and console output.
 
 ## Saving an individual window
 

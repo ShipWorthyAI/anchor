@@ -2,7 +2,8 @@ import z from "zod/v4";
 
 import { escapeAppleScriptString, runAppleScript } from "./applescript.ts";
 import {
-  getMonitorByCoordinates,
+  getMonitorForBounds,
+  sameDisplay,
   getMonitors,
   toWindowCoordinates,
 } from "./monitors.ts";
@@ -104,6 +105,10 @@ tell application "System Events"
           set {posX, posY} to position of w
           set {sizeX, sizeY} to size of w
           set winTitle to name of w
+          set winSubrole to ""
+          try
+            set winSubrole to value of attribute "AXSubrole" of w
+          end try
           
           -- Get accessibility attributes in one batch where possible
           -- Default values for properties that may not be supported
@@ -124,7 +129,7 @@ tell application "System Events"
           end try
           
           -- Format as comma-separated values with quoted strings
-          set windowLine to "\\"" & procName & "\\", " & procId & ", \\"" & winTitle & "\\", " & posX & ", " & posY & ", " & sizeX & ", " & sizeY & ", " & isMin & ", " & isVis & ", " & isMax
+          set windowLine to "\\"" & procName & "\\", " & procId & ", \\"" & winTitle & "\\", " & posX & ", " & posY & ", " & sizeX & ", " & sizeY & ", " & isMin & ", " & isVis & ", " & isMax & ", " & winSubrole
           set end of outputLines to windowLine
         end try
       end repeat
@@ -179,6 +184,10 @@ tell application "System Events"
         set {posX, posY} to position of w
         set {sizeX, sizeY} to size of w
         set winTitle to name of w
+        set winSubrole to ""
+        try
+          set winSubrole to value of attribute "AXSubrole" of w
+        end try
         
         set isMin to false
         set isVis to true
@@ -196,7 +205,7 @@ tell application "System Events"
           set isMax to value of attribute "AXFullScreen" of w
         end try
         
-        set windowLine to "\\"" & procName & "\\", " & procId & ", \\"" & winTitle & "\\", " & posX & ", " & posY & ", " & sizeX & ", " & sizeY & ", " & isMin & ", " & isVis & ", " & isMax
+        set windowLine to "\\"" & procName & "\\", " & procId & ", \\"" & winTitle & "\\", " & posX & ", " & posY & ", " & sizeX & ", " & sizeY & ", " & isMin & ", " & isVis & ", " & isMax & ", " & winSubrole
         set end of outputLines to windowLine
       end try
     end repeat
@@ -234,6 +243,10 @@ function parseWindowData(rawData: string): AnchorWindow[] {
       // Parse CSV line that may contain quoted strings
       const parts = parseCSVLine(line);
 
+      // AXUnknown entries (for example Arc internals) are not desktop windows.
+      if (parts[10] === "AXUnknown") {
+        continue;
+      }
       if (parts.length >= 10) {
         const [
           appName,
@@ -351,11 +364,7 @@ export async function getWindows(
 
     // Assign proper monitorId based on window coordinates
     for (const window of windows) {
-      const monitor = getMonitorByCoordinates(
-        window.x,
-        window.y,
-        monitorsToUse
-      );
+      const monitor = getMonitorForBounds(window, monitorsToUse);
       if (monitor) {
         window.monitorId = monitor.id;
       } else if (monitorsToUse.length > 0) {
@@ -396,6 +405,7 @@ export async function getWindows(
 interface WindowMoveOperation {
   currentWindow: AnchorWindow;
   targetPosition: AnchorWindow;
+  monitor: AnchorMonitor;
 }
 
 type WindowBounds = Pick<AnchorWindow, "x" | "y" | "width" | "height">;
@@ -434,13 +444,49 @@ function generateAppWindowsScript(
             try
               set {posX, posY} to position of candidate
               set {sizeX, sizeY} to size of candidate
-              if name of candidate is "${escapeAppleScriptString(currentWindow.title)}" and posX = ${currentWindow.x} and posY = ${currentWindow.y} and sizeX = ${currentWindow.width} and sizeY = ${currentWindow.height} then
+              set candidateSubrole to ""
+              try
+                set candidateSubrole to value of attribute "AXSubrole" of candidate
+              end try
+              if candidateSubrole is not "AXUnknown" and name of candidate is "${escapeAppleScriptString(currentWindow.title)}" and posX = ${currentWindow.x} and posY = ${currentWindow.y} and sizeX = ${currentWindow.width} and sizeY = ${currentWindow.height} then
                 set item ${index + 1} of resolvedWindows to candidate
                 set end of usedWindows to windowIndex as integer
               end if
             end try
           end if
         end repeat`
+    )
+    .join("\n");
+  // Titles can change while a browser loads. After reserving every exact match,
+  // accept a changed title only when one remaining desktop window has the
+  // captured bounds. Ambiguous windows still fail rather than moving a sibling.
+  const resolveChangedTitles = operations
+    .map(
+      ({ currentWindow }, index) => `
+        if item ${index + 1} of resolvedWindows is missing value then
+          set matchingIndices to {}
+          repeat with windowIndex from 1 to count of allWindows
+            if usedWindows does not contain windowIndex then
+              set candidate to item windowIndex of allWindows
+              try
+                set {posX, posY} to position of candidate
+                set {sizeX, sizeY} to size of candidate
+                set candidateSubrole to ""
+                try
+                  set candidateSubrole to value of attribute "AXSubrole" of candidate
+                end try
+                if candidateSubrole is not "AXUnknown" and posX = ${currentWindow.x} and posY = ${currentWindow.y} and sizeX = ${currentWindow.width} and sizeY = ${currentWindow.height} then
+                  set end of matchingIndices to windowIndex as integer
+                end if
+              end try
+            end if
+          end repeat
+          if count of matchingIndices is 1 then
+            set matchedIndex to item 1 of matchingIndices
+            set item ${index + 1} of resolvedWindows to item matchedIndex of allWindows
+            set end of usedWindows to matchedIndex
+          end if
+        end if`
     )
     .join("\n");
   const moves = operations
@@ -453,11 +499,23 @@ function generateAppWindowsScript(
           set w to item ${index + 1} of resolvedWindows
           if w is missing value then error "Captured window was not found"
           set position of w to {${target.x}, ${target.y}}
-          set size of w to {${target.width}, ${target.height}}
-          set position of w to {${target.x}, ${target.y}}
+          if settable of attribute "AXSize" of w then
+            set size of w to {${target.width}, ${target.height}}
+          end if
+          set {acceptedWidth, acceptedHeight} to size of w
+          set restoreKind to "moved"
+          if acceptedWidth is not ${target.width} or acceptedHeight is not ${target.height} then set restoreKind to "constrained"
+          set targetX to ${target.x}
+          set targetY to ${target.y}
+          -- Keep an app's constrained size on the intended monitor.
+          if targetX + acceptedWidth > ${operation.monitor.x + operation.monitor.width} then set targetX to ${operation.monitor.x + operation.monitor.width} - acceptedWidth
+          if targetY + acceptedHeight > ${operation.monitor.y + operation.monitor.height} then set targetY to ${operation.monitor.y + operation.monitor.height} - acceptedHeight
+          if targetX < ${operation.monitor.x} then set targetX to ${operation.monitor.x}
+          if targetY < ${operation.monitor.y} then set targetY to ${operation.monitor.y}
+          set position of w to {targetX, targetY}
           set {actualX, actualY} to position of w
           set {actualWidth, actualHeight} to size of w
-          set end of restoreResults to "moved,${sequence}," & actualX & "," & actualY & "," & actualWidth & "," & actualHeight
+          set end of restoreResults to restoreKind & ",${sequence}," & actualX & "," & actualY & "," & actualWidth & "," & actualHeight
         on error errorMessage number errorNumber
           set end of restoreResults to "error,${sequence}," & errorNumber & "," & errorMessage
         end try`;
@@ -471,6 +529,7 @@ function generateAppWindowsScript(
         set usedWindows to {}
         set resolvedWindows to {${operations.map(() => "missing value").join(", ")}}
 ${resolveWindows}
+${resolveChangedTitles}
 ${moves}
       end tell
     on error errorMessage number errorNumber
@@ -478,12 +537,62 @@ ${moves}
     end try`;
 }
 
+function verifyMovementResult(
+  result: string[] | undefined,
+  operation: WindowMoveOperation
+) {
+  const actual =
+    result?.[0] === "moved" || result?.[0] === "constrained"
+      ? {
+          x: Number(result[2]),
+          y: Number(result[3]),
+          width: Number(result[4]),
+          height: Number(result[5]),
+        }
+      : undefined;
+  const constrained = result?.[0] === "constrained";
+  const effectiveTarget =
+    constrained && actual
+      ? {
+          ...operation.targetPosition,
+          ...clampBounds(
+            {
+              ...operation.targetPosition,
+              width: actual.width,
+              height: actual.height,
+            },
+            operation.monitor
+          ),
+          width: actual.width,
+          height: actual.height,
+        }
+      : operation.targetPosition;
+  const verified =
+    actual &&
+    actual.width > 0 &&
+    actual.height > 0 &&
+    Object.values(actual).every(Number.isFinite) &&
+    withinRestoreTolerance(actual, effectiveTarget);
+  let error: string | undefined;
+  if (!verified) {
+    if (result?.[0] === "error") {
+      error = result.slice(2).join(",");
+    } else if (actual) {
+      error = "Window did not reach its target bounds";
+    } else {
+      error = "No movement result returned";
+    }
+  }
+  return { actual, effectiveTarget, verified, constrained, error };
+}
+
 async function checkMovementResults(
   output: string,
   operations: WindowMoveOperation[],
   allOperations: WindowMoveOperation[],
   record: RestoreLog
-): Promise<void> {
+): Promise<AnchorWindow[]> {
+  const adjustedWindows: AnchorWindow[] = [];
   const lines = output.split("\n").map((line) => line.split(","));
   const appFailure = lines.find(
     (line) => line[0] === "error" && line[1] === "0"
@@ -496,40 +605,31 @@ async function checkMovementResults(
   for (const operation of operations) {
     const sequence = allOperations.indexOf(operation) + 1;
     const result = lines.find((line) => Number(line[1]) === sequence);
-    const actual =
-      result?.[0] === "moved"
-        ? {
-            x: Number(result[2]),
-            y: Number(result[3]),
-            width: Number(result[4]),
-            height: Number(result[5]),
-          }
-        : undefined;
-    const verified =
-      actual &&
-      Object.values(actual).every(Number.isFinite) &&
-      withinRestoreTolerance(actual, operation.targetPosition);
-    let error: string | undefined;
-    if (!verified) {
-      if (result?.[0] === "error") {
-        error = result.slice(2).join(",");
-      } else if (actual) {
-        error = "Window did not reach its target bounds";
-      } else {
-        error = "No movement result returned";
-      }
+    const { actual, effectiveTarget, verified, constrained, error } =
+      verifyMovementResult(result, operation);
+    let event = "window.failed";
+    if (verified) {
+      event = constrained ? "window.constrained" : "window.moved";
     }
     entries.push(
-      record(verified ? "window.moved" : "window.failed", {
+      record(event, {
         sequence,
         appName: operation.currentWindow.appName,
         title: operation.currentWindow.title,
         before: operation.currentWindow,
         target: operation.targetPosition,
         actual,
+        effectiveTarget,
         error,
       })
     );
+    if (verified && constrained) {
+      adjustedWindows.push({
+        ...operation.currentWindow,
+        ...actual,
+        monitorId: operation.monitor.id,
+      });
+    }
     if (error) {
       failures.push(`${operation.currentWindow.title}: ${error}`);
     }
@@ -538,13 +638,14 @@ async function checkMovementResults(
   if (failures.length) {
     throw new Error(failures.join("; "));
   }
+  return adjustedWindows;
 }
 
 async function applyWindowOperations(
   operations: WindowMoveOperation[],
   parallel: boolean,
   record: RestoreLog
-): Promise<void> {
+): Promise<AnchorWindow[]> {
   const groups = new Map<string, WindowMoveOperation[]>();
   for (const operation of operations) {
     const name = operation.currentWindow.appName;
@@ -556,7 +657,7 @@ async function applyWindowOperations(
   const results = await Promise.allSettled(
     batches.map(async (batch) => {
       if (batch.length === 0) {
-        return;
+        return [];
       }
       const names = new Set(
         batch.map((operation) => operation.currentWindow.appName)
@@ -579,7 +680,7 @@ end tell`.trim();
           windowsCount: batch.length,
         });
         const output = await runAppleScript(script);
-        await checkMovementResults(output, batch, operations, record);
+        return await checkMovementResults(output, batch, operations, record);
       } catch (error) {
         await record("native.failed", {
           apps: [...names],
@@ -593,6 +694,9 @@ end tell`.trim();
   if (failures.length) {
     throw new Error(failures.map((result) => String(result.reason)).join("; "));
   }
+  return results.flatMap((result) =>
+    result.status === "fulfilled" ? result.value : []
+  );
 }
 
 interface RestoreEvent {
@@ -639,8 +743,7 @@ function planWindowRestore(
       });
       continue;
     }
-    const monitor =
-      getMonitorByCoordinates(target.x, target.y, monitors) ?? monitors[0];
+    const monitor = getMonitorForBounds(target, monitors) ?? monitors[0];
     if (!monitor) {
       throw new Error("No connected monitor is available");
     }
@@ -665,9 +768,36 @@ function planWindowRestore(
     if (match && withinTolerance) {
       continue;
     }
-    (match ? listed : unlisted).push({ currentWindow, targetPosition });
+    (match ? listed : unlisted).push({
+      currentWindow,
+      targetPosition,
+      monitor,
+    });
   }
   return { unlisted, listed, events };
+}
+
+function remapSavedWindows(
+  windows: AnchorWindow[],
+  savedMonitors: AnchorMonitor[],
+  currentMonitors: AnchorMonitor[]
+): AnchorWindow[] {
+  const savedDisplays = toWindowCoordinates(savedMonitors);
+  return windows.map((window) => {
+    // Older anchors can have stale monitorId values; geometry is authoritative.
+    const saved = getMonitorForBounds(window, savedDisplays);
+    const current =
+      saved && currentMonitors.find((monitor) => sameDisplay(saved, monitor));
+    if (!saved || !current) {
+      return window;
+    }
+    return {
+      ...window,
+      x: current.x + window.x - saved.x,
+      y: current.y + window.y - saved.y,
+      monitorId: current.id,
+    };
+  });
 }
 
 async function executeRestorePhase(
@@ -675,21 +805,28 @@ async function executeRestorePhase(
   operations: WindowMoveOperation[],
   parallel: boolean,
   record: RestoreLog
-): Promise<string | undefined> {
+) {
   await record("phase.start", { phase, windowsCount: operations.length });
   try {
-    await applyWindowOperations(operations, parallel, record);
+    const adjustedWindows = await applyWindowOperations(
+      operations,
+      parallel,
+      record
+    );
     await record("phase.complete", { phase, windowsCount: operations.length });
+    return { adjustedWindows, error: undefined };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     await record("phase.failed", { phase, error: message });
-    return message;
+    return { adjustedWindows: [], error: message };
   }
 }
 
 export interface restoreAnchorWindowsOptions {
   /** Anchor name recorded in restore diagnostics. */
   anchorName?: string;
+  /** Saved display geometry used to preserve monitor-relative placement. */
+  savedMonitors?: AnchorMonitor[];
   /** Run apps in parallel within each restore phase. Defaults to true. */
   parallel?: boolean;
 }
@@ -699,7 +836,7 @@ export interface restoreAnchorWindowsOptions {
 export async function restoreAnchorWindows(
   savedWindows: AnchorWindow[],
   options: restoreAnchorWindowsOptions = {}
-): Promise<void> {
+) {
   const restoreId = crypto.randomUUID();
   let eventIndex = 0;
   const record: RestoreLog = async (event, details) => {
@@ -714,7 +851,7 @@ export async function restoreAnchorWindows(
   try {
     if (savedWindows.length === 0) {
       await record("restore.complete", { movedCount: 0 });
-      return;
+      return { adjustedWindows: [] as AnchorWindow[] };
     }
     const monitors = await getMonitors();
     const currentWindows = await getWindows(monitors);
@@ -723,17 +860,23 @@ export async function restoreAnchorWindows(
       monitors: windowMonitors,
       currentWindows,
       savedWindows,
+      savedMonitors: options.savedMonitors,
     });
+    const mappedWindows = remapSavedWindows(
+      savedWindows,
+      options.savedMonitors ?? [],
+      windowMonitors
+    );
     const plan = planWindowRestore(
       currentWindows,
-      savedWindows,
+      mappedWindows,
       windowMonitors
     );
     await Promise.all(
       plan.events.map(async ({ event, details }) => record(event, details))
     );
     // These awaits deliberately preserve the requested unlisted-then-listed order.
-    const failures = [
+    const phases = [
       await executeRestorePhase(
         "unlisted",
         plan.unlisted,
@@ -746,7 +889,11 @@ export async function restoreAnchorWindows(
         options.parallel ?? true,
         record
       ),
-    ].filter((message): message is string => message !== undefined);
+    ];
+    const failures = phases.flatMap((phase) =>
+      phase.error ? [phase.error] : []
+    );
+    const adjustedWindows = phases.flatMap((phase) => phase.adjustedWindows);
     if (failures.length) {
       throw new Error(
         `Some windows could not be restored (${restoreId}). See ~/.anchor/logs/restore.jsonl. ${failures.join("; ")}`
@@ -756,7 +903,9 @@ export async function restoreAnchorWindows(
       movedCount: plan.unlisted.length + plan.listed.length,
       unlistedCount: plan.unlisted.length,
       listedCount: plan.listed.length,
+      adjustedCount: adjustedWindows.length,
     });
+    return { adjustedWindows };
   } catch (error) {
     await record("restore.failed", {
       error: error instanceof Error ? error.message : String(error),

@@ -1,5 +1,6 @@
 import type { AnchorConfig } from "@shipworthy/anchor";
 import { show as showApp } from "@tauri-apps/api/app";
+import { listen } from "@tauri-apps/api/event";
 import {
   Menu,
   MenuItem,
@@ -58,8 +59,16 @@ export async function refreshTrayMenu() {
       MenuItem.new({
         action: async () => {
           try {
-            await client.orpc.anchors.restore({ name: anchor.name });
-            toast.success(`Restored ${anchor.name}.`);
+            const result = await client.orpc.anchors.restore({
+              name: anchor.name,
+            });
+            if (result.adjustedWindows.length) {
+              toast.warning(
+                `Restored ${anchor.name}. ${result.adjustedWindows.length} window(s) kept sizes allowed by their apps.`
+              );
+            } else {
+              toast.success(`Restored ${anchor.name}.`);
+            }
           } catch (error) {
             await showSettings();
             toast.error(
@@ -67,6 +76,9 @@ export async function refreshTrayMenu() {
                 ? error.message
                 : "Unable to restore anchor"
             );
+          } finally {
+            await handlers?.onSaved();
+            await refreshTrayMenu();
           }
         },
         text: anchor.name,
@@ -158,5 +170,32 @@ export async function refreshTrayMenu() {
 
 export async function initTray(callbacks: NonNullable<typeof handlers>) {
   handlers = callbacks;
-  await refreshTrayMenu();
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  const unlisten = await listen("monitors-changed", () => {
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+      void (async () => {
+        try {
+          await callbacks.onSaved();
+          await refreshTrayMenu();
+        } catch (error) {
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : "Unable to refresh monitor configuration"
+          );
+        }
+      })();
+    }, 500);
+  });
+  try {
+    await refreshTrayMenu();
+  } catch (error) {
+    unlisten();
+    throw error;
+  }
+  return () => {
+    clearTimeout(refreshTimer);
+    unlisten();
+  };
 }

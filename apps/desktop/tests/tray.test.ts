@@ -1,4 +1,4 @@
-import { beforeEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 interface MenuEntry {
   text?: string;
@@ -22,6 +22,16 @@ const success = mock(() => {});
 const error = mock(() => {});
 mock.module("../src/frontend/lib/orpc", () => ({
   client: { orpc: { anchors: { list, save, preview } } },
+}));
+let displayChanged: (() => void) | undefined;
+let cleanup: (() => void) | undefined;
+const unlisten = mock(() => {});
+mock.module("@tauri-apps/api/event", () => ({
+  // oxlint-disable-next-line promise/prefer-await-to-callbacks -- Tauri event API supplies a listener.
+  listen: async (_name: string, callback: () => void) => {
+    displayChanged = callback;
+    return unlisten;
+  },
 }));
 mock.module("sonner", () => ({ toast: { success, error } }));
 mock.module("@tauri-apps/api/app", () => ({ show }));
@@ -79,7 +89,7 @@ beforeEach(async () => {
     fn.mockClear();
   }
   matches = [{ name: "Home" }];
-  await initTray({ showAnchors, onSaved });
+  cleanup = await initTray({ showAnchors, onSaved });
 });
 test("one matching anchor updates it instead of creating an unnamed anchor", async () => {
   await clickSave();
@@ -121,4 +131,16 @@ test("failed capture opens settings with an error toast and writes nothing", asy
   expect(save).not.toHaveBeenCalled();
   expect(show).toHaveBeenCalledTimes(1);
   expect(error).toHaveBeenCalledWith("Accessibility needed");
+});
+
+afterEach(() => {
+  cleanup?.();
+});
+test("monitor change replaces stale Home with Office and invalidates the current layout", async () => {
+  matches = [{ name: "Office" }];
+  displayChanged?.();
+  await Bun.sleep(550);
+  expect(items.map((item) => item.text)).toContain("Office");
+  expect(items.map((item) => item.text)).not.toContain("Home");
+  expect(onSaved).toHaveBeenCalledTimes(1);
 });

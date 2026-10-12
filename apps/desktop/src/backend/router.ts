@@ -155,15 +155,13 @@ export const router = {
           getAnchors(),
           getMonitors(),
         ]);
-        const currentMonitorsHash = new Anchor({ monitors }).monitorsHash;
         return anchors
           .filter(
             (anchor) =>
-              !input?.matchingMonitors ||
-              anchor.monitorsHash === currentMonitorsHash
+              !input?.matchingMonitors || anchor.matchesMonitors(monitors)
           )
           .map((anchor) => ({
-            isCurrent: anchor.monitorsHash === currentMonitorsHash,
+            isCurrent: anchor.matchesMonitors(monitors),
             location: anchor.location,
             name: anchor.name,
             timestamp: anchor.timestamp,
@@ -213,7 +211,11 @@ export const router = {
         summary: "Restore windows to a saved anchor layout",
       })
       .input(z.object({ name: z.string() }))
-      .output(AnchorConfigSchema)
+      .output(
+        AnchorConfigSchema.extend({
+          adjustedWindows: z.array(AnchorWindowSchema),
+        })
+      )
       .handler(async ({ input }) => {
         if (!(await checkPermission())) {
           await openAccessibilityPreferences();
@@ -223,8 +225,8 @@ export const router = {
         }
 
         const anchor = await getAnchor(input.name);
-        await anchor.restore();
-        return anchor.config;
+        const result = await anchor.restore();
+        return { ...anchor.config, ...result };
       }),
 
     save: os

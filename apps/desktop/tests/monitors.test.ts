@@ -36,8 +36,10 @@ const home: core.AnchorMonitor = {
   scaleFactor: 2,
 };
 const getAnchors = spyOn(core, "getAnchors");
+const getMonitors = spyOn(core, "getMonitors");
 afterAll(() => {
   getAnchors.mockRestore();
+  getMonitors.mockRestore();
 });
 afterEach(() => {
   getAnchors.mockReset();
@@ -85,4 +87,18 @@ test("no saved anchors returns no monitors", async () => {
   getAnchors.mockResolvedValueOnce([]);
   // oxlint-disable-next-line unicorn/no-useless-undefined -- oRPC requires an input argument.
   expect(await call(router.monitors.list, undefined)).toEqual([]);
+});
+
+test("office remains current after display IDs and arrangement change", async () => {
+  getAnchors.mockResolvedValueOnce([
+    new core.Anchor({ name: "Office", monitors: [laptop, office] }),
+    new core.Anchor({ name: "Home", monitors: [laptop, home] }),
+  ]);
+  getMonitors.mockResolvedValueOnce([
+    laptop,
+    { ...office, id: "2", x: 876, y: 1117 },
+  ]);
+  const anchors = await call(router.anchors.list, { matchingMonitors: true });
+  expect(anchors.map((anchor) => anchor.name)).toEqual(["Office"]);
+  expect(anchors[0]?.isCurrent).toBe(true);
 });
