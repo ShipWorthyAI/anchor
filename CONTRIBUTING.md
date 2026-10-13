@@ -9,7 +9,7 @@ Before you begin, ensure you have the following installed:
 | Requirement | Version | Notes |
 | --- | --- | --- |
 | macOS | 13+ | Required for window management APIs |
-| Bun | 1.3+ | Package manager and runtime ([install](https://bun.sh)) |
+| Bun | See `mise.toml` | Package manager and runtime ([install](https://bun.sh)) |
 | Node.js | 24+ | For compatibility with some tooling |
 | Rust | 1.77.2+ | Required for the desktop app ([install](https://rustup.rs)) |
 
@@ -38,11 +38,17 @@ git clone https://github.com/shipworthyai/anchor.git
 cd anchor
 ```
 
-### 2. Install Dependencies
+### 2. Install Tools and Dependencies
+
+Use [mise](https://mise.jdx.dev) to install the tools configured in `mise.toml`:
 
 ```bash
-bun install
+mise trust
+mise install
+mise run setup
 ```
+
+Run `mise tasks` to list the available project tasks, including `dev`, `build`, `check`, and `test`.
 
 ### 3. Build All Packages
 
@@ -284,10 +290,10 @@ cargo install tauri-cli
 
 ### Bun version mismatch
 
-The project requires Bun 1.3+. Update with:
+The required Bun version is configured in `mise.toml`. Install it with:
 
 ```bash
-bun upgrade
+mise install bun
 ```
 
 ## Questions?

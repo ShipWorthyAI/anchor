@@ -1,0 +1,13 @@
+[tools]
+bun = "1.4.2"
+node = "24"
+rust = "stable"
+
+[tasks]
+setup = { description = "Install dependencies and build the Rust workspace", run = "bun run setup" }
+dev = { description = "Start development servers", run = "bun run dev" }
+build = { description = "Build all packages", run = "bun run build" }
+check = { description = "Check linting and formatting", run = "bun run check" }
+fix = { description = "Fix linting and formatting", run = "bun run fix" }
+test = { description = "Run workspace tests", run = "bun run test" }
+clean = { description = "Remove build artifacts", run = "bun run clean" }
