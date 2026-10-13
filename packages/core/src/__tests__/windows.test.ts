@@ -1061,30 +1061,48 @@ Safari,5678`;
       expect(result?.height).toBe(800);
     });
 
-    it("should return first encountered position when counts are tied", () => {
-      const savedWindows = [
-        createWindow({
-          appName: "Cursor",
-          height: 600,
-          id: "1",
-          width: 800,
-          x: 100,
-          y: 100,
-        }),
-        createWindow({
-          appName: "Cursor",
-          height: 800,
-          id: "2",
-          width: 1000,
-          x: 200,
-          y: 200,
-        }),
-      ];
+    it("prefers the larger layout when saved layout frequencies tie", () => {
+      const left = createWindow({
+        appName: "Example App",
+        x: 0,
+        y: 0,
+        width: 800,
+        height: 600,
+      });
+      const right = createWindow({
+        appName: "Example App",
+        x: 900,
+        y: 0,
+        width: 1000,
+        height: 600,
+      });
+      expect(getFallbackPosition("Example App", [left, right])).toEqual(right);
+      expect(getFallbackPosition("Example App", [right, left])).toEqual(right);
+    });
 
-      const result = getFallbackPosition("Cursor", savedWindows);
-      // First encountered should win on tie
-      expect(result?.x).toBe(100);
-      expect(result?.y).toBe(100);
+    it("keeps frequency ahead of size when selecting a fallback", () => {
+      const common = createWindow({
+        appName: "Example App",
+        width: 800,
+        height: 600,
+      });
+      const larger = createWindow({
+        appName: "Example App",
+        x: 900,
+        width: 1000,
+        height: 600,
+      });
+      expect(
+        getFallbackPosition("Example App", [common, larger, common])
+      ).toEqual(common);
+    });
+
+    it("keeps the first saved layout when frequency and area both tie", () => {
+      const first = createWindow({ appName: "Example App", x: 100 });
+      const second = createWindow({ appName: "Example App", x: 900 });
+      expect(getFallbackPosition("Example App", [first, second])).toEqual(
+        first
+      );
     });
 
     it("should consider width and height when determining position uniqueness", () => {
@@ -1123,6 +1141,46 @@ Safari,5678`;
   });
 
   describe("restoreAnchorWindows - multi-window scenarios", () => {
+    it("restores unlisted windows to the wider right-side layout when two saved positions tie", async () => {
+      const saved = [
+        createWindow({
+          appName: "Example App",
+          title: "Small left",
+          x: 0,
+          y: 0,
+          width: 800,
+          height: 600,
+        }),
+        createWindow({
+          appName: "Example App",
+          title: "Large right",
+          x: 900,
+          y: 0,
+          width: 1000,
+          height: 600,
+        }),
+      ];
+      mockRunAppleScript
+        .mockResolvedValueOnce(
+          mockCurrentWindowsOutput([
+            createWindow({
+              appName: "Example App",
+              title: "New document",
+              x: 0,
+              y: 0,
+            }),
+          ])
+        )
+        .mockImplementation(mockMovementOutput);
+      await restoreAnchorWindows(saved, { parallel: false });
+      expect(mockRestoreLog.mock.calls.map(([entry]) => entry)).toContainEqual(
+        expect.objectContaining({
+          event: "window.moved",
+          actual: { x: 900, y: 0, width: 1000, height: 600 },
+        })
+      );
+    });
+
     it("finishes unlisted moves before executing listed moves", async () => {
       const saved = [
         createWindow({

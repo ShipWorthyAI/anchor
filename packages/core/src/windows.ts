@@ -76,10 +76,17 @@ export function getFallbackPosition(
     }
   }
 
-  // Return position with highest count (first encountered wins on tie due to stable sort)
+  // Prefer the most frequent bounds, then the larger layout. Keep stored order
+  // only when both frequency and area tie.
   let bestEntry: { count: number; window: AnchorWindow } | null = null;
   for (const entry of positionCounts.values()) {
-    if (!bestEntry || entry.count > bestEntry.count) {
+    if (
+      !bestEntry ||
+      entry.count > bestEntry.count ||
+      (entry.count === bestEntry.count &&
+        entry.window.width * entry.window.height >
+          bestEntry.window.width * bestEntry.window.height)
+    ) {
       bestEntry = entry;
     }
   }
@@ -716,7 +723,7 @@ function planWindowRestore(
     commonBounds.set(appName, common);
     events.push({
       event: "app.fallback",
-      details: { appName, target: common },
+      details: { appName, target: common, tieBreak: "largest-area" },
     });
   }
   const unlisted: WindowMoveOperation[] = [];
