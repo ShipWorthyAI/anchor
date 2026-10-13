@@ -1,18 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ExpandIcon, SaveIcon, Trash2 } from "lucide-react";
-import { useState } from "react";
-
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/frontend/components/ui/alert-dialog";
+  CodeIcon,
+  ExpandIcon,
+  MoreVerticalIcon,
+  SaveIcon,
+  Trash2,
+} from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+
 import { Badge } from "@/frontend/components/ui/badge";
 import { Button } from "@/frontend/components/ui/button";
 import {
@@ -23,6 +19,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/frontend/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/frontend/components/ui/dropdown-menu";
 import { Input } from "@/frontend/components/ui/input";
 import { client, queryUtils } from "@/frontend/lib/orpc";
 
@@ -31,7 +34,7 @@ export function AnchorCard({
   busy,
   isSaving,
   onOpen,
-  onRemove,
+  onArchive,
   onRename,
   onRestore,
   onSave,
@@ -40,7 +43,7 @@ export function AnchorCard({
   busy: boolean;
   isSaving: boolean;
   onOpen?: () => void;
-  onRemove: (name: string) => void;
+  onArchive: (name: string) => void;
   onRename: (name: string, newName: string) => Promise<unknown>;
   onRestore: (name: string) => void;
   onSave: (name: string) => void;
@@ -81,7 +84,7 @@ export function AnchorCard({
         <CardTitle className="flex items-center gap-3">
           <Input
             aria-label="Anchor name"
-            className="pointer-events-auto h-8 min-w-0"
+            className="hover:border-input hover:bg-input/30 focus-visible:bg-input/30 dark:hover:bg-input/30 dark:focus-visible:bg-input/30 pointer-events-auto h-8 min-w-0 border-transparent bg-transparent shadow-none transition-colors dark:bg-transparent"
             disabled={busy}
             onBlur={(event) => {
               void commitRename(event.currentTarget.value);
@@ -145,39 +148,51 @@ export function AnchorCard({
           >
             <ExpandIcon />
           </Button>
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label={`Delete ${anchor.name}`}
-                title="Delete anchor"
+                aria-label={`More options for ${anchor.name}`}
+                title="More options"
                 disabled={busy}
               >
-                <Trash2 />
+                <MoreVerticalIcon />
               </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Delete {anchor.name}?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  This will permanently delete the saved anchor. This action
-                  cannot be undone.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction
-                  onClick={() => {
-                    onRemove(anchor.name);
-                  }}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuGroup>
+                <DropdownMenuItem
                   disabled={busy}
+                  onSelect={async () => {
+                    try {
+                      await client.orpc.anchors.openInCursor({
+                        name: anchor.name,
+                      });
+                    } catch (error) {
+                      toast.error(
+                        error instanceof Error
+                          ? error.message
+                          : "Unable to open anchor in Cursor."
+                      );
+                    }
+                  }}
                 >
-                  Delete
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+                  <CodeIcon />
+                  Open in Cursor
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={busy}
+                  onSelect={() => {
+                    onArchive(anchor.name);
+                  }}
+                >
+                  <Trash2 />
+                  Archive
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </CardAction>
       </CardHeader>
       <CardFooter className="pointer-events-none relative flex-wrap items-baseline gap-4">

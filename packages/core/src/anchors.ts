@@ -5,7 +5,15 @@ import type { AnchorConfig } from "./config.ts";
 import { getCurrentLocation } from "./location.ts";
 import { hashAnchorMonitors, matchMonitors } from "./monitors.ts";
 import type { AnchorMonitor } from "./monitors.ts";
-import { exists, list, load, remove, save, slugify } from "./storage.ts";
+import {
+  exists,
+  getFilePath,
+  list,
+  load,
+  remove,
+  save,
+  slugify,
+} from "./storage.ts";
 import { hashWindow, restoreAnchorWindows } from "./windows.ts";
 import type { AnchorWindow } from "./windows.ts";
 
@@ -56,6 +64,10 @@ export class Anchor {
   public static async load(id: string) {
     const content = await load(id);
     return new Anchor(content);
+  }
+
+  public static async getFilePath(id: string) {
+    return getFilePath(id);
   }
 
   public get config() {

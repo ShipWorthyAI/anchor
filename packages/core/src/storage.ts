@@ -58,6 +58,14 @@ export async function exists(id: string): Promise<boolean> {
   return (await findAnchorPath(id)) !== null;
 }
 
+export async function getFilePath(id: string): Promise<string> {
+  const filePath = await findAnchorPath(id);
+  if (!filePath) {
+    throw new Error(`Anchor '${id}' not found`);
+  }
+  return filePath;
+}
+
 /**
  * Saves an anchor to disk
  * @param anchor The anchor to save
@@ -108,11 +116,7 @@ export async function list() {
  * @throws {Error} If the layout does not exist or is invalid
  */
 export async function load(id: string) {
-  const filePath = await findAnchorPath(id);
-  if (!filePath) {
-    throw new Error(`Anchor '${id}' not found`);
-  }
-
+  const filePath = await getFilePath(id);
   return await Bun.file(filePath).json();
 }
 
@@ -122,10 +126,6 @@ export async function load(id: string) {
  * @throws {Error} If the layout does not exist
  */
 export async function remove(id: string) {
-  const filePath = await findAnchorPath(id);
-  if (!filePath) {
-    throw new Error(`Anchor '${id}' not found`);
-  }
-
+  const filePath = await getFilePath(id);
   await Bun.file(filePath).delete();
 }

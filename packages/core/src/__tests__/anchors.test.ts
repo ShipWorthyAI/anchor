@@ -138,6 +138,32 @@ describe("anchors", () => {
     mockBunDelete.mockReset();
   });
 
+  describe("getFilePath", () => {
+    it("prefers the normalized filename when both formats exist", async () => {
+      mockFileExists.mockResolvedValue(true);
+      expect(await Anchor.getFilePath("Home Office")).toBe(
+        "/mock/home/.anchor/anchors/home-office.json"
+      );
+      expect(mockFileJson).not.toHaveBeenCalled();
+    });
+
+    it("finds a legacy filename when the normalized file is absent", async () => {
+      mockFileExists.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      expect(await Anchor.getFilePath("Home Office")).toBe(
+        "/mock/home/.anchor/anchors/Home Office.json"
+      );
+    });
+
+    it("rejects a missing anchor", async () => {
+      mockFileExists.mockResolvedValue(false);
+      await Promise.resolve(
+        expect(Anchor.getFilePath("Missing")).rejects.toThrow(
+          "Anchor 'Missing' not found"
+        )
+      );
+    });
+  });
+
   describe("saveWindow", () => {
     it("updates only the selected window and monitor while preserving location", async () => {
       const originalLocation = {

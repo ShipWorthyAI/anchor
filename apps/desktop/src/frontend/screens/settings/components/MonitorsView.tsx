@@ -25,7 +25,7 @@ export function MonitorsView() {
   const {
     restoreMutation,
     saveMutation,
-    removeMutation,
+    archiveMutation,
     renameMutation,
     busy,
   } = useAnchorActions();
@@ -174,8 +174,8 @@ export function MonitorsView() {
                               state: { anchorName: anchor.name },
                             });
                           }}
-                          onRemove={(name) => {
-                            removeMutation.mutate(name);
+                          onArchive={(name) => {
+                            archiveMutation.mutate(name);
                           }}
                           onRename={async (name, newName) =>
                             renameMutation.mutateAsync({ name, newName })

@@ -69,14 +69,14 @@ export function useAnchorActions() {
       await syncAnchors();
     },
   });
-  const removeMutation = useMutation({
-    mutationFn: async (name: string) => client.orpc.anchors.remove({ name }),
+  const archiveMutation = useMutation({
+    mutationFn: async (name: string) => client.orpc.anchors.archive({ name }),
     onError: showError,
     onSuccess: async (_result, name) => {
       if (anchorName === name) {
         setActiveView({ view: "anchors" });
       }
-      toast.success(`Deleted ${name}.`);
+      toast.success(`Moved ${name} to Trash.`);
       await syncAnchors();
     },
   });
@@ -107,14 +107,14 @@ export function useAnchorActions() {
   const busy =
     restoreMutation.isPending ||
     saveMutation.isPending ||
-    removeMutation.isPending ||
+    archiveMutation.isPending ||
     renameMutation.isPending ||
     saveWindowMutation.isPending;
   return {
     requestPermissionMutation,
     restoreMutation,
     saveMutation,
-    removeMutation,
+    archiveMutation,
     renameMutation,
     saveWindowMutation,
     busy,
@@ -134,7 +134,7 @@ export function AnchorsView() {
     requestPermissionMutation,
     restoreMutation,
     saveMutation,
-    removeMutation,
+    archiveMutation,
     renameMutation,
     saveWindowMutation,
     busy,
@@ -227,8 +227,8 @@ export function AnchorsView() {
                       });
                     }
               }
-              onRemove={(name) => {
-                removeMutation.mutate(name);
+              onArchive={(name) => {
+                archiveMutation.mutate(name);
               }}
               onRename={async (name, newName) =>
                 renameMutation.mutateAsync({ name, newName })

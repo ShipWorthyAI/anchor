@@ -20,6 +20,17 @@ import * as z from "zod";
 
 import { sameWindowConfig, sameWindowIdentity } from "../shared/window-layout";
 
+const trashScript = `
+ObjC.import("Foundation");
+function run(args) {
+  const error = Ref();
+  const url = $.NSURL.fileURLWithPath(args[0]);
+  if (!$.NSFileManager.defaultManager.trashItemAtURLResultingItemURLError(url, null, error)) {
+    throw new Error(ObjC.unwrap(error[0].localizedDescription));
+  }
+}
+`;
+
 // Schema for anchor list summary (lightweight)
 const AnchorSummarySchema = z.object({
   isCurrent: z.boolean(),
@@ -39,6 +50,14 @@ export type Router = typeof router;
 
 export const router = {
   anchors: {
+    openInCursor: os
+      .input(z.object({ name: z.string() }))
+      .output(z.object({ success: z.boolean() }))
+      .handler(async ({ input }) => {
+        const filePath = await Anchor.getFilePath(input.name);
+        await $`open -a Cursor ${filePath}`.quiet();
+        return { success: true };
+      }),
     saveWindow: os
       .input(
         z.object({
@@ -177,16 +196,17 @@ export const router = {
           );
       }),
 
-    remove: os
+    archive: os
       .route({
-        method: "DELETE",
-        path: "/anchors/{name}",
-        summary: "Remove a saved anchor",
+        method: "POST",
+        path: "/anchors/{name}/archive",
+        summary: "Move a saved anchor to Trash",
       })
       .input(z.object({ name: z.string() }))
       .output(z.object({ success: z.boolean() }))
       .handler(async ({ input }) => {
-        await Anchor.remove(input.name);
+        const filePath = await Anchor.getFilePath(input.name);
+        await $`osascript -l JavaScript -e ${trashScript} ${filePath}`.quiet();
         return { success: true };
       }),
 
