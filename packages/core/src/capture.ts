@@ -26,8 +26,9 @@ export async function captureCurrentLayout(): Promise<CurrentLayout> {
     );
   }
 
-  const monitors = await getMonitors();
-  const windows = await getWindows(monitors);
+  const monitorsPromise = getMonitors();
+  const windows = await getWindows(monitorsPromise);
+  const monitors = await monitorsPromise;
 
   if (windows.length === 0) {
     await openAccessibilityPreferences();

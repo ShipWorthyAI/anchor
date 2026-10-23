@@ -112,7 +112,7 @@ Anchor requires permission to access window information through System Events. I
 
 ## Restore diagnostics
 
-Restoration preserves each saved window’s offset within its monitor when that monitor moves. Nonstandard Accessibility entries such as Arc’s internal windows are excluded. If an app constrains a window’s size, Anchor verifies its placement and shows a warning rather than failing the entire restore.
+Restoration preserves each saved window’s offset within its monitor when that monitor moves. Nonstandard Accessibility entries such as Arc’s internal windows are excluded. Windows already within 1% of their target bounds stay put, including unlisted windows. If an app constrains a window’s size, Anchor verifies its placement and shows a warning rather than failing the entire restore.
 
 Restore logs are written to `~/.anchor/logs/restore.jsonl` and console output. Each restore has an ID and numbered events showing captured windows, exact matches, unlisted fallback targets, skipped windows within the 1% tolerance, actual movement results, and errors.
 

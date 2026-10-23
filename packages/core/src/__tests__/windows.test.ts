@@ -205,7 +205,7 @@ describe("windows", () => {
       .mockImplementation(mockMovementOutput);
     await restoreAnchorWindows([saved]);
     const [script] = mockRunAppleScript.mock.calls[1]!;
-    expect(script.indexOf('name of candidate is "Loading"')).toBeLessThan(
+    expect(script.indexOf('candidateName is "Loading"')).toBeLessThan(
       script.indexOf("set matchingIndices to {}")
     );
     expect(script).toContain('candidateSubrole is not "AXUnknown"');
@@ -1223,9 +1223,9 @@ Safari,5678`;
       await restoreAnchorWindows(saved, { parallel: false });
       const scripts = mockRunAppleScript.mock.calls as unknown as string[][];
       expect(scripts).toHaveLength(3);
-      expect(scripts[1]![0]).toContain('name of candidate is "Unlisted"');
+      expect(scripts[1]![0]).toContain('candidateName is "Unlisted"');
       expect(scripts[1]![0]).toContain("set position of w to {300, 150}");
-      expect(scripts[2]![0]).toContain('name of candidate is "Listed"');
+      expect(scripts[2]![0]).toContain('candidateName is "Listed"');
       expect(scripts[2]![0]).toContain("set position of w to {100, 50}");
       const phases = mockRestoreLog.mock.calls
         .map(([entry]) => entry)
@@ -1374,6 +1374,49 @@ Safari,5678`;
         .mockImplementation(mockMovementOutput);
       await restoreAnchorWindows([saved], { parallel: false });
       expect(mockRunAppleScript).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves unlisted windows within 1 percent of the app fallback untouched", async () => {
+      const saved = [
+        createWindow({
+          appName: "Cursor",
+          title: "file.ts - ProjectA - Cursor",
+          x: 300,
+          y: 150,
+          width: 800,
+          height: 600,
+        }),
+        createWindow({
+          appName: "Cursor",
+          title: "file.ts - ProjectB - Cursor",
+          x: 300,
+          y: 150,
+          width: 800,
+          height: 600,
+        }),
+      ];
+      mockRunAppleScript.mockResolvedValueOnce(
+        mockCurrentWindowsOutput([
+          createWindow({
+            appName: "Cursor",
+            title: "file.ts - ExtraProject - Cursor",
+            x: 307,
+            y: 155,
+            width: 807,
+            height: 605,
+          }),
+        ])
+      );
+      await restoreAnchorWindows(saved, { parallel: false });
+      expect(mockRunAppleScript).toHaveBeenCalledTimes(1);
+      expect(mockRestoreLog.mock.calls.map(([entry]) => entry)).toContainEqual(
+        expect.objectContaining({
+          event: "window.classified",
+          classification: "unlisted",
+          action: "skip",
+          withinTolerance: true,
+        })
+      );
     });
 
     it("reserves listed Cursor windows before matching an extra window in the same workspace", async () => {

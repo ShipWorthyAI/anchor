@@ -380,8 +380,9 @@ export const router = {
               "Accessibility permission is required to read current windows.",
           });
         }
-        const monitors = await getMonitors();
-        return { monitors, windows: await getWindows(monitors) };
+        const monitorsPromise = getMonitors();
+        const windows = await getWindows(monitorsPromise);
+        return { monitors: await monitorsPromise, windows };
       }),
     list: os
       .route({

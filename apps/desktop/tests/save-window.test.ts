@@ -113,6 +113,7 @@ test("current layout reads live monitors and windows without saving an anchor", 
     monitors: [monitor],
     windows: [window],
   });
-  expect(windows).toHaveBeenCalledWith([monitor]);
+  const [monitorsArg] = windows.mock.calls[0] ?? [];
+  expect(await monitorsArg).toEqual([monitor]);
   expect(persist).not.toHaveBeenCalled();
 });
