@@ -11,7 +11,7 @@ Before you begin, ensure you have the following installed:
 | macOS | 13+ | Required for window management APIs |
 | Bun | See `mise.toml` | Package manager and runtime ([install](https://bun.sh)) |
 | Node.js | 24+ | For compatibility with some tooling |
-| Rust | 1.77.2+ | Required for the desktop app ([install](https://rustup.rs)) |
+| Rust | 1.90+ | Required for the desktop app ([install](https://rustup.rs)) |
 
 ## Project Structure
 
