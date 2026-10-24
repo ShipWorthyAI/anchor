@@ -110,7 +110,7 @@ function collectProcessWindows(ref: string): string {
         set titles to name of windows of ${ref}
         set positions to position of windows of ${ref}
         set sizes to size of windows of ${ref}
-        set collected to true
+        if (count of titles) is (count of positions) and (count of titles) is (count of sizes) then set collected to true
       end try
       if collected then
         set minimizedFlags to {}
@@ -583,7 +583,7 @@ function generateAppWindowsScript(
           set windowNames to name of windows
           set windowPositions to position of windows
           set windowSizes to size of windows
-          set snapshotReady to true
+          if (count of windowNames) is (count of windowPositions) and (count of windowNames) is (count of windowSizes) and (count of windowNames) is (count of allWindows) then set snapshotReady to true
         end try
         if snapshotReady is false then
           set windowNames to {}

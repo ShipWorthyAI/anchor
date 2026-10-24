@@ -299,6 +299,15 @@ describe("windows", () => {
 
   describe("getWindows", () => {
     describe("batched mode (default)", () => {
+      it("does not trust a bulk window snapshot whose lists differ in length", async () => {
+        mockRunAppleScript.mockResolvedValueOnce("");
+        await getWindows();
+        const script = String(mockRunAppleScript.mock.calls[0]?.[0]);
+        expect(script).toContain(
+          "(count of titles) is (count of positions) and (count of titles) is (count of sizes)"
+        );
+      });
+
       it("should parse AppleScript output into AnchorWindow objects", async () => {
         const mockAppleScriptOutput = `
 Code, 1234, "main.js", 100, 50, 800, 600, false, true, false
@@ -1374,6 +1383,20 @@ Safari,5678`;
         .mockImplementation(mockMovementOutput);
       await restoreAnchorWindows([saved], { parallel: false });
       expect(mockRunAppleScript).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not trust a move snapshot whose window lists differ in length", async () => {
+      const saved = createWindow({ x: 100, y: 50 });
+      mockRunAppleScript
+        .mockResolvedValueOnce(mockCurrentWindowsOutput([{ ...saved, x: 0 }]))
+        .mockImplementation(mockMovementOutput);
+      await restoreAnchorWindows([saved], { parallel: false });
+      const script = String(
+        (mockRunAppleScript.mock.calls as unknown as string[][])[1]?.[0]
+      );
+      expect(script).toContain(
+        "(count of windowNames) is (count of windowPositions) and (count of windowNames) is (count of windowSizes) and (count of windowNames) is (count of allWindows)"
+      );
     });
 
     it("leaves unlisted windows within 1 percent of the app fallback untouched", async () => {
