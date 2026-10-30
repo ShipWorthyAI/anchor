@@ -1,5 +1,9 @@
 import z from "zod/v4";
 
+import {
+  moveUnregisteredApp,
+  readWindowsForUnregisteredApps,
+} from "./accessibility.ts";
 import { escapeAppleScriptString, runAppleScript } from "./applescript.ts";
 import {
   getMonitorForBounds,
@@ -189,6 +193,13 @@ tell application "System Events"
 
   repeat with proc in allProcs
     try
+      -- Nested apps such as Xcode's Device Hub can have unix id 0 here.
+      -- Their windows still exist; the caller reads those separately.
+      if unix id of proc is 0 then
+        set end of outputLines to "UNREGISTERED" & tab & displayed name of proc
+      end if
+    end try
+    try
 ${collectProcessWindows("proc")}
     end try
   end repeat
@@ -212,6 +223,9 @@ tell application "System Events"
       set procName to name of proc
       set procId to unix id of proc
       set end of outputLines to procName & "," & procId
+      if procId is 0 then
+        set end of outputLines to "UNREGISTERED" & tab & displayed name of proc
+      end if
     end try
   end repeat
   
@@ -255,6 +269,11 @@ export interface GetAnchorWindowsOptions {
 /**
  * Parse the AppleScript output into AnchorWindow objects
  */
+interface WindowCensus {
+  unregisteredAppNames: string[];
+  windows: AnchorWindow[];
+}
+
 function parseWindowData(rawData: string): AnchorWindow[] {
   const windows: AnchorWindow[] = [];
 
@@ -308,25 +327,52 @@ function parseWindowData(rawData: string): AnchorWindow[] {
   return windows;
 }
 
+function parseWindowCensus(rawData: string): WindowCensus {
+  const unregisteredAppNames: string[] = [];
+  const windowLines: string[] = [];
+  for (const line of rawData.split("\n")) {
+    if (line.startsWith("UNREGISTERED\t")) {
+      const appName = line.slice("UNREGISTERED\t".length).trim();
+      if (appName) {
+        unregisteredAppNames.push(appName);
+      }
+    } else if (line.trim()) {
+      windowLines.push(line);
+    }
+  }
+  return {
+    unregisteredAppNames,
+    windows: parseWindowData(windowLines.join("\n")),
+  };
+}
+
 /**
  * Get windows using batched execution (single AppleScript)
  */
-async function getWindowsBatched(): Promise<AnchorWindow[]> {
+async function getWindowsBatched(): Promise<WindowCensus> {
   const result = await runAppleScript(GET_WINDOWS_BATCHED.trim());
-  return parseWindowData(result);
+  return parseWindowCensus(result);
 }
 
 /**
  * Get windows using parallel execution (fetch processes, then query each in parallel)
  */
-async function getWindowsParallel(): Promise<AnchorWindow[]> {
+async function getWindowsParallel(): Promise<WindowCensus> {
   // First, get the list of all foreground processes
   const processesResult = await runAppleScript(GET_PROCESSES.trim());
   const processLines = processesResult
     .split("\n")
     .filter((line) => line.trim());
+  const unregisteredAppNames = processLines.flatMap((line) => {
+    if (!line.startsWith("UNREGISTERED\t")) {
+      return [];
+    }
+    const appName = line.slice("UNREGISTERED\t".length).trim();
+    return appName ? [appName] : [];
+  });
 
   const processNames = processLines
+    .filter((line) => !line.startsWith("UNREGISTERED\t"))
     .map((line) => {
       const commaIndex = line.lastIndexOf(",");
       if (commaIndex > 0) {
@@ -351,7 +397,7 @@ async function getWindowsParallel(): Promise<AnchorWindow[]> {
   );
 
   // Flatten results
-  return results.flat();
+  return { unregisteredAppNames, windows: results.flat() };
 }
 
 /**
@@ -370,12 +416,24 @@ export async function getWindows(
   try {
     // Start the window census and monitor lookup together. Passing an
     // already-started monitor promise lets callers overlap the two osascripts.
-    const windowList = parallel ? getWindowsParallel() : getWindowsBatched();
+    const census = parallel ? getWindowsParallel() : getWindowsBatched();
     const monitorList = Promise.resolve(monitors ?? getMonitors());
-    const [resolvedMonitors, windows] = await Promise.all([
-      monitorList,
-      windowList,
-    ]);
+    const [resolvedMonitors, listed] = await Promise.all([monitorList, census]);
+    const unregistered = await readWindowsForUnregisteredApps(
+      listed.unregisteredAppNames
+    );
+    const windows = [
+      ...listed.windows,
+      ...unregistered.flatMap((window) => {
+        const parsed = AnchorWindowSchema.safeParse({
+          ...window,
+          id: `${window.pid}-${window.title}`,
+          isVisible: true,
+          monitorId: "primary",
+        });
+        return parsed.success ? [parsed.data] : [];
+      }),
+    ];
     const monitorsToUse = toWindowCoordinates(resolvedMonitors);
 
     // The batched listing swallows per-window AX failures, so an empty result
@@ -764,6 +822,26 @@ end tell`.trim();
           windowsCount: batch.length,
         });
         const output = await runAppleScript(script);
+        const [appName] = [...names];
+        if (
+          names.size === 1 &&
+          appName &&
+          output.split("\n").some((line) => line.startsWith("error,0,"))
+        ) {
+          const moved = await moveUnregisteredApp(
+            appName,
+            batch.map((operation) => ({
+              current: operation.currentWindow,
+              monitor: operation.monitor,
+              sequence: operations.indexOf(operation) + 1,
+              target: operation.targetPosition,
+              title: operation.currentWindow.title,
+            }))
+          );
+          if (moved !== null) {
+            return await checkMovementResults(moved, batch, operations, record);
+          }
+        }
         return await checkMovementResults(output, batch, operations, record);
       } catch (error) {
         await record("native.failed", {

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 
+import * as accessibility from "../accessibility.ts";
 import * as monitorService from "../monitors.ts";
 import type { AnchorWindow } from "../types.ts";
 import {
@@ -177,6 +178,101 @@ describe("windows", () => {
       )
       .mockResolvedValueOnce("constrained,1,0,0,900,600");
     await captureFailure(restoreAnchorWindows([saved]));
+  });
+
+  it("reads windows for foreground apps System Events cannot identify", async () => {
+    const device = createWindow({
+      appName: "Device Hub",
+      title: "Reservations:8081 – iOS 26.5",
+      x: 0,
+      y: 33,
+      width: 506,
+      height: 1083,
+      id: "67346-Reservations:8081 – iOS 26.5",
+    });
+    const read = spyOn(
+      accessibility,
+      "readWindowsForUnregisteredApps"
+    ).mockResolvedValue([
+      {
+        appName: device.appName,
+        height: device.height,
+        isMaximized: false,
+        isMinimized: false,
+        pid: 67_346,
+        title: device.title,
+        width: device.width,
+        x: device.x,
+        y: device.y,
+      },
+    ]);
+    mockRunAppleScript.mockResolvedValueOnce(
+      `UNREGISTERED\tDevice Hub\n${mockCurrentWindowsOutput([
+        createWindow({ appName: "Slack", title: "general" }),
+      ])}`
+    );
+    try {
+      const windows = await getWindows();
+      expect(read).toHaveBeenCalledWith(["Device Hub"]);
+      expect(windows.map((window) => window.appName)).toEqual([
+        "Slack",
+        "Device Hub",
+      ]);
+      expect(windows[1]).toMatchObject({
+        height: 1083,
+        title: "Reservations:8081 – iOS 26.5",
+        width: 506,
+        x: 0,
+        y: 33,
+      });
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it("records foreground apps whose process id System Events could not resolve", async () => {
+    mockRunAppleScript.mockResolvedValueOnce("");
+    await getWindows();
+    const script = String(mockRunAppleScript.mock.calls[0]?.[0]);
+    expect(script).toContain("if unix id of proc is 0 then");
+    expect(script).toContain(
+      'set end of outputLines to "UNREGISTERED" & tab & displayed name of proc'
+    );
+  });
+
+  it("moves an app System Events cannot address through Accessibility", async () => {
+    const current = createWindow({
+      appName: "Device Hub",
+      title: "Reservations:8081 – iOS 26.5",
+      x: 0,
+      y: 33,
+    });
+    const saved = { ...current, x: 120, y: 40 };
+    const move = spyOn(accessibility, "moveUnregisteredApp").mockResolvedValue(
+      "moved,1,120,40,800,600"
+    );
+    mockRunAppleScript
+      .mockResolvedValueOnce(mockCurrentWindowsOutput([current]))
+      .mockResolvedValueOnce('error,0,-1728,Can\'t get process "Device Hub".');
+    try {
+      await restoreAnchorWindows([saved]);
+      expect(move).toHaveBeenCalledWith("Device Hub", [
+        expect.objectContaining({
+          sequence: 1,
+          target: expect.objectContaining({ x: 120, y: 40 }),
+          title: current.title,
+        }),
+      ]);
+      expect(mockRestoreLog.mock.calls.map(([entry]) => entry)).toContainEqual(
+        expect.objectContaining({
+          event: "window.moved",
+          appName: "Device Hub",
+          actual: { x: 120, y: 40, width: 800, height: 600 },
+        })
+      );
+    } finally {
+      move.mockRestore();
+    }
   });
 
   it("excludes Arc's AXUnknown internals but keeps its standard browser window", async () => {
