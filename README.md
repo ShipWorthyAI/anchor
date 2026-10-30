@@ -20,7 +20,7 @@ Anchor is a **developer-friendly CLI, SDK and Desktop App** that lets you save, 
 
 In anchor details, each window shows aligned **Anchor** and **Current** monitor, position, and size rows. Use a changed window's **Save** button to update only that window, or add a currently open window that is not saved. Closed windows display **Not open**.
 
-In the desktop app, anchors matching your connected physical monitors appear first with a **Current** badge, even when macOS changes display IDs or their arrangement. The menubar updates when displays change. Use an anchor's **Save** button to replace it with your current window layout. Select a card to view its saved monitors, apps, and windows, with the anchor card and its actions at the top.
+In the desktop app, anchors matching your connected physical monitors appear first with a **Current** badge, even when macOS changes display IDs or their arrangement. The menubar updates when displays change. Use an anchor's **Save** button to merge your current window layout into it. Windows for apps that are open come from the capture, and windows for apps that are closed stay saved. Select a card to view its saved monitors, apps, and windows, with the anchor card and its actions at the top.
 
 The menubar **Save…** action updates the anchor when exactly one matches your connected monitors. With multiple matches, it opens Anchors settings so you can choose which to save. With no matches, it opens a naming dialog showing the captured monitors, apps, and windows. Deleting an anchor requires confirmation, and completed actions show a toast.
 
@@ -94,7 +94,7 @@ anchor remove <name>
 
 Each save requests a fresh location from macOS Location Services and stores the coordinates, accuracy in meters, and measurement time in the local Anchor file under `~/.anchor/anchors`. The desktop app displays the coordinates with a **View map** button; the CLI includes them in lists and details. Rename anchors to “Home” or “Office” for a recognizable label.
 
-Allow location access when macOS prompts, or enable it for Anchor (or your terminal when using the CLI) in **System Settings > Privacy & Security > Location Services**. A save still succeeds if access is denied or no recent location is available within about ten seconds; it displays **Location not recorded**. Saving again refreshes the location, while renaming preserves it. Existing anchors continue to work without location data. Unnamed saves create distinct layouts; use the same explicit name to replace a saved setup.
+Allow location access when macOS prompts, or enable it for Anchor (or your terminal when using the CLI) in **System Settings > Privacy & Security > Location Services**. A save still succeeds if access is denied or no recent location is available within about ten seconds; it displays **Location not recorded**. Saving again refreshes the location, while renaming preserves it. Existing anchors continue to work without location data. Unnamed saves create distinct layouts. Saving the same explicit name merges the current capture into that setup: windows for open apps come from the capture, and windows for closed apps stay saved.
 
 ### macOS Accessibility Permission
 

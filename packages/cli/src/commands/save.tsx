@@ -58,8 +58,7 @@ function SaveCommand({ name, dryRun, verbose }: SaveCommandProps) {
           // Update existing layout
           anchor.name = name || anchor.name;
           anchor.timestamp = new Date();
-          anchor.monitors = monitors;
-          anchor.windows = windows;
+          anchor.applyCapturedLayout(monitors, windows);
         } else {
           // Create new layout
           anchor = new Anchor({

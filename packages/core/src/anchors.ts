@@ -2,6 +2,7 @@ import { z } from "zod/v4";
 
 import { AnchorConfigSchema } from "./config.ts";
 import type { AnchorConfig } from "./config.ts";
+import { mergeCapturedLayout } from "./layout-merge.ts";
 import { getCurrentLocation } from "./location.ts";
 import { hashAnchorMonitors, matchMonitors } from "./monitors.ts";
 import type { AnchorMonitor } from "./monitors.ts";
@@ -131,6 +132,19 @@ export class Anchor {
 
   public get windowsHashes() {
     return this.windows.map(hashWindow);
+  }
+
+  /** Merge a live capture into this anchor's windows and monitors. */
+  public applyCapturedLayout(
+    monitors: AnchorMonitor[],
+    windows: AnchorWindow[]
+  ): void {
+    const merged = mergeCapturedLayout(
+      { monitors: this.monitors, windows: this.windows },
+      { monitors, windows }
+    );
+    this.monitors = merged.monitors;
+    this.windows = merged.windows;
   }
 
   public async save() {

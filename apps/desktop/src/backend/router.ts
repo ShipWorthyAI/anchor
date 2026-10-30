@@ -253,12 +253,23 @@ export const router = {
       .route({
         method: "POST",
         path: "/anchors",
-        summary: "Save current window layout as an anchor",
+        summary:
+          "Save the current window layout, merging it into an existing named anchor",
       })
       .input(z.object({ name: z.string().optional() }).optional())
       .output(AnchorConfigSchema)
       .handler(async ({ input }) => {
         const { monitors, windows } = await captureCurrentLayout();
+        const [existing] = input?.name
+          ? await getAnchors({ name: input.name })
+          : [];
+
+        if (existing) {
+          existing.timestamp = new Date();
+          existing.applyCapturedLayout(monitors, windows);
+          await existing.save();
+          return existing.config;
+        }
 
         const anchor = new Anchor({
           name: input?.name,

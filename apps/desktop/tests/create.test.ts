@@ -103,3 +103,72 @@ test.each(["  ", "!!!"])(
     expect(save).not.toHaveBeenCalled();
   }
 );
+test("saving a new name stores the capture", async () => {
+  const created = await call(router.anchors.save, { name: "New Desk" });
+  expect(created.name).toBe("New Desk");
+  expect(created.windows).toEqual(layout.windows);
+  expect(getAnchors).toHaveBeenCalledWith({ name: "New Desk" });
+  expect(save).toHaveBeenCalledTimes(1);
+});
+test("saving without a name stores the full capture", async () => {
+  getAnchors.mockImplementation(async () => [
+    new core.Anchor({
+      ...layout,
+      name: "Work Desk",
+      windows: [{ ...layout.windows[0]!, appName: "Slack", title: "General" }],
+    }),
+  ]);
+  const created = await call(router.anchors.save, {});
+  expect(created.windows).toEqual(layout.windows);
+  expect(created.monitors).toEqual(layout.monitors);
+  expect(getAnchors).not.toHaveBeenCalled();
+  expect(save).toHaveBeenCalledTimes(1);
+});
+test("saving an existing name keeps closed apps and replaces open ones", async () => {
+  const savedAt = new Date("2020-01-01T00:00:00Z");
+  const slack = {
+    ...layout.windows[0]!,
+    id: "slack",
+    appName: "Slack",
+    title: "General",
+  };
+  const oldArc = {
+    ...layout.windows[0]!,
+    id: "arc-old",
+    appName: "Arc",
+    title: "Old",
+  };
+  getAnchors.mockImplementation(async () => [
+    new core.Anchor({
+      ...layout,
+      name: "Work Desk",
+      timestamp: savedAt,
+      windows: [slack, oldArc],
+    }),
+  ]);
+  const newArc = {
+    ...layout.windows[0]!,
+    id: "arc-new",
+    appName: "Arc",
+    title: "New",
+  };
+  const cursor = {
+    ...layout.windows[0]!,
+    id: "cursor",
+    appName: "Cursor",
+    title: "anchor",
+  };
+  capture.mockImplementationOnce(async () => ({
+    monitors: layout.monitors,
+    windows: [newArc, cursor],
+  }));
+
+  const result = await call(router.anchors.save, { name: "Work Desk" });
+
+  expect(result.name).toBe("Work Desk");
+  expect(result.windows.map((item) => `${item.appName}:${item.title}`)).toEqual(
+    ["Slack:General", "Arc:New", "Cursor:anchor"]
+  );
+  expect(result.timestamp.getTime()).toBeGreaterThan(savedAt.getTime());
+  expect(save).toHaveBeenCalledTimes(1);
+});

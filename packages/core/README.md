@@ -101,3 +101,7 @@ Native moves resolve windows using their captured title and bounds, then report 
 ## Saving an individual window
 
 `anchor.saveWindow(currentWindow, currentMonitor, savedWindow?)` updates the selected saved window or appends a new one when no saved window is supplied. It updates the referenced monitor and last-saved timestamp, preserves unrelated windows and monitors, and keeps the anchor's existing location. A stale or unrelated saved-window selection is rejected.
+
+## Saving an existing anchor
+
+`anchor.applyCapturedLayout(monitors, windows)` merges a live capture into an existing anchor. Call it when updating a saved name, then `await anchor.save()`. Windows for apps that are open are taken from the capture, including new titles. Windows for apps that are not open stay. The merged monitors include every current display, plus a saved display that matches no current display when a preserved window still uses it. A preserved window whose display is the same physical monitor takes that monitor's current id. Saving a new name stores the capture unchanged. `save()` still refreshes the anchor's location.
