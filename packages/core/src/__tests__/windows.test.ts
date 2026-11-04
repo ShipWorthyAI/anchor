@@ -4,6 +4,7 @@ import * as accessibility from "../accessibility.ts";
 import * as monitorService from "../monitors.ts";
 import type { AnchorWindow } from "../types.ts";
 import {
+  AnchorWindowSchema,
   getFallbackPosition,
   getWindows,
   matchWindowToLayout,
@@ -240,6 +241,23 @@ describe("windows", () => {
     );
   });
 
+  it("matches Device Hub windows captured under either macOS app name", async () => {
+    const saved = createWindow({
+      appName: "Device Hub",
+      title: "Reservations:8081 – iOS 26.5",
+    });
+    mockRunAppleScript.mockResolvedValueOnce(
+      mockCurrentWindowsOutput([{ ...saved, appName: "DeviceHub" }])
+    );
+
+    const [current] = await getWindows();
+    const legacy = AnchorWindowSchema.parse({ ...saved, appName: "DeviceHub" });
+    expect(matchWindowToLayout(current!, [saved], new Set())?.window).toEqual(
+      saved
+    );
+    expect(legacy.appName).toBe(saved.appName);
+  });
+
   it("moves an app System Events cannot address through Accessibility", async () => {
     const current = createWindow({
       appName: "Device Hub",
@@ -253,9 +271,12 @@ describe("windows", () => {
     );
     mockRunAppleScript
       .mockResolvedValueOnce(mockCurrentWindowsOutput([current]))
-      .mockResolvedValueOnce('error,0,-1728,Can\'t get process "Device Hub".');
+      .mockResolvedValueOnce("error,0,-1728,Device Hub has no registered PID.");
     try {
       await restoreAnchorWindows([saved]);
+      expect(mockRunAppleScript.mock.calls[1]?.[0]).toContain(
+        'bundle identifier is "com.apple.dt.Devices" and unix id is not 0'
+      );
       expect(move).toHaveBeenCalledWith("Device Hub", [
         expect.objectContaining({
           sequence: 1,

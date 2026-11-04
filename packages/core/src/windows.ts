@@ -17,7 +17,11 @@ import { writeRestoreLog } from "./restore-log.ts";
 import { clampBounds, parseCSVLine } from "./utils.ts";
 
 export const AnchorWindowSchema = z.object({
-  appName: z.string(),
+  // System Events uses the executable name, while the Accessibility fallback
+  // uses the display name. Accept both in live captures and existing anchors.
+  appName: z
+    .string()
+    .overwrite((name) => (name === "DeviceHub" ? "Device Hub" : name)),
   height: z.number(),
   id: z.string(),
   isMaximized: z.boolean(),
@@ -525,6 +529,12 @@ function generateAppWindowsScript(
   operations: WindowMoveOperation[],
   allOperations: WindowMoveOperation[]
 ): string {
+  // Resolve Device Hub by bundle ID so its saved display name can also be used
+  // when System Events registers it under the executable name.
+  const processFilter =
+    appName === "Device Hub"
+      ? 'bundle identifier is "com.apple.dt.Devices" and unix id is not 0'
+      : `name is "${escapeAppleScriptString(appName)}"`;
   const missingValues = operations.map(() => "missing value").join(", ");
   // Match against one snapshot of names, positions, and sizes. Repeating
   // Accessibility reads once per candidate per window is what makes restore slow.
@@ -633,7 +643,7 @@ function generateAppWindowsScript(
     .join("\n");
   return `
     try
-      set targetApp to first process whose name is "${escapeAppleScriptString(appName)}"
+      set targetApp to first process whose ${processFilter}
       tell targetApp
         set allWindows to windows
         set snapshotReady to false
