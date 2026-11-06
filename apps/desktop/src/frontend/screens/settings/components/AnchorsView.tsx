@@ -48,9 +48,20 @@ export function useAnchorActions() {
     },
   });
   const restoreMutation = useMutation({
-    mutationFn: async (name: string) => client.orpc.anchors.restore({ name }),
+    mutationFn: async (
+      input: Parameters<typeof client.orpc.anchors.restore>[0]
+    ) => client.orpc.anchors.restore(input),
     onError: showError,
-    onSuccess: async (anchor) => {
+    onSuccess: async (anchor, { window }) => {
+      if (window) {
+        const title = window.anchorWindow.title || "window";
+        if (anchor.adjustedWindows.length) {
+          toast.warning(`Restored ${title} at a size allowed by its app.`);
+        } else {
+          toast.success(`Restored ${title}.`);
+        }
+        return;
+      }
       if (anchor.adjustedWindows.length) {
         toast.warning(
           `Restored ${anchor.name}. ${anchor.adjustedWindows.length} window(s) kept sizes allowed by their apps.`
@@ -104,12 +115,25 @@ export function useAnchorActions() {
       await syncAnchors();
     },
   });
+  const removeWindowMutation = useMutation({
+    mutationFn: async (
+      input: Parameters<typeof client.orpc.anchors.removeWindow>[0]
+    ) => client.orpc.anchors.removeWindow(input),
+    onError: showError,
+    onSuccess: async (anchor, { anchorWindow }) => {
+      toast.success(
+        `Removed ${anchorWindow.title || "window"} from ${anchor.name}.`
+      );
+      await syncAnchors();
+    },
+  });
   const busy =
     restoreMutation.isPending ||
     saveMutation.isPending ||
     archiveMutation.isPending ||
     renameMutation.isPending ||
-    saveWindowMutation.isPending;
+    saveWindowMutation.isPending ||
+    removeWindowMutation.isPending;
   return {
     requestPermissionMutation,
     restoreMutation,
@@ -117,6 +141,7 @@ export function useAnchorActions() {
     archiveMutation,
     renameMutation,
     saveWindowMutation,
+    removeWindowMutation,
     busy,
   };
 }
@@ -137,6 +162,7 @@ export function AnchorsView() {
     archiveMutation,
     renameMutation,
     saveWindowMutation,
+    removeWindowMutation,
     busy,
   } = useAnchorActions();
   const {
@@ -234,7 +260,7 @@ export function AnchorsView() {
                 renameMutation.mutateAsync({ name, newName })
               }
               onRestore={(name) => {
-                restoreMutation.mutate(name);
+                restoreMutation.mutate({ name });
               }}
               onSave={(name) => {
                 saveMutation.mutate(name);
@@ -257,12 +283,23 @@ export function AnchorsView() {
               ? saveWindowMutation.variables?.currentWindow.id
               : undefined
           }
-          onSaveWindow={(currentWindow, anchorWindow) => {
-            saveWindowMutation.mutate({
-              name: anchorName,
-              currentWindow,
-              anchorWindow,
-            });
+          actions={{
+            save: (currentWindow, anchorWindow) => {
+              saveWindowMutation.mutate({
+                name: anchorName,
+                currentWindow,
+                anchorWindow,
+              });
+            },
+            restore: (anchorWindow, currentWindow) => {
+              restoreMutation.mutate({
+                name: anchorName,
+                window: { anchorWindow, currentWindow },
+              });
+            },
+            remove: (anchorWindow) => {
+              removeWindowMutation.mutate({ name: anchorName, anchorWindow });
+            },
           }}
         />
       )}

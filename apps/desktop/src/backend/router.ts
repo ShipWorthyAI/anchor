@@ -106,6 +106,14 @@ export const router = {
         }
         return anchor.config;
       }),
+    removeWindow: os
+      .input(z.object({ name: z.string(), anchorWindow: AnchorWindowSchema }))
+      .output(AnchorConfigSchema)
+      .handler(async ({ input }) => {
+        const anchor = await getAnchor(input.name);
+        await anchor.removeWindow(input.anchorWindow);
+        return anchor.config;
+      }),
     preview: os
       .output(AnchorConfigSchema)
       .handler(async () => new Anchor(await captureCurrentLayout()).config),
@@ -230,7 +238,17 @@ export const router = {
         path: "/anchors/{name}/restore",
         summary: "Restore windows to a saved anchor layout",
       })
-      .input(z.object({ name: z.string() }))
+      .input(
+        z.object({
+          name: z.string(),
+          window: z
+            .object({
+              anchorWindow: AnchorWindowSchema,
+              currentWindow: AnchorWindowSchema,
+            })
+            .optional(),
+        })
+      )
       .output(
         AnchorConfigSchema.extend({
           adjustedWindows: z.array(AnchorWindowSchema),
@@ -245,7 +263,7 @@ export const router = {
         }
 
         const anchor = await getAnchor(input.name);
-        const result = await anchor.restore();
+        const result = await anchor.restore(input.window);
         return { ...anchor.config, ...result };
       }),
 

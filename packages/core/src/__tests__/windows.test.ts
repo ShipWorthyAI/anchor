@@ -1482,6 +1482,32 @@ Safari,5678`;
       ).toContain("set position of w to {300, 150}");
     });
 
+    it("restores only the selected live window when the app has other windows", async () => {
+      const saved = createWindow({ x: 100 });
+      const current = { ...saved, id: `1234-${saved.title}`, x: 500 };
+      mockRunAppleScript
+        .mockResolvedValueOnce(
+          mockCurrentWindowsOutput([
+            { ...current, x: 250 },
+            current,
+            { ...current, title: "Another window", x: 900 },
+          ])
+        )
+        .mockImplementation(mockMovementOutput);
+
+      await restoreAnchorWindows([saved], { currentWindow: current });
+
+      const moves = mockRestoreLog.mock.calls
+        .map(([entry]) => entry)
+        .filter((entry) => entry.event === "window.moved");
+      expect(moves).toEqual([
+        expect.objectContaining({
+          before: expect.objectContaining({ x: current.x }),
+          target: expect.objectContaining({ x: saved.x }),
+        }),
+      ]);
+    });
+
     it("leaves listed windows within 1 percent of their saved bounds untouched", async () => {
       const saved = createWindow({
         appName: "Example App",

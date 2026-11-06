@@ -270,6 +270,31 @@ describe("anchors", () => {
     });
   });
 
+  it("removes only the selected snapshot from an existing legacy anchor file", async () => {
+    const otherWindow = { ...sampleWindow, x: 900 };
+    const anchor = new Anchor({
+      ...sampleAnchor.config,
+      name: "Home Office",
+      windows: [sampleWindow, otherWindow],
+    });
+    mockFileExists.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+
+    await anchor.removeWindow(sampleWindow);
+
+    const saved = new Anchor(lastWrittenContent);
+    expect(lastWrittenPath).toBe("/mock/home/.anchor/anchors/Home Office.json");
+    expect(saved.windows).toEqual([otherWindow]);
+    expect(saved.monitors).toEqual([sampleMonitor]);
+    expect(getCurrentLocation).not.toHaveBeenCalled();
+    expect(anchor.windows).toEqual(saved.windows);
+    await Promise.resolve(
+      expect(anchor.removeWindow(sampleWindow)).rejects.toThrow(
+        "The saved window changed"
+      )
+    );
+    expect(mockBunWrite).toHaveBeenCalledTimes(1);
+  });
+
   describe("save", () => {
     const home = {
       latitude: 30.2672,

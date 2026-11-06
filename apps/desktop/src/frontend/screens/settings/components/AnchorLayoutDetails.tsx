@@ -1,4 +1,4 @@
-import type { AnchorConfig, AnchorWindow } from "@shipworthy/anchor";
+import type { AnchorConfig } from "@shipworthy/anchor";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { useId } from "react";
@@ -18,24 +18,22 @@ import {
 } from "@/frontend/components/ui/card";
 import { Skeleton } from "@/frontend/components/ui/skeleton";
 import type { client } from "@/frontend/lib/orpc";
-import { queryUtils } from "@/frontend/lib/orpc";
+import { openAnchorInCursor, queryUtils } from "@/frontend/lib/orpc";
 import { compareWindowLayouts } from "@/shared/window-layout";
 
 import { AnchorWindowCard } from "./AnchorWindowCard";
+import type { AnchorWindowActions } from "./AnchorWindowCard";
 
 export function LayoutContents({
   anchor,
   currentLayout,
-  onSaveWindow,
+  actions,
   busy = false,
   savingWindowId,
 }: {
   anchor: AnchorConfig;
   currentLayout?: Awaited<ReturnType<typeof client.orpc.windows.current>>;
-  onSaveWindow?: (
-    currentWindow: AnchorWindow,
-    anchorWindow?: AnchorWindow
-  ) => void;
+  actions?: AnchorWindowActions;
   busy?: boolean;
   savingWindowId?: string;
 }) {
@@ -127,7 +125,7 @@ export function LayoutContents({
                     comparison={comparison}
                     anchorMonitors={anchor.monitors}
                     currentMonitors={currentLayout?.monitors}
-                    onSave={onSaveWindow}
+                    actions={actions}
                     busy={busy}
                     isSaving={
                       busy && comparison.currentWindow?.id === savingWindowId
@@ -145,15 +143,12 @@ export function LayoutContents({
 
 export function AnchorLayoutDetails({
   name,
-  onSaveWindow,
+  actions,
   busy,
   savingWindowId,
 }: {
   name: string;
-  onSaveWindow: (
-    currentWindow: AnchorWindow,
-    anchorWindow?: AnchorWindow
-  ) => void;
+  actions: Omit<AnchorWindowActions, "openInCursor">;
   busy: boolean;
   savingWindowId?: string;
 }) {
@@ -186,9 +181,12 @@ export function AnchorLayoutDetails({
       )}
       <LayoutContents
         anchor={data}
-        currentLayout={current.data}
-        onSaveWindow={onSaveWindow}
-        busy={busy || current.isError}
+        currentLayout={current.isError ? undefined : current.data}
+        actions={{
+          ...actions,
+          openInCursor: async () => openAnchorInCursor(data.name),
+        }}
+        busy={busy}
         savingWindowId={savingWindowId}
       />
     </>

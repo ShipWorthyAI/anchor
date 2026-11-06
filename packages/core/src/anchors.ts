@@ -152,6 +152,16 @@ export class Anchor {
     return save(this.id, this.toString());
   }
 
+  #findSavedWindowIndex(snapshot: AnchorWindow) {
+    return this.windows.findIndex(
+      (window) =>
+        window.id === snapshot.id &&
+        window.appName === snapshot.appName &&
+        window.title === snapshot.title &&
+        hashWindow(window) === hashWindow(snapshot)
+    );
+  }
+
   public async saveWindow(
     currentWindow: AnchorWindow,
     monitor: AnchorMonitor,
@@ -169,15 +179,7 @@ export class Anchor {
         "The selected current window does not match the saved window"
       );
     }
-    const index = anchorWindow
-      ? this.windows.findIndex(
-          (window) =>
-            window.id === anchorWindow.id &&
-            window.appName === anchorWindow.appName &&
-            window.title === anchorWindow.title &&
-            hashWindow(window) === hashWindow(anchorWindow)
-        )
-      : -1;
+    const index = anchorWindow ? this.#findSavedWindowIndex(anchorWindow) : -1;
     if (anchorWindow && index === -1) {
       throw new Error(
         "The saved window changed. Refresh the anchor and try again"
@@ -204,6 +206,25 @@ export class Anchor {
     await save(this.id, this.toString());
   }
 
+  public async removeWindow(snapshot: AnchorWindow) {
+    const index = this.#findSavedWindowIndex(snapshot);
+    if (index === -1) {
+      throw new Error(
+        "The saved window changed. Refresh the anchor and try again"
+      );
+    }
+
+    const windows = this.windows.toSpliced(index, 1);
+    const timestamp = new Date();
+    const filePath = await getFilePath(this.name);
+    await Bun.write(
+      filePath,
+      AnchorConfigCodec.encode({ ...this.config, windows, timestamp })
+    );
+    this.windows = windows;
+    this.timestamp = timestamp;
+  }
+
   public async rename(newName: string) {
     const name = newName.trim();
     if (!name) {
@@ -228,10 +249,33 @@ export class Anchor {
     }
   }
 
-  public async restore() {
-    return restoreAnchorWindows(this.windows, {
+  public async restore(selection?: {
+    anchorWindow: AnchorWindow;
+    currentWindow: AnchorWindow;
+  }) {
+    let { windows } = this;
+    if (selection) {
+      const savedWindow =
+        windows[this.#findSavedWindowIndex(selection.anchorWindow)];
+      if (!savedWindow) {
+        throw new Error(
+          "The saved window changed. Refresh the anchor and try again"
+        );
+      }
+      if (
+        savedWindow.appName !== selection.currentWindow.appName ||
+        savedWindow.title !== selection.currentWindow.title
+      ) {
+        throw new Error(
+          "The selected current window does not match the saved window"
+        );
+      }
+      windows = [savedWindow];
+    }
+    return restoreAnchorWindows(windows, {
       anchorName: this.name,
       savedMonitors: this.monitors,
+      currentWindow: selection?.currentWindow,
     });
   }
 

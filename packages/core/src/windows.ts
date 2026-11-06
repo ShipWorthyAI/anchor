@@ -994,6 +994,28 @@ async function executeRestorePhase(
   }
 }
 
+/**
+ * Creates a deterministic hash from window properties.
+ * This is used to quickly identify if the window configuration has changed.
+ */
+export function hashWindow(window: AnchorWindow): string {
+  return Bun.hash
+    .xxHash32(
+      JSON.stringify({
+        appName: window.appName,
+        height: window.height,
+        isMaximized: window.isMaximized,
+        isMinimized: window.isMinimized,
+        isVisible: window.isVisible,
+        monitorId: window.monitorId,
+        width: window.width,
+        x: window.x,
+        y: window.y,
+      })
+    )
+    .toString(16);
+}
+
 export interface restoreAnchorWindowsOptions {
   /** Anchor name recorded in restore diagnostics. */
   anchorName?: string;
@@ -1001,6 +1023,29 @@ export interface restoreAnchorWindowsOptions {
   savedMonitors?: AnchorMonitor[];
   /** Run apps in parallel within each restore phase. Defaults to true. */
   parallel?: boolean;
+  /** Restrict restoration to this live window. */
+  currentWindow?: AnchorWindow;
+}
+
+function selectCurrentWindow(windows: AnchorWindow[], snapshot: AnchorWindow) {
+  const candidates = windows.filter(
+    (window) =>
+      window.id === snapshot.id &&
+      window.appName === snapshot.appName &&
+      window.title === snapshot.title
+  );
+  const matches =
+    candidates.length === 1
+      ? candidates
+      : candidates.filter(
+          (window) => hashWindow(window) === hashWindow(snapshot)
+        );
+  if (matches.length !== 1) {
+    throw new Error(
+      "The selected window is no longer available or is ambiguous. Refresh and try again."
+    );
+  }
+  return matches;
 }
 
 /** Move unlisted windows to their app's common bounds, then restore listed
@@ -1027,8 +1072,11 @@ export async function restoreAnchorWindows(
       return { adjustedWindows: [] as AnchorWindow[] };
     }
     const monitorsPromise = getMonitors();
-    const currentWindows = await getWindows(monitorsPromise);
+    const liveWindows = await getWindows(monitorsPromise);
     const monitors = await monitorsPromise;
+    const currentWindows = options.currentWindow
+      ? selectCurrentWindow(liveWindows, options.currentWindow)
+      : liveWindows;
     const windowMonitors = toWindowCoordinates(monitors);
     await record("restore.snapshot", {
       monitors: windowMonitors,
@@ -1086,28 +1134,6 @@ export async function restoreAnchorWindows(
     });
     throw error;
   }
-}
-
-/**
- * Creates a deterministic hash from window properties.
- * This is used to quickly identify if the window configuration has changed.
- */
-export function hashWindow(window: AnchorWindow): string {
-  return Bun.hash
-    .xxHash32(
-      JSON.stringify({
-        appName: window.appName,
-        height: window.height,
-        isMaximized: window.isMaximized,
-        isMinimized: window.isMinimized,
-        isVisible: window.isVisible,
-        monitorId: window.monitorId,
-        width: window.width,
-        x: window.x,
-        y: window.y,
-      })
-    )
-    .toString(16);
 }
 
 // Compare two window anchors based on their properties (excluding id and title)

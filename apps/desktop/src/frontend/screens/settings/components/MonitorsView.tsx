@@ -181,7 +181,7 @@ export function MonitorsView() {
                             renameMutation.mutateAsync({ name, newName })
                           }
                           onRestore={(name) => {
-                            restoreMutation.mutate(name);
+                            restoreMutation.mutate({ name });
                           }}
                           onSave={(name) => {
                             saveMutation.mutate(name);

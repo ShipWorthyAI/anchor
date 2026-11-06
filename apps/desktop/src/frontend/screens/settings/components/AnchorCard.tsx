@@ -7,7 +7,6 @@ import {
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
 
 import { Badge } from "@/frontend/components/ui/badge";
 import { Button } from "@/frontend/components/ui/button";
@@ -27,7 +26,7 @@ import {
   DropdownMenuTrigger,
 } from "@/frontend/components/ui/dropdown-menu";
 import { Input } from "@/frontend/components/ui/input";
-import { client, queryUtils } from "@/frontend/lib/orpc";
+import { client, openAnchorInCursor, queryUtils } from "@/frontend/lib/orpc";
 
 export function AnchorCard({
   anchor,
@@ -164,19 +163,7 @@ export function AnchorCard({
               <DropdownMenuGroup>
                 <DropdownMenuItem
                   disabled={busy}
-                  onSelect={async () => {
-                    try {
-                      await client.orpc.anchors.openInCursor({
-                        name: anchor.name,
-                      });
-                    } catch (error) {
-                      toast.error(
-                        error instanceof Error
-                          ? error.message
-                          : "Unable to open anchor in Cursor."
-                      );
-                    }
-                  }}
+                  onSelect={async () => openAnchorInCursor(anchor.name)}
                 >
                   <CodeIcon />
                   Open in Cursor

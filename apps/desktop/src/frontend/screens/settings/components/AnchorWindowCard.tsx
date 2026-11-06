@@ -1,5 +1,11 @@
 import type { AnchorMonitor, AnchorWindow } from "@shipworthy/anchor";
-import { SaveIcon } from "lucide-react";
+import {
+  CodeIcon,
+  ExpandIcon,
+  MoreVerticalIcon,
+  SaveIcon,
+  Trash2,
+} from "lucide-react";
 
 import { Badge } from "@/frontend/components/ui/badge";
 import { Button } from "@/frontend/components/ui/button";
@@ -11,6 +17,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/frontend/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/frontend/components/ui/dropdown-menu";
 import type { compareWindowLayouts } from "@/shared/window-layout";
 import { sameMonitorConfig, sameWindowConfig } from "@/shared/window-layout";
 
@@ -52,22 +65,31 @@ function MonitorCells({
   );
 }
 
+export interface AnchorWindowActions {
+  save: (currentWindow: AnchorWindow, anchorWindow?: AnchorWindow) => void;
+  restore: (anchorWindow: AnchorWindow, currentWindow: AnchorWindow) => void;
+  openInCursor: () => Promise<void>;
+  remove: (anchorWindow: AnchorWindow) => void;
+}
+
 export function AnchorWindowCard({
   comparison,
   anchorMonitors,
   currentMonitors,
-  onSave,
+  actions,
   busy,
   isSaving,
 }: {
   comparison: ReturnType<typeof compareWindowLayouts>[number];
   anchorMonitors: AnchorMonitor[];
   currentMonitors?: AnchorMonitor[];
-  onSave?: (currentWindow: AnchorWindow, anchorWindow?: AnchorWindow) => void;
+  actions?: AnchorWindowActions;
   busy: boolean;
   isSaving: boolean;
 }) {
   const { window, anchorWindow, currentWindow } = comparison;
+  const title = window.title || "Untitled window";
+  const label = `${window.appName}: ${title}`;
   const savedMonitor = anchorMonitors.find(
     (monitor) => monitor.id === anchorWindow?.monitorId
   );
@@ -82,23 +104,74 @@ export function AnchorWindowCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{window.title || "Untitled window"}</CardTitle>
+        <CardTitle className="min-w-0 wrap-break-word">{title}</CardTitle>
         <CardDescription>{window.appName}</CardDescription>
-        {changed && onSave && (
-          <CardAction>
+        {actions && (
+          <CardAction className="flex items-center gap-1">
+            {changed && (
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={`Save ${label}`}
+                disabled={busy}
+                onClick={() => {
+                  actions.save(currentWindow, anchorWindow);
+                }}
+                title="Save this window's current monitor, position, size, and state"
+              >
+                <SaveIcon data-icon="inline-start" />
+                {isSaving ? "Saving…" : "Save"}
+              </Button>
+            )}
             <Button
-              variant="outline"
-              size="sm"
-              aria-label={`Save ${window.appName}: ${window.title || "Untitled window"}`}
-              disabled={busy}
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Restore ${label}`}
+              title="Restore this window's saved layout"
+              disabled={busy || !anchorWindow || !currentWindow}
               onClick={() => {
-                onSave(currentWindow, anchorWindow);
+                if (anchorWindow && currentWindow) {
+                  actions.restore(anchorWindow, currentWindow);
+                }
               }}
-              title="Save this window's current monitor, position, size, and state"
             >
-              <SaveIcon data-icon="inline-start" />
-              {isSaving ? "Saving…" : "Save"}
+              <ExpandIcon />
             </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`More options for ${label}`}
+                  title="More options"
+                  disabled={busy}
+                >
+                  <MoreVerticalIcon />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuGroup>
+                  <DropdownMenuItem
+                    onSelect={async () => actions.openInCursor()}
+                  >
+                    <CodeIcon />
+                    Open in Cursor
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    variant="destructive"
+                    disabled={!anchorWindow}
+                    onSelect={() => {
+                      if (anchorWindow) {
+                        actions.remove(anchorWindow);
+                      }
+                    }}
+                  >
+                    <Trash2 />
+                    Remove
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </CardAction>
         )}
       </CardHeader>
