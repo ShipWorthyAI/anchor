@@ -1,0 +1,42 @@
+amends "package://github.com/jdx/hk/releases/download/v2.11.1/hk@2.11.1#/Config.pkl"
+
+import "package://github.com/jdx/hk/releases/download/v2.11.1/hk@2.11.1#/Builtins.pkl"
+
+hooks {
+  ["pre-commit"] {
+    fix = true
+    stage = true
+    stash = "git"
+  }
+}
+
+// Shared by pre-commit, check, and fix.
+steps {
+  ["oxlint"] = Builtins.ox_lint
+  ["oxfmt"] = (Builtins.oxfmt) {
+    depends = "oxlint"
+  }
+  ["cargo-fmt"] = Builtins.cargo_fmt
+  ["cargo-clippy"] = (Builtins.cargo_clippy) {
+    glob = List("**/*.rs", "**/Cargo.toml", "**/Cargo.lock")
+    // Check this Cargo workspace once, including when its manifests change.
+    workspace_indicator = null
+    check = "cargo clippy --workspace --all-targets --locked --quiet -- -D warnings"
+    fix =
+      "cargo clippy --workspace --all-targets --locked --fix --allow-dirty --allow-staged --quiet -- -D warnings"
+    depends = "cargo-fmt"
+    exclusive = true
+  }
+  ["taplo"] = Builtins.taplo
+  ["jactionlint"] = Builtins.jactionlint
+  ["pkl"] = Builtins.pkl
+  ["pkl-format"] = Builtins.pkl_format
+  ["check-merge-conflict"] = Builtins.check_merge_conflict
+  ["check-case-conflict"] = Builtins.check_case_conflict
+  ["detect-private-key"] = Builtins.detect_private_key
+  ["trailing-whitespace"] = (Builtins.trailing_whitespace) {
+    // Oxfmt handles Markdown, where two trailing spaces are a hard line break.
+    exclude = List("**/*.md", "**/*.markdown", "**/*.mdx")
+  }
+  ["newlines"] = Builtins.newlines
+}

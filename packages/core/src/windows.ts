@@ -221,7 +221,7 @@ const GET_PROCESSES = `
 tell application "System Events"
   set outputLines to {}
   set allProcs to every process whose background only is false
-  
+
   repeat with proc in allProcs
     try
       set procName to name of proc
@@ -232,11 +232,11 @@ tell application "System Events"
       end if
     end try
   end repeat
-  
+
   set AppleScript's text item delimiters to "\\n"
   set output to outputLines as string
   set AppleScript's text item delimiters to ""
-  
+
   return output
 end tell
   `;

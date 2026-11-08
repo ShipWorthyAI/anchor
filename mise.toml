@@ -1,7 +1,14 @@
 [tools]
 bun = "latest"
+hk = "2.11.1"
+jactionlint = "2.5.0"
 node = "24"
+pkl = "0.33.0"
 rust = "stable"
+taplo = "0.10.0"
+
+[env]
+_.path = ["node_modules/.bin"]
 
 [tasks]
 setup = { description = "Install dependencies and build the Rust workspace", run = "bun run setup" }

@@ -24,7 +24,9 @@ anchor/
 ├── packages/
 │   ├── cli/              # @shipworthy/anchor-cli - CLI tool
 │   └── core/             # @shipworthy/anchor - Core SDK
-├── biome.json            # Linting & formatting config
+├── hk.pkl                # Git hooks and shared checks
+├── oxlint.config.ts      # Ultracite lint rules and TypeScript checking
+├── oxfmt.config.ts       # Ultracite formatting rules
 ├── turbo.json            # Turborepo config
 └── package.json          # Root workspace config
 ```
@@ -49,6 +51,12 @@ mise run setup
 ```
 
 Run `mise tasks` to list the available project tasks, including `dev`, `build`, `check`, and `test`.
+
+`bun install` installs the repository's [hk](https://hk.jdx.dev) pre-commit hook through mise. When upgrading an existing checkout, run `bunx lefthook@2.2.2 uninstall` once before installing dependencies to remove the old hook.
+
+The hook checks staged files, applies fixes, and stages the results while preserving unstaged changes. It uses hk's built-ins for Oxlint and Oxfmt with the existing Ultracite presets, Cargo formatting and Clippy, TOML validation, GitHub Actions linting, Pkl validation and formatting, and file hygiene checks (merge markers, case conflicts, private keys, trailing whitespace, and final newlines). Rust checks require macOS for the desktop crate; CI runs the same checks on macOS.
+
+Run `mise run check` to check the whole repository or `mise run fix` to apply fixes. Use `mise exec -- hk check path/to/file` to check specific files and `mise exec -- hk run pre-commit --plan` to preview the hook.
 
 ### 3. Build All Packages
 
