@@ -1,3 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["apps/desktop/crates/tauri"]
+
+[profile.dev]
+# Keep file/line backtraces without full type and variable debug information.
+debug = "line-tables-only"
+incremental = true

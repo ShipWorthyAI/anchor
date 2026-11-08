@@ -270,6 +270,14 @@ The old entry can remain visibly enabled while macOS rejects the new signature; 
 
 Saving with no Accessibility grant used to write an empty `windows: []` layout. Save now refuses that and opens Accessibility settings instead.
 
+## Rust build cache
+
+Development builds keep incremental compilation enabled for fast rebuilds and use `line-tables-only` debug information to reduce disk usage. Backtraces retain file names and line numbers, but Rust debugger inspection of types and variables requires full debug information. To build with full debug information, run `CARGO_PROFILE_DEV_DEBUG=2 cargo build`. Switching debug settings rebuilds affected crates and can leave additional artifacts in `target`.
+
+After installing or copying a release build out of `target`, run `mise run clean-release` to remove release binaries, dependency artifacts, and packaged apps/DMGs while keeping the development cache. This leaves the installed copy in `/Applications` intact; the next release build must recompile.
+
+Dependency and toolchain changes can still accumulate obsolete artifacts. Use `cargo clean` occasionally when reclaiming disk space matters more than the next development build's speed. The cache has no size limit configured.
+
 ## Troubleshooting
 
 ### "Permission denied" or "assistive access" errors

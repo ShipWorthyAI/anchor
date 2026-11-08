@@ -11,3 +11,4 @@ check = { description = "Check linting and formatting", run = "bun run check" }
 fix = { description = "Fix linting and formatting", run = "bun run fix" }
 test = { description = "Run workspace tests", run = "bun run test" }
 clean = { description = "Remove build artifacts", run = "bun run clean" }
+clean-release = { description = "Remove Rust release artifacts while keeping the development cache", run = "cargo clean --release" }
