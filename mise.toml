@@ -14,6 +14,7 @@ _.path = ["node_modules/.bin"]
 setup = { description = "Install dependencies and build the Rust workspace", run = "bun run setup" }
 dev = { description = "Start development servers", run = "bun run dev" }
 build = { description = "Build all packages", run = "bun run build" }
+install-desktop = { description = "Build and install the desktop app, then remove the Rust build cache", run = "bash scripts/install-desktop.sh" }
 check = { description = "Check linting and formatting", run = "bun run check" }
 fix = { description = "Fix linting and formatting", run = "bun run fix" }
 test = { description = "Run workspace tests", run = "bun run test" }

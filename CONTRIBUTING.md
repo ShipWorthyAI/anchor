@@ -282,9 +282,19 @@ Saving with no Accessibility grant used to write an empty `windows: []` layout. 
 
 Development builds keep incremental compilation enabled for fast rebuilds and use `line-tables-only` debug information to reduce disk usage. Backtraces retain file names and line numbers, but Rust debugger inspection of types and variables requires full debug information. To build with full debug information, run `CARGO_PROFILE_DEV_DEBUG=2 cargo build`. Switching debug settings rebuilds affected crates and can leave additional artifacts in `target`.
 
-After installing or copying a release build out of `target`, run `mise run clean-release` to remove release binaries, dependency artifacts, and packaged apps/DMGs while keeping the development cache. This leaves the installed copy in `/Applications` intact; the next release build must recompile.
+For local build-and-install updates, quit Anchor and run from the repo root:
 
-Dependency and toolchain changes can still accumulate obsolete artifacts. Use `cargo clean` occasionally when reclaiming disk space matters more than the next development build's speed. The cache has no size limit configured.
+```bash
+mise run install-desktop
+```
+
+This builds the signed desktop app and installs it into `/Applications/anchor.app`, then automatically removes the checkout's entire `target` directory, including debug and release caches and packaged apps/DMGs. The installed app is independent of that directory. Open Anchor again after installation. Use `ANCHOR_INSTALL_DIR="$HOME/Applications" mise run install-desktop` to install into your user Applications folder instead; the destination directory must already exist.
+
+The installer refuses to replace a running Anchor instance, stages and verifies the signed bundle before replacing it, and restores the previous app if final verification fails. Build or installation failures keep the Rust artifacts for troubleshooting. Avoid running development builds or checks concurrently with installation. Clearing the cache trades disk space for a full Rust recompile on the next build or check.
+
+Ordinary `bun run build` keeps its output so it can still be packaged, copied, or inspected. After manually copying a release build out of `target`, use `mise run clean-release` to remove only release artifacts while keeping the development cache, or `cargo clean` to remove both caches.
+
+Development builds, checks, and dependency or toolchain changes can still accumulate artifacts between installations. The cache has no size limit configured; `cargo clean` reclaims that space whenever needed.
 
 ## Troubleshooting
 

@@ -5,7 +5,7 @@
     "build": {
       "dependsOn": ["^build"],
       "cache": false,
-      "passThroughEnv": ["APPLE_SIGNING_IDENTITY"]
+      "passThroughEnv": ["APPLE_SIGNING_IDENTITY", "CARGO_TARGET_DIR"]
     },
     "dev": {
       "cache": false,
