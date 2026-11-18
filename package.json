@@ -7,7 +7,7 @@
   ],
   "type": "module",
   "scripts": {
-    "setup": "bun install && cargo build",
+    "setup": "mise run setup",
     "dev": "turbo run dev",
     "build": "turbo run build",
     "check": "mise exec -- hk check --all",
@@ -16,7 +16,7 @@
     "test": "turbo run test",
     "changeset": "changeset",
     "anchor": "bun run ./packages/cli/src/index.ts",
-    "prepare": "mise exec -- hk install --mise"
+    "prepare": "mise exec --no-deps -- hk install --mise"
   },
   "devDependencies": {
     "@changesets/cli": "^3.0.3",

@@ -1,0 +1,20 @@
+[bootstrap.packages]
+"apt:build-essential" = "latest"
+"apt:curl" = "latest"
+"apt:file" = "latest"
+"apt:libayatana-appindicator3-dev" = "latest"
+"apt:librsvg2-dev" = "latest"
+"apt:libssl-dev" = "latest"
+"apt:libwebkit2gtk-4.1-dev" = "latest"
+"apt:libxdo-dev" = "latest"
+"apt:pkg-config" = "latest"
+"apt:wget" = "latest"
+
+[bootstrap.hooks.pre-packages]
+run = '''
+if [ -x /usr/local/bin/cloud-agent-packages ]; then
+  # Forward the active profiles so the helper reads the same package declarations.
+  mise -E {{ mise_env | join(sep=",") | quote }} exec --no-deps bun -- bun {{ config_root | quote }}/scripts/codex-cloud-packages.ts
+fi
+'''
+run_windows = ""

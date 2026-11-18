@@ -1,5 +1,6 @@
 use tauri::image::Image;
 use tauri::tray::TrayIconBuilder;
+#[cfg(target_os = "macos")]
 use tauri::Manager;
 
 /// Hide from the Dock and Cmd+Tab while keeping the tray icon.

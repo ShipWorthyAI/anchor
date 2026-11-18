@@ -11,11 +11,15 @@ describe("applescript", () => {
       expect(typeof runAppleScript).toBe("function");
     });
 
-    it("should return a promise", () => {
-      // We can't test the actual execution in unit tests due to mocking
-      // but we can verify the function returns a promise-like object
+    it("should return a promise", async () => {
       const result = runAppleScript('return ""');
       expect(result).toBeInstanceOf(Promise);
+      await result.catch((error: unknown) => {
+        if (!(error instanceof Error) || process.platform === "darwin") {
+          throw error;
+        }
+        expect(error.message).toContain("command not found: osascript");
+      });
     });
   });
 

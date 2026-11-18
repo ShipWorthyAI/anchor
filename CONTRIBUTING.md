@@ -4,14 +4,7 @@ Thank you for your interest in contributing to Anchor! This guide will help you 
 
 ## Prerequisites
 
-Before you begin, ensure you have the following installed:
-
-| Requirement | Version | Notes |
-| --- | --- | --- |
-| macOS | 13+ | Required for window management APIs |
-| Bun | See `mise.toml` | Package manager and runtime ([install](https://bun.sh)) |
-| Node.js | 24+ | For compatibility with some tooling |
-| Rust | 1.90+ | Required for the desktop app ([install](https://rustup.rs)) |
+Install [mise](https://mise.jdx.dev/installing-mise.html) on `PATH`. Mise supplies Bun, Node.js, Rust, and the project tools. Live window management and signed app bundles require macOS 13 or later. On macOS, install the Xcode command line tools for native compilation. Debian and Ubuntu can build the desktop crate and run the test and lint suites.
 
 ## Project Structure
 
@@ -42,21 +35,21 @@ cd anchor
 
 ### 2. Install Tools and Dependencies
 
-Use [mise](https://mise.jdx.dev) to install the tools configured in `mise.toml`:
+On a workstation with the platform libraries installed, run `mise run setup` from the repository root. For Codex Cloud, select the `cloud` profile in the environment's **Install script** with mise on `PATH`.
 
 ```bash
-mise trust
-mise install
-mise run setup
+mise -E cloud trust && mise -E cloud bootstrap --yes --only packages,tools,task
 ```
 
-Run `mise tasks` to list the available project tasks, including `dev`, `build`, `check`, and `test`.
+If the Cloud image needs mise itself, install the tested version with `curl -fsSL https://mise.run | MISE_VERSION=2026.11.8 sh` and include `$HOME/.local/bin` on `PATH` for setup and subsequent tasks.
+
+`mise.cloud.toml` declares the Linux system packages and uses the Codex package helper when available. Both environments use `mise.toml` for the locked tools, frozen Bun install, Cargo dependencies, Tauri sidecar, and Rust build. Run `mise deps` to refresh project dependencies after a checkout or lockfile change. Use `mise deps install --dry-run` to see what would run.
 
 `bun install` installs the repository's [hk](https://hk.jdx.dev) pre-commit hook through mise. When upgrading an existing checkout, run `bunx lefthook@2.2.2 uninstall` once before installing dependencies to remove the old hook.
 
-The hook checks staged files, applies fixes, and stages the results while preserving unstaged changes. It uses hk's built-ins for Oxlint and Oxfmt with the existing Ultracite presets, Cargo formatting and Clippy, TOML validation, GitHub Actions linting, Pkl validation and formatting, and file hygiene checks (merge markers, case conflicts, private keys, trailing whitespace, and final newlines). Rust checks require macOS for the desktop crate; CI runs the same checks on macOS.
+The hook checks staged files, applies fixes, and stages the results while preserving unstaged changes. It uses hk's built-ins for Oxlint and Oxfmt with the existing Ultracite presets, Cargo formatting and Clippy, TOML validation, GitHub Actions linting with JActionlint and ShellCheck, Pkl validation and formatting, and file hygiene checks (merge markers, case conflicts, private keys, trailing whitespace, and final newlines).
 
-Run `mise run check` to check the whole repository or `mise run fix` to apply fixes. Use `mise exec -- hk check path/to/file` to check specific files and `mise exec -- hk run pre-commit --plan` to preview the hook.
+Run `mise run test` for core and desktop unit tests, `mise run check` to check the whole repository, or `mise run fix` to apply fixes. Use `mise exec -- hk check path/to/file` to check specific files and `mise exec -- hk run pre-commit --plan` to preview the hook.
 
 ### 3. Build All Packages
 
@@ -80,24 +73,13 @@ bun anchor remove <name>
 
 ### Running the Desktop App
 
-From the `apps/desktop` directory:
+The full desktop app runs on macOS. Start it from the repository root.
 
 ```bash
-cd apps/desktop
-
-# Start the development server (frontend only)
-bun dev
-
-# To run the full Tauri app in dev mode, use:
-cd crates/tauri
-cargo tauri dev
+mise run dev
 ```
 
-> **Note:** Running the Tauri app requires Rust and the Tauri CLI. Install with:
->
-> ```bash
-> cargo install tauri-cli
-> ```
+To serve the frontend on its own, use `mise exec -- bun run --cwd apps/desktop dev.frontend`.
 
 ## Available Scripts
 
@@ -304,14 +286,10 @@ See [macOS Permissions](#macos-permissions) above.
 
 ### Build failures in the desktop app
 
-Ensure Rust and Tauri CLI are installed:
+Run `mise run setup` to rebuild the workspace locally. In Codex Cloud, rerun the profile's bootstrap to restore the system packages as well.
 
 ```bash
-# Install Rust
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-
-# Install Tauri CLI
-cargo install tauri-cli
+mise -E cloud bootstrap --yes --only packages,tools,task
 ```
 
 ### Bun version mismatch
