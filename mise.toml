@@ -3,10 +3,10 @@ experimental = true # Required for mise deps.
 
 [tools]
 bun = "latest"
-hk = "2.11.1"
-jactionlint = "2.5.0"
+hk = "2.14.0"
+jactionlint = "2.6.0"
 node = "24"
-pkl = "0.33.0"
+pkl = "0.33.1"
 rust = "stable"
 shellcheck = "0.11.0"
 taplo = "0.10.0"

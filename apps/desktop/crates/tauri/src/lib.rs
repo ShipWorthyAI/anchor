@@ -98,8 +98,7 @@ pub fn run() {
             }
 
             TrayIconBuilder::with_id("anchor-desktop")
-                .icon(menubar_icon()?)
-                .icon_as_template(true)
+                .icon_templated(menubar_icon()?)
                 .tooltip("Anchor")
                 .build(app)?;
 

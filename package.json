@@ -29,22 +29,22 @@
     "prepare": "mise exec --no-deps -- hk install --mise"
   },
   "devDependencies": {
-    "@changesets/cli": "^3.0.3",
-    "@changesets/config": "^4.0.1",
-    "@types/bun": "1.4.4",
-    "@types/node": "^26.6.6",
-    "oxfmt": "0.77.0",
-    "oxlint": "1.92.0",
-    "oxlint-tsgolint": "7.0.2006",
-    "turbo": "2.11.10",
-    "typescript": "^7.0.2",
-    "ultracite": "8.1.1"
+    "@changesets/cli": "3.1.0",
+    "@changesets/config": "4.1.0",
+    "@types/bun": "1.4.5",
+    "@types/node": "26.6.11",
+    "oxfmt": "0.80.0",
+    "oxlint": "1.95.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "turbo": "2.11.13",
+    "typescript": "7.0.2",
+    "ultracite": "8.3.1"
   },
   "overrides": {
-    "@orpc/client": "1.16.2"
+    "@orpc/client": "1.16.6"
   },
   "engines": {
     "node": ">=24"
   },
-  "packageManager": "bun@1.4.4"
+  "packageManager": "bun@1.4.5"
 }
