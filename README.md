@@ -1,4 +1,24 @@
-# Anchor ⚓️ – macOS Window Layout Manager
+<p align="center">
+  <img src="./apps/desktop/assets/icons/anchor.png" alt="Anchor Icon" width="128" height="128" />
+</p>
+
+<h1 align="center">Anchor</h1>
+
+<p align="center">
+  <strong>macOS Window Layout Manager</strong>
+</p>
+
+<p align="center">
+  <a href="#features">Features</a> •
+  <a href="#installation">Installation</a> •
+  <a href="#usage">Usage</a> •
+  <a href="#requirements">Requirements</a> •
+  <a href="./CONTRIBUTING.md">Contributing</a>
+</p>
+
+---
+
+## Overview
 
 Anchor is a **developer-friendly CLI, SDK, and Desktop App** that lets you save, list, and restore window layouts on macOS. Whether you regularly switch between a laptop screen and a multi-monitor desk setup, or you simply want to script your ideal workspace, Anchor keeps your windows exactly where you want them.
 
