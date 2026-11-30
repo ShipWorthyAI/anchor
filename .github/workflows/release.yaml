@@ -76,9 +76,10 @@ jobs:
         id: changesets
         uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1
         with:
-          publish: 'bun --filter "@shipworthy/anchor" publish && bun --filter "@shipworthy/anchor-cli" publish'
+          publish: bun run scripts/publish-npm.ts
           commit: "ci: release packages"
           title: "ci: release packages"
+          createGithubReleases: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
