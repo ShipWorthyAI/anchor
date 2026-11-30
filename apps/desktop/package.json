@@ -1,6 +1,6 @@
 {
   "name": "anchor-desktop",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Anchor macOS menu bar app for managing window layouts",
   "homepage": "https://github.com/ShipWorthyAI/anchor#readme",

@@ -1,5 +1,11 @@
 # @shipworthy/anchor
 
+## 0.2.1
+
+### Patch Changes
+
+- Upgrade Bun to 1.4.5, update runtime and Rust/Tauri dependencies, and include the signed Packslip bundle in immutable GitHub Releases.
+
 ## 0.2.0
 
 ### Minor Changes
