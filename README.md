@@ -24,23 +24,47 @@ The menubar **Save…** action updates the anchor when exactly one matches your 
 
 ## Installation
 
-### CLI via Homebrew (Recommended)
+### mise (Recommended)
 
-Install the standalone macOS (Apple Silicon) binary via Homebrew:
+Install the standalone macOS (Apple Silicon) CLI and/or signed Desktop App (`Anchor.app`) with [mise](https://mise.jdx.dev/bootstrap/packages/brew.html#homebrew-formulae-brew) — no Homebrew installation required:
 
 ```bash
-brew install shipworthyai/tap/anchor
+# CLI
+mise bootstrap packages use -g brew:shipworthyai/tap/anchor
+
+# Desktop app (Anchor.app)
+mise bootstrap packages use -g brew-cask:shipworthyai/tap/anchor
 ```
 
-### CLI via Packslip
+Or declare them in `~/.config/mise/config.toml` and run `mise bootstrap packages apply`:
 
-Install with a signed keyless Sigstore bundle and GitHub build provenance via [Packslip](https://packslip.dev):
+```toml
+[bootstrap.packages]
+"brew:shipworthyai/tap/anchor" = "latest"
+"brew-cask:shipworthyai/tap/anchor" = { os = "macos" }
+```
+
+### Packslip (CLI)
+
+Install the CLI with a signed keyless Sigstore bundle and GitHub build provenance via [Packslip](https://packslip.dev):
 
 ```bash
 packslip install github.com/ShipWorthyAI/anchor --pin ps1_olamsypkg57ghog7slrrmqou3y
 ```
 
-### CLI via Bun
+### Homebrew
+
+Install via the [ShipWorthyAI Homebrew tap](https://github.com/ShipWorthyAI/homebrew-tap):
+
+```bash
+# CLI
+brew install --formula shipworthyai/tap/anchor
+
+# Desktop app (Anchor.app)
+brew install --cask shipworthyai/tap/anchor
+```
+
+### Bun (CLI)
 
 Requires [Bun](https://bun.sh) on macOS:
 
@@ -48,7 +72,7 @@ Requires [Bun](https://bun.sh) on macOS:
 bun install -g @shipworthy/anchor-cli
 ```
 
-### Desktop App
+### Manual Desktop App Download / Build from Source
 
 Download the latest signed and notarized `.dmg` from the [GitHub Releases](https://github.com/ShipWorthyAI/anchor/releases) page, or build and install `Anchor.app` locally from source:
 

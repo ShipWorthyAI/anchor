@@ -107,6 +107,8 @@ jobs:
     if: needs.publish.outputs.published == 'true'
     permissions:
       contents: read
+    outputs:
+      dmg_built: ${{ steps.apple_signing.outputs.enabled }}
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -374,7 +376,7 @@ jobs:
     name: Update Homebrew Tap
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [publish, github-release]
+    needs: [publish, build-release-artifacts, github-release]
     if: needs.publish.outputs.published == 'true'
     permissions:
       contents: read
@@ -397,4 +399,26 @@ jobs:
             --field tag="$TAG" \
             --field repository="$GITHUB_REPOSITORY" \
             --field macos_artifact=anchor-darwin-arm64.tar.gz \
+            --field request_id="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+      - name: Dispatch Homebrew tap cask update
+        if: needs.build-release-artifacts.outputs.dmg_built == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG: ${{ needs.publish.outputs.tag }}
+          VERSION: ${{ needs.publish.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${GH_TOKEN:-}" ]]; then
+            echo "::error::HOMEBREW_TAP_TOKEN secret is not configured; cannot dispatch ShipWorthyAI/homebrew-tap cask update."
+            exit 1
+          fi
+          gh workflow run update-cask.yml \
+            --repo ShipWorthyAI/homebrew-tap \
+            --ref main \
+            --field cask=anchor \
+            --field tag="$TAG" \
+            --field repository="$GITHUB_REPOSITORY" \
+            --field artifact="Anchor-${VERSION}-darwin-arm64.dmg" \
             --field request_id="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"

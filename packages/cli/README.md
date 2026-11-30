@@ -16,21 +16,29 @@ $ anchor <command> [options]
 ## Requirements
 
 - **macOS 13 or later on Apple Silicon**
-- **Runtime:** The standalone binary (installed via Homebrew, Packslip, or GitHub Releases) has no runtime dependencies. Installing via npm/Bun (`@shipworthy/anchor-cli`) requires [Bun](https://bun.sh) on macOS.
+- **Runtime:** The standalone binary (installed via mise, Packslip, Homebrew, or GitHub Releases) has no runtime dependencies. Installing via npm/Bun (`@shipworthy/anchor-cli`) requires [Bun](https://bun.sh) on macOS.
 - **macOS Accessibility permission** for your terminal application (**System Settings** > **Privacy & Security** > **Accessibility**).
 
 ## Install
 
-### Homebrew (Recommended)
+### mise (Recommended)
+
+Install the standalone macOS (Apple Silicon) binary with [mise](https://mise.jdx.dev/bootstrap/packages/brew.html#homebrew-formulae-brew) — no Homebrew installation required:
 
 ```bash
-brew install shipworthyai/tap/anchor
+mise bootstrap packages use -g brew:shipworthyai/tap/anchor
 ```
 
 ### Packslip
 
 ```bash
 packslip install github.com/ShipWorthyAI/anchor --pin ps1_olamsypkg57ghog7slrrmqou3y
+```
+
+### Homebrew
+
+```bash
+brew install --formula shipworthyai/tap/anchor
 ```
 
 ### Bun
