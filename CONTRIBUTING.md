@@ -261,7 +261,7 @@ If you have an Apple signing certificate in your login Keychain (`security find-
 APPLE_SIGNING_IDENTITY="Developer ID Application: Your Name (TEAMID)" bun run build --filter=anchor-desktop
 ```
 
-Keep the signing identity and `com.shipworthy.anchor` bundle identifier stable across builds so macOS recognizes the existing Accessibility grant. Changing signing identities (including switching between ad-hoc and certificate-signed builds) requires refreshing the Accessibility grant once:
+Keep the signing identity and `ai.shipworthy.anchor` bundle identifier stable across builds so macOS recognizes the existing Accessibility grant. Changing signing identities (including switching between ad-hoc and certificate-signed builds) requires refreshing the Accessibility grant once:
 
 1. Quit Anchor and replace `/Applications/Anchor.app` with the new build
 2. Remove the old **Anchor.app** entry from **System Settings** > **Privacy & Security** > **Accessibility**

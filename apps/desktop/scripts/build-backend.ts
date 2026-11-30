@@ -86,7 +86,7 @@ async function buildBunSidecar() {
 
   const sidecarPath = path.join(srcTauriBinaries, outfile);
   if (process.platform === "darwin") {
-    await $`codesign --force --sign - --identifier com.shipworthy.anchor.server ${sidecarPath}`;
+    await $`codesign --force --sign - --identifier ai.shipworthy.anchor.server ${sidecarPath}`;
   }
 
   // Copy to target/debug/binaries for dev mode (Cargo workspace)
@@ -94,7 +94,7 @@ async function buildBunSidecar() {
     const destPath = path.join(targetDebugBinaries, outfile);
     await $`cp ${sidecarPath} ${destPath}`;
     if (process.platform === "darwin") {
-      await $`codesign --force --sign - --identifier com.shipworthy.anchor.server ${destPath}`;
+      await $`codesign --force --sign - --identifier ai.shipworthy.anchor.server ${destPath}`;
     }
     console.log(`Copied sidecar to ${destPath}`);
   }
