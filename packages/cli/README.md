@@ -30,7 +30,7 @@ brew install shipworthyai/tap/anchor
 ### Packslip
 
 ```bash
-packslip install github.com/ShipWorthyAI/anchor
+packslip install github.com/ShipWorthyAI/anchor --pin ps1_olamsypkg57ghog7slrrmqou3y
 ```
 
 ### Bun

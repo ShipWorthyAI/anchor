@@ -37,7 +37,7 @@ brew install shipworthyai/tap/anchor
 Install with a signed keyless Sigstore bundle and GitHub build provenance via [Packslip](https://packslip.dev):
 
 ```bash
-packslip install github.com/ShipWorthyAI/anchor
+packslip install github.com/ShipWorthyAI/anchor --pin ps1_olamsypkg57ghog7slrrmqou3y
 ```
 
 ### CLI via Bun
@@ -50,7 +50,7 @@ bun install -g @shipworthy/anchor-cli
 
 ### Desktop App
 
-Download the latest signed `.dmg` from the [GitHub Releases](https://github.com/ShipWorthyAI/anchor/releases) page once published, or build and install `Anchor.app` locally from source:
+Download the latest signed and notarized `.dmg` from the [GitHub Releases](https://github.com/ShipWorthyAI/anchor/releases) page, or build and install `Anchor.app` locally from source:
 
 ```bash
 mise run install-desktop
