@@ -1,6 +1,6 @@
 {
   "name": "@shipworthy/anchor-cli",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "CLI for saving, listing, and restoring macOS window layouts",
   "keywords": [
     "anchor",

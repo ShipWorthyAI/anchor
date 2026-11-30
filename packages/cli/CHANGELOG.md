@@ -1,5 +1,13 @@
 # @shipworthy/anchor-cli
 
+## 0.2.2
+
+### Patch Changes
+
+- Switch the macOS Desktop app bundle identifier to `ai.shipworthy.anchor`, automate Homebrew cask updates for `Anchor.app`, and update installation documentation to recommend `mise`.
+- Updated dependencies
+  - @shipworthy/anchor@0.2.2
+
 ## 0.2.1
 
 ### Patch Changes

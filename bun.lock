@@ -19,7 +19,7 @@
     },
     "apps/desktop": {
       "name": "anchor-desktop",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "dependencies": {
         "@orpc/client": "1.16.6",
         "@orpc/server": "1.16.6",
@@ -58,7 +58,7 @@
     },
     "packages/cli": {
       "name": "@shipworthy/anchor-cli",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "bin": {
         "anchor": "./dist/index.js",
       },
@@ -75,7 +75,7 @@
     },
     "packages/core": {
       "name": "@shipworthy/anchor",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "dependencies": {
         "zod": "4.6.7",
       },
