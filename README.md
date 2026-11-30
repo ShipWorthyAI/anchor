@@ -1,78 +1,73 @@
 # Anchor ⚓️ – macOS Window Layout Manager
 
-<!-- ![anchor banner](https://raw.githubusercontent.com/shipworthyai/anchor/main/.github/banner.png) -->
-
-Anchor is a **developer-friendly CLI, SDK and Desktop App** that lets you save, list and restore window layouts on macOS. Whether you regularly switch between a laptop screen and a multi-monitor desk setup, or you simply want to script your ideal workspace, Anchor keeps your windows exactly where you want them.
+Anchor is a **developer-friendly CLI, SDK, and Desktop App** that lets you save, list, and restore window layouts on macOS. Whether you regularly switch between a laptop screen and a multi-monitor desk setup, or you simply want to script your ideal workspace, Anchor keeps your windows exactly where you want them.
 
 ## Packages
 
 | Package | Version | Description |
 | --- | --- | --- |
 | `@shipworthy/anchor-cli` | ![NPM Version](https://img.shields.io/npm/v/@shipworthy/anchor-cli?style=flat-square&color=blue) | `anchor` CLI |
-| `@shipworthy/anchor` | ![NPM Version](https://img.shields.io/npm/v/@shipworthy/anchor?style=flat-square&color=blue) | SDK for managing anchors |
+| `@shipworthy/anchor` | ![NPM Version](https://img.shields.io/npm/v/@shipworthy/anchor?style=flat-square&color=blue) | Core SDK for managing anchors |
 
 ## Features
 
 - 🛟 Save window anchors (positions & sizes) across all connected monitors
 - ⛵️ View saved anchors and monitor configurations
-- 📍 See where an anchor was saved, with saved coordinates and a desktop map button
+- 📍 See where an anchor was saved, with local coordinates and a desktop map button
 - ⚓️ Restore windows to their saved anchors
 
 In anchor details, each window shows aligned **Anchor** and **Current** monitor, position, and size rows. Use a changed window's **Save** button to update only that window, or add a currently open window that is not saved. Closed windows display **Not open**.
 
-In the desktop app, anchors matching your connected physical monitors appear first with a **Current** badge, even when macOS changes display IDs or their arrangement. The menubar updates when displays change. Use an anchor's **Save** button to merge your current window layout into it. Windows for apps that are open come from the capture, and windows for apps that are closed stay saved. Select a card to view its saved monitors, apps, and windows, with the anchor card and its actions at the top.
+In the desktop app (`Anchor.app`), anchors matching your connected physical monitors appear first with a **Current** badge, even when macOS changes display IDs or their arrangement. The menubar updates when displays change. Use an anchor's **Save** button to merge your current window layout into it: windows for open apps come from the capture, and windows for closed apps stay saved. Select a card to view its saved monitors, apps, and windows, with the anchor card and its actions at the top.
 
-The menubar **Save…** action updates the anchor when exactly one matches your connected monitors. With multiple matches, it opens Anchors settings so you can choose which to save. With no matches, it opens a naming dialog showing the captured monitors, apps, and windows. Deleting an anchor requires confirmation, and completed actions show a toast.
+The menubar **Save…** action updates the anchor when exactly one matches your connected monitors. With multiple matches, it opens Anchors settings so you can choose which to save. With no matches, it opens a naming dialog showing the captured monitors, apps, and windows. Archiving an anchor moves its JSON file to Trash, anchor file menus offer **Reveal in Finder**, and completed actions show a toast.
 
 ## Installation
 
-### Desktop App (Recommended)
+### CLI via Homebrew (Recommended)
 
-The desktop app includes the CLI and provides a graphical interface for managing your window layouts.
-
-**Homebrew:**
+Install the standalone macOS (Apple Silicon) binary via Homebrew:
 
 ```bash
-brew install shipworthyai/tap/anchor-desktop
+brew install shipworthyai/tap/anchor
 ```
 
-**Manual Download:**
+### CLI via Packslip
 
-Download the latest `.dmg` from the [GitHub Releases](https://github.com/shipworthyai/anchor/releases) page.
-
-### CLI Only
-
-If you prefer just the command-line interface:
-
-**Homebrew:**
+Install with a signed keyless Sigstore bundle and GitHub build provenance via [Packslip](https://packslip.dev):
 
 ```bash
-brew install shipworthyai/tap/anchor-cli
+packslip install github.com/ShipWorthyAI/anchor
 ```
 
-**npm / bun / pnpm / yarn:**
+### CLI via Bun
+
+Requires [Bun](https://bun.sh) on macOS:
 
 ```bash
-# npm
-npm install -g @shipworthy/anchor-cli
-
-# bun
 bun install -g @shipworthy/anchor-cli
-
-# pnpm
-pnpm add -g @shipworthy/anchor-cli
-
-# yarn
-yarn global add @shipworthy/anchor-cli
 ```
+
+### Desktop App
+
+Download the latest signed `.dmg` from the [GitHub Releases](https://github.com/ShipWorthyAI/anchor/releases) page once published, or build and install `Anchor.app` locally from source:
+
+```bash
+mise run install-desktop
+```
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for local build and signing details.
 
 ## Usage
 
 ```bash
+# Check macOS Accessibility permissions
+anchor permissions --check
+
 # Save current window anchors (positions & sizes)
 anchor save <name>
 
-# List saved anchors
+# List saved anchors matching connected monitors
 anchor list
 
 # List a specific saved anchor
@@ -87,42 +82,39 @@ anchor remove <name>
 
 ## Requirements
 
-- macOS 13 or later
+- macOS 13 or later on Apple Silicon
 - Accessibility permissions (see below)
-
-### Saved locations
-
-Each save requests a fresh location from macOS Location Services and stores the coordinates, accuracy in meters, and measurement time in the local Anchor file under `~/.anchor/anchors`. The desktop app displays the coordinates with a **View map** button; the CLI includes them in lists and details. Rename anchors to “Home” or “Office” for a recognizable label.
-
-Allow location access when macOS prompts, or enable it for Anchor (or your terminal when using the CLI) in **System Settings > Privacy & Security > Location Services**. A save still succeeds if access is denied or no recent location is available within about ten seconds; it displays **Location not recorded**. Saving again refreshes the location, while renaming preserves it. Existing anchors continue to work without location data. Unnamed saves create distinct layouts. Saving the same explicit name merges the current capture into that setup: windows for open apps come from the capture, and windows for closed apps stay saved.
 
 ### macOS Accessibility Permission
 
-Anchor requires permission to access window information through System Events. If you see an error about "assistive access", follow these steps:
+Anchor requires Accessibility permission to read and move windows through macOS Accessibility APIs and System Events. If you see an error about "assistive access", follow these steps:
 
-1. Open **System Preferences** > **Privacy & Security** > **Accessibility**
-2. Click the lock icon to make changes
-3. Add the application that needs access:
+1. Open **System Settings** > **Privacy & Security** > **Accessibility**
+2. Authenticate if prompted to make changes
+3. Add and enable the application that needs access:
    - **Desktop app:** Add `Anchor.app`
-   - **CLI:** Add your terminal (Terminal, iTerm2, Warp, etc.)
-4. Make sure the checkbox next to the app is checked
-5. You may need to restart the app for changes to take effect
+   - **CLI:** Add your terminal (Terminal, iTerm2, Ghostty, Warp, etc.)
+4. Restart the app or terminal if changes do not take effect immediately
 
 > **Note:** If using the CLI from VS Code's integrated terminal, grant permission to VS Code itself.
 
-## Restore diagnostics
+## Privacy & Diagnostics
 
-Restoration preserves each saved window’s offset within its monitor when that monitor moves. Nonstandard Accessibility entries such as Arc’s internal windows are excluded. Windows already within 1% of their target bounds stay put, including unlisted windows. If an app constrains a window’s size, Anchor verifies its placement and shows a warning rather than failing the entire restore.
+Anchor runs entirely locally on your Mac with no telemetry, analytics, or external servers:
 
-Restore logs are written to `~/.anchor/logs/restore.jsonl` and console output. Each restore has an ID and numbered events showing captured windows, exact matches, unlisted fallback targets, skipped windows within the 1% tolerance, actual movement results, and errors.
+- **Saved anchors (`~/.anchor/anchors`):** Layouts are stored locally as JSON files. Unnamed saves create distinct layouts; saving the same explicit name merges the current capture into that setup (windows for open apps update from the capture, while windows for closed apps stay saved).
+- **Optional Location Services:** Each save optionally requests a fresh location from macOS Location Services and stores the coordinates, accuracy in meters, and measurement time locally in `~/.anchor/anchors`. Allow location access when prompted or in **System Settings** > **Privacy & Security** > **Location Services**. A save still succeeds if access is denied or unavailable within about ten seconds, displaying **Location not recorded**. Saving again refreshes the location, while renaming preserves it.
+- **Restore diagnostics (`~/.anchor/logs/restore.jsonl`):** Restoration preserves each saved window's offset within its monitor when that monitor moves, skips nonstandard Accessibility entries, keeps windows already within 1% of their target bounds in place, and reports app-constrained sizes as warnings rather than failing the restore. Structured events are logged to `~/.anchor/logs/restore.jsonl` with automatic rotation. Set `ANCHOR_DISABLE_RESTORE_LOG=1` to disable file logging.
 
 ```bash
 tail -f ~/.anchor/logs/restore.jsonl
 ```
 
+For full security and privacy details or vulnerability reporting, see [`SECURITY.md`](SECURITY.md).
+
 ## Contributing
 
-Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full guidelines on setting up the project, running dev servers, testing, linting, and more.
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for guidelines on setting up the project, running dev servers, testing, linting, and submitting pull requests. Participation is governed by our [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
 
 ## License
 

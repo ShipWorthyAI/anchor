@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 
 import { Spinner, StatusMessage } from "../components/index.ts";
 
-type PermissionsState =
+export type PermissionsState =
   | { status: "checking" }
   | { status: "granted" }
   | { status: "not_granted"; checkOnly: boolean }
@@ -22,9 +22,22 @@ interface PermissionsCommandProps {
   checkOnly?: boolean;
 }
 
+export function getPermissionsExitCode(state: PermissionsState): number {
+  if (state.status === "preferences_failed" || state.status === "error") {
+    return 1;
+  }
+
+  if (state.status === "not_granted" && state.checkOnly) {
+    return 1;
+  }
+
+  return 0;
+}
+
 function PermissionsCommand({ checkOnly }: PermissionsCommandProps) {
   const { exit } = useApp();
   const [state, setState] = useState<PermissionsState>({ status: "checking" });
+  const exitCode = getPermissionsExitCode(state);
 
   useEffect(() => {
     async function run() {
@@ -93,12 +106,17 @@ function PermissionsCommand({ checkOnly }: PermissionsCommandProps) {
       terminalStates.includes(state.status) &&
       (state.status !== "not_granted" || checkOnly)
     ) {
-      const timer = setTimeout(exit, 50);
+      const timer = setTimeout(() => {
+        if (exitCode !== 0) {
+          process.exitCode = exitCode;
+        }
+        exit();
+      }, 50);
       return () => {
         clearTimeout(timer);
       };
     }
-  }, [state.status, checkOnly, exit]);
+  }, [state.status, checkOnly, exitCode, exit]);
 
   switch (state.status) {
     case "checking": {
@@ -140,15 +158,13 @@ function PermissionsCommand({ checkOnly }: PermissionsCommandProps) {
     }
 
     case "opening_preferences": {
-      return <Spinner message="Opening System Preferences..." />;
+      return <Spinner message="Opening System Settings..." />;
     }
 
     case "preferences_opened": {
       return (
         <Box flexDirection="column" gap={1}>
-          <StatusMessage type="success">
-            System Preferences opened.
-          </StatusMessage>
+          <StatusMessage type="success">System Settings opened.</StatusMessage>
           <Text>Please grant permissions and try again.</Text>
           <Box flexDirection="column" marginTop={1}>
             <Text bold>After granting permissions:</Text>
@@ -165,7 +181,7 @@ function PermissionsCommand({ checkOnly }: PermissionsCommandProps) {
       return (
         <Box flexDirection="column" gap={1}>
           <StatusMessage type="error">
-            Could not open System Preferences automatically.
+            Could not open System Settings automatically.
           </StatusMessage>
           <Text dimColor>
             Please open it manually and navigate to Privacy & Security {">"}{" "}
@@ -189,13 +205,17 @@ function PermissionsCommand({ checkOnly }: PermissionsCommandProps) {
   }
 }
 
-export const permissionsCommand = new Command("permissions")
-  .description("Check and grant accessibility permissions")
-  .option("--check", "Check if permissions are granted without prompting")
-  .action(async (options: { check?: boolean }) => {
-    const { waitUntilExit } = render(
-      <PermissionsCommand checkOnly={options.check} />
-    );
+export function createPermissionsCommand(): Command {
+  return new Command("permissions")
+    .description("Check and grant accessibility permissions")
+    .option("--check", "Check if permissions are granted without prompting")
+    .action(async (options: { check?: boolean }) => {
+      const { waitUntilExit } = render(
+        <PermissionsCommand checkOnly={options.check} />
+      );
 
-    await waitUntilExit();
-  });
+      await waitUntilExit();
+    });
+}
+
+export const permissionsCommand = createPermissionsCommand();

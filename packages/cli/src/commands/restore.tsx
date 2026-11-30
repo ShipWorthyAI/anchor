@@ -12,7 +12,7 @@ import { useEffect, useState } from "react";
 import { AnchorDetails, Spinner, StatusMessage } from "../components/index.ts";
 import { SelectInput } from "../components/SelectInput.tsx";
 
-type RestoreState =
+export type RestoreState =
   | { status: "checking_permissions" }
   | { status: "no_permission" }
   | { status: "loading"; message: string }
@@ -20,7 +20,12 @@ type RestoreState =
   | { status: "no_anchors" }
   | { status: "dry_run"; anchor: Anchor }
   | { status: "restoring"; anchorName: string }
-  | { status: "success"; anchorName: string }
+  | {
+      status: "success";
+      anchor: Anchor;
+      adjustedCount: number;
+      verbose: boolean;
+    }
   | { status: "error"; message: string };
 
 interface RestoreCommandProps {
@@ -29,7 +34,19 @@ interface RestoreCommandProps {
   verbose?: boolean;
 }
 
-async function handleRestoreAnchor({
+export function getRestoreExitCode(state: RestoreState): number {
+  if (
+    state.status === "no_permission" ||
+    state.status === "no_anchors" ||
+    state.status === "error"
+  ) {
+    return 1;
+  }
+
+  return 0;
+}
+
+export async function handleRestoreAnchor({
   anchor,
   setState,
   dryRun,
@@ -40,7 +57,7 @@ async function handleRestoreAnchor({
   dryRun?: boolean;
   verbose?: boolean;
 }) {
-  if (dryRun || verbose) {
+  if (dryRun) {
     setState({ anchor, status: "dry_run" });
     return;
   }
@@ -48,8 +65,14 @@ async function handleRestoreAnchor({
   setState({ anchorName: anchor.name, status: "restoring" });
 
   try {
-    await anchor.restore();
-    setState({ anchorName: anchor.name, status: "success" });
+    const result = await anchor.restore();
+    const adjustedCount = result?.adjustedWindows?.length ?? 0;
+    setState({
+      adjustedCount,
+      anchor,
+      status: "success",
+      verbose: Boolean(verbose),
+    });
   } catch (error) {
     setState({
       message: error instanceof Error ? error.message : String(error),
@@ -58,20 +81,36 @@ async function handleRestoreAnchor({
   }
 }
 
-async function runRestore({
+export interface RestoreDeps {
+  checkPermission: typeof checkPermission;
+  getAnchor: typeof getAnchor;
+  getAnchors: typeof getAnchors;
+  getMonitors: typeof getMonitors;
+}
+
+const defaultRestoreDeps: RestoreDeps = {
+  checkPermission,
+  getAnchor,
+  getAnchors,
+  getMonitors,
+};
+
+export async function runRestore({
   name,
   setState,
   dryRun,
   verbose,
+  deps = defaultRestoreDeps,
 }: {
   name?: string;
   setState: (state: RestoreState) => void;
   dryRun?: boolean;
   verbose?: boolean;
+  deps?: RestoreDeps;
 }) {
   try {
     // Check for accessibility permissions first
-    const hasPermission = await checkPermission();
+    const hasPermission = await deps.checkPermission();
     if (!hasPermission) {
       setState({ status: "no_permission" });
       return;
@@ -80,7 +119,7 @@ async function runRestore({
     if (name) {
       // If name is provided, load that specific anchor
       setState({ message: `Loading anchor: ${name}`, status: "loading" });
-      const anchor = await getAnchor(name);
+      const anchor = await deps.getAnchor(name);
       await handleRestoreAnchor({ anchor, dryRun, setState, verbose });
       return;
     }
@@ -91,11 +130,11 @@ async function runRestore({
       status: "loading",
     });
 
-    const monitors = await getMonitors();
-    let anchors = await getAnchors({ monitors });
+    const monitors = await deps.getMonitors();
+    let anchors = await deps.getAnchors({ monitors });
 
     if (anchors.length === 0) {
-      const allAnchors = await getAnchors();
+      const allAnchors = await deps.getAnchors();
       setState({
         message: `Finding anchors for ${monitors.length} monitor configurations...`,
         status: "loading",
@@ -137,6 +176,7 @@ function RestoreCommand({ name, dryRun, verbose }: RestoreCommandProps) {
   const [state, setState] = useState<RestoreState>({
     status: "checking_permissions",
   });
+  const exitCode = getRestoreExitCode(state);
 
   // Exit after terminal states are rendered (except select_anchor which needs user input)
   useEffect(() => {
@@ -148,12 +188,17 @@ function RestoreCommand({ name, dryRun, verbose }: RestoreCommandProps) {
       "error",
     ];
     if (terminalStates.includes(state.status)) {
-      const timer = setTimeout(exit, 50);
+      const timer = setTimeout(() => {
+        if (exitCode !== 0) {
+          process.exitCode = exitCode;
+        }
+        exit();
+      }, 50);
       return () => {
         clearTimeout(timer);
       };
     }
-  }, [state.status, exit]);
+  }, [state.status, exitCode, exit]);
 
   useEffect(() => {
     runRestore({ dryRun, name, setState, verbose });
@@ -193,7 +238,7 @@ function RestoreCommand({ name, dryRun, verbose }: RestoreCommandProps) {
 
       return (
         <Box flexDirection="column" gap={1}>
-          <Text bold>Select a anchor to restore:</Text>
+          <Text bold>Select an anchor to restore:</Text>
           <SelectInput items={items} onSelect={handleSelect} />
         </Box>
       );
@@ -229,10 +274,29 @@ function RestoreCommand({ name, dryRun, verbose }: RestoreCommandProps) {
     }
 
     case "success": {
+      const adjustedNotice =
+        state.adjustedCount > 0
+          ? `${state.adjustedCount} ${state.adjustedCount === 1 ? "window was" : "windows were"} adjusted to fit app size constraints.`
+          : null;
+
+      if (!state.verbose && !adjustedNotice) {
+        return (
+          <StatusMessage type="success">
+            Anchor restored: {state.anchor.name}
+          </StatusMessage>
+        );
+      }
+
       return (
-        <StatusMessage type="success">
-          Anchor restored: {state.anchorName}
-        </StatusMessage>
+        <Box flexDirection="column" gap={1}>
+          <StatusMessage type="success">
+            Anchor restored: {state.anchor.name}
+          </StatusMessage>
+
+          {adjustedNotice ? <Text dimColor>{adjustedNotice}</Text> : null}
+
+          {state.verbose ? <AnchorDetails anchor={state.anchor} /> : null}
+        </Box>
       );
     }
 
@@ -250,24 +314,28 @@ function RestoreCommand({ name, dryRun, verbose }: RestoreCommandProps) {
   }
 }
 
-export const restoreCommand = new Command("restore")
-  .description("Restore a saved anchor")
-  .argument("[name]", "Name of the anchor to restore (optional)")
-  .option("--dry-run", "Show what would be restored without applying changes")
-  .option("--verbose", "Show verbose output")
-  .action(
-    async (
-      name?: string,
-      options?: { dryRun?: boolean; verbose?: boolean }
-    ) => {
-      const { waitUntilExit } = render(
-        <RestoreCommand
-          name={name}
-          dryRun={options?.dryRun}
-          verbose={options?.verbose}
-        />
-      );
+export function createRestoreCommand(): Command {
+  return new Command("restore")
+    .description("Restore a saved anchor")
+    .argument("[name]", "Name of the anchor to restore (optional)")
+    .option("--dry-run", "Show what would be restored without applying changes")
+    .option("--verbose", "Show verbose output")
+    .action(
+      async (
+        name?: string,
+        options?: { dryRun?: boolean; verbose?: boolean }
+      ) => {
+        const { waitUntilExit } = render(
+          <RestoreCommand
+            name={name}
+            dryRun={options?.dryRun}
+            verbose={options?.verbose}
+          />
+        );
 
-      await waitUntilExit();
-    }
-  );
+        await waitUntilExit();
+      }
+    );
+}
+
+export const restoreCommand = createRestoreCommand();

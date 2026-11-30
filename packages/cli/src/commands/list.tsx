@@ -11,7 +11,7 @@ import {
   StatusMessage,
 } from "../components/index.ts";
 
-type ListState =
+export type ListState =
   | { status: "loading" }
   | { status: "summary"; anchors: Anchor[] }
   | { status: "detailed"; anchor: Anchor }
@@ -22,19 +22,29 @@ interface ListCommandProps {
   all?: boolean;
 }
 
+export function getListExitCode(state: ListState): number {
+  return state.status === "error" ? 1 : 0;
+}
+
 function ListCommand({ name, all }: ListCommandProps) {
   const { exit } = useApp();
   const [state, setState] = useState<ListState>({ status: "loading" });
+  const exitCode = getListExitCode(state);
 
   // Exit after terminal states are rendered
   useEffect(() => {
     if (state.status !== "loading") {
-      const timer = setTimeout(exit, 50);
+      const timer = setTimeout(() => {
+        if (exitCode !== 0) {
+          process.exitCode = exitCode;
+        }
+        exit();
+      }, 50);
       return () => {
         clearTimeout(timer);
       };
     }
-  }, [state.status, exit]);
+  }, [state.status, exitCode, exit]);
 
   useEffect(() => {
     async function run() {
@@ -95,14 +105,18 @@ function ListCommand({ name, all }: ListCommandProps) {
   }
 }
 
-export const listCommand = new Command("list")
-  .description("List saved window anchors")
-  .argument("[name]", "anchor name to show detailed view")
-  .option("--all", "List all anchors regardless of monitor configuration")
-  .action(async (name: string | undefined, options: { all?: boolean }) => {
-    const { waitUntilExit } = render(
-      <ListCommand name={name} all={options.all} />
-    );
+export function createListCommand(): Command {
+  return new Command("list")
+    .description("List saved window anchors")
+    .argument("[name]", "anchor name to show detailed view")
+    .option("--all", "List all anchors regardless of monitor configuration")
+    .action(async (name: string | undefined, options: { all?: boolean }) => {
+      const { waitUntilExit } = render(
+        <ListCommand name={name} all={options.all} />
+      );
 
-    await waitUntilExit();
-  });
+      await waitUntilExit();
+    });
+}
+
+export const listCommand = createListCommand();

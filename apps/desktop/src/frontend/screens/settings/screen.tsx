@@ -21,7 +21,6 @@ import {
 } from "../../components/ui/sidebar";
 import { useScreenView } from "../../providers/screen";
 import { AnchorsView } from "./components/AnchorsView";
-import { AppsView } from "./components/AppsView";
 import { MonitorsView } from "./components/MonitorsView";
 import { WindowsView } from "./components/WindowsView";
 
@@ -139,7 +138,6 @@ export function SettingsScreen() {
       <SidebarInset className="h-screen overflow-auto">
         {view === "anchors" && <AnchorsView />}
         {view === "monitors" && <MonitorsView />}
-        {view === "apps" && <AppsView />}
         {view === "windows" && <WindowsView />}
       </SidebarInset>
     </SidebarProvider>

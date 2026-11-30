@@ -1,13 +1,38 @@
 {
   "name": "@shipworthy/anchor-cli",
   "version": "0.1.1",
+  "description": "CLI for saving, listing, and restoring macOS window layouts",
+  "keywords": [
+    "anchor",
+    "cli",
+    "layout",
+    "macos",
+    "window-manager"
+  ],
+  "homepage": "https://github.com/ShipWorthyAI/anchor#readme",
+  "bugs": {
+    "url": "https://github.com/ShipWorthyAI/anchor/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ShipWorthyAI/anchor.git",
+    "directory": "packages/cli"
+  },
   "bin": {
-    "anchor": "./dist/anchor"
+    "anchor": "./dist/index.js"
   },
   "files": [
     "dist",
+    "LICENSE",
     "package.json",
     "README.md"
+  ],
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64"
   ],
   "type": "module",
   "main": "dist/index.js",
@@ -16,8 +41,10 @@
     "access": "public"
   },
   "scripts": {
-    "build": "bun build ./src/index.ts --compile --outfile ./dist/anchor --external react-devtools-core --define DEV=false --splitting",
-    "clean": "rm -rf dist",
+    "build": "rm -rf dist && bun build ./src/index.ts --outfile ./dist/index.js --target bun --external react-devtools-core --external '*/devtools.js' --define DEV=false && chmod +x ./dist/index.js && tsc -p tsconfig.build.json",
+    "build:binary": "bun run ./scripts/build-binary.ts",
+    "test": "bun test",
+    "clean": "rm -rf dist dist-binaries",
     "publish": "bun publish"
   },
   "dependencies": {

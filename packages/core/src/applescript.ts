@@ -69,6 +69,12 @@ export async function runAppleScript(
  * @returns The escaped string
  */
 export function escapeAppleScriptString(str: string): string {
-  // Escape backslashes first, then quotes
-  return str.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+  // Strip null bytes, escape backslashes first, then quotes and control escapes
+  return str
+    .replaceAll("\0", "")
+    .replaceAll("\\", "\\\\")
+    .replaceAll('"', '\\"')
+    .replaceAll("\r", "\\r")
+    .replaceAll("\n", "\\n")
+    .replaceAll("\t", "\\t");
 }

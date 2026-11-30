@@ -102,11 +102,39 @@ export function getFallbackPosition(
   return bestEntry?.window ?? null;
 }
 
+// AppleScript helpers for escaping CSV fields so titles or process names
+// containing quotes, backslashes, tabs, or newlines cannot break CSV rows or
+// spoof UNREGISTERED lines.
+const SANITIZE_FIELD_HELPERS = `
+on replaceText(sourceText, searchText, replacementText)
+  set oldDelims to AppleScript's text item delimiters
+  set AppleScript's text item delimiters to searchText
+  set textItems to every text item of sourceText
+  set AppleScript's text item delimiters to replacementText
+  set resultText to textItems as text
+  set AppleScript's text item delimiters to oldDelims
+  return resultText
+end replaceText
+
+on sanitizeField(rawText)
+  if rawText is missing value then return ""
+  set s to rawText as text
+  set s to my replaceText(s, "\\\\", "\\\\\\\\")
+  set s to my replaceText(s, "\\"", "\\\\\\"")
+  set s to my replaceText(s, linefeed, " ")
+  set s to my replaceText(s, return, " ")
+  set s to my replaceText(s, tab, " ")
+  return s
+end sanitizeField`.trim();
+
 // One Accessibility read per property for every window of a process. Per-window
 // reads repeat that cost, and AXSubrole stalls some apps for seconds. Arc is the
 // app whose nonstandard AXUnknown entries have to be filtered out. Bulk `visible
 // of windows` returns missing value, so the fast path reports windows as visible.
-const WINDOW_CSV_LINE = `set windowLine to "\\"" & procName & "\\", " & procId & ", \\"" & winTitle & "\\", " & posX & ", " & posY & ", " & sizeX & ", " & sizeY & ", " & isMin & ", " & isVis & ", " & isMax & ", " & winSubrole
+const WINDOW_CSV_LINE = `set safeProcName to my sanitizeField(procName)
+            set safeWinTitle to my sanitizeField(winTitle)
+            set safeWinSubrole to my sanitizeField(winSubrole)
+            set windowLine to "\\"" & safeProcName & "\\", " & procId & ", \\"" & safeWinTitle & "\\", " & posX & ", " & posY & ", " & sizeX & ", " & sizeY & ", " & isMin & ", " & isVis & ", " & isMax & ", " & safeWinSubrole
             set end of outputLines to windowLine`;
 
 function collectProcessWindows(ref: string): string {
@@ -191,6 +219,8 @@ function collectProcessWindows(ref: string): string {
 // Geometry is read once per process. A failed bulk read falls back to per-window
 // reads so one inaccessible window does not drop the rest of that app.
 const GET_WINDOWS_BATCHED = `
+${SANITIZE_FIELD_HELPERS}
+
 tell application "System Events"
   set outputLines to {}
   set allProcs to every process whose background only is false
@@ -245,6 +275,8 @@ end tell
 function getWindowsForProcessScript(processName: string): string {
   const escapedName = escapeAppleScriptString(processName);
   return `
+${SANITIZE_FIELD_HELPERS}
+
 tell application "System Events"
   set outputLines to {}
   try
@@ -461,11 +493,6 @@ export async function getWindows(
         window.monitorId = primaryMonitor.id;
       }
     }
-
-    // const elapsed = performance.now() - start;
-    // console.log(
-    //   `[getWindows] ${mode} execution found ${windows.length} windows: ${elapsed.toFixed(2)}ms`
-    // );
 
     return windows;
   } catch (error) {

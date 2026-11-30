@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "anchor",
+  "productName": "Anchor",
   "version": "0.1.0",
   "identifier": "com.shipworthy.anchor",
   "build": {
@@ -22,7 +22,7 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: https://asset.localhost data:; font-src 'self' data:; connect-src ipc: http://ipc.localhost"
     }
   },
   "bundle": {
@@ -30,15 +30,14 @@
     "externalBin": ["binaries/anchor-server"],
     "macOS": {
       "entitlements": "entitlements.plist",
-      "signingIdentity": "Developer ID Application: Christopher Lott (BD4C967293)"
+      "minimumSystemVersion": "13.0"
     },
-    "targets": "all",
+    "targets": ["app", "dmg"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
-      "icons/icon.icns",
-      "icons/icon.ico"
+      "icons/icon.icns"
     ]
   }
 }

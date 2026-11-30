@@ -1,0 +1,108 @@
+name: Bug Report
+description: Report a bug in the Anchor CLI, Desktop App, or Core SDK
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug! Please search existing issues first to avoid duplicates.
+        Remember to redact any private or sensitive window titles before pasting restore logs.
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      description: Which part of Anchor is affected?
+      options:
+        - CLI (@shipworthy/anchor-cli)
+        - Desktop App (Anchor.app)
+        - Core SDK (@shipworthy/anchor)
+        - Installation / Packaging (Homebrew, Packslip, DMG, npm)
+    validations:
+      required: true
+
+  - type: input
+    id: anchor_version
+    attributes:
+      label: Anchor Version
+      description: Output of `anchor --version` or the Desktop App version.
+      placeholder: e.g. 0.1.1 (Homebrew / Packslip / Bun / DMG)
+    validations:
+      required: true
+
+  - type: input
+    id: macos_version
+    attributes:
+      label: macOS Version
+      description: Output of `sw_vers` or from About This Mac.
+      placeholder: e.g. macOS 15.3 (24D60)
+    validations:
+      required: true
+
+  - type: input
+    id: mac_model
+    attributes:
+      label: Mac Model & Apple Silicon Chip
+      description: Anchor supports Apple Silicon Macs (macOS 13+).
+      placeholder: e.g. MacBook Pro 14-inch (M3 Pro)
+    validations:
+      required: true
+
+  - type: input
+    id: displays
+    attributes:
+      label: Displays / Monitor Setup
+      description: Describe your connected displays, scaling, and how they are connected (dock, clamshell, mirroring, etc.).
+      placeholder: e.g. MacBook Pro built-in Retina + 2x Studio Display via Thunderbolt dock
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the Bug
+      description: A clear and concise description of what went wrong.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Exact commands or UI actions needed to reproduce the issue.
+      placeholder: |
+        1. Connect external monitor and arrange windows
+        2. Run `anchor save desk` (or click Save in Anchor.app)
+        3. Move windows and run `anchor restore desk`
+        4. Observe...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+      description: What did you expect to happen instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Restore Log Excerpt / Error Output
+      description: |
+        Paste any error output or relevant lines from `~/.anchor/logs/restore.jsonl`.
+        Please redact sensitive window titles or personal details first.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Pre-submission Checklist
+      options:
+        - label: I have enabled Accessibility permission in System Settings > Privacy & Security > Accessibility (or this bug is specifically about permissions).
+          required: false
+        - label: I have redacted any sensitive window titles or personal information from logs.
+          required: false

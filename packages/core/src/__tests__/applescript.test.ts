@@ -59,5 +59,21 @@ describe("applescript", () => {
     it("should handle multiple consecutive special characters", () => {
       expect(escapeAppleScriptString('""\\\\""')).toBe('\\"\\"\\\\\\\\\\"\\"');
     });
+
+    it("should escape newlines, carriage returns, and tabs", () => {
+      expect(escapeAppleScriptString("line1\nline2\rline3\tend")).toBe(
+        "line1\\nline2\\rline3\\tend"
+      );
+    });
+
+    it("should strip null bytes", () => {
+      expect(escapeAppleScriptString("hello\0world\0")).toBe("helloworld");
+    });
+
+    it("should safely escape strings mixing quotes, backslashes, control chars, and null bytes", () => {
+      expect(escapeAppleScriptString('App "X"\0\n\r\t\\end')).toBe(
+        'App \\"X\\"\\n\\r\\t\\\\end'
+      );
+    });
   });
 });

@@ -2,7 +2,7 @@
 name = "anchor-desktop"
 version = "0.1.0"
 description = "Anchor Desktop App"
-authors = ["lott-ai"]
+authors = ["ShipWorthyAI"]
 license = "MIT"
 repository = "https://github.com/shipworthyai/anchor"
 edition = "2021"

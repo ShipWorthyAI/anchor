@@ -1,7 +1,7 @@
 import type { AnchorConfig } from "@shipworthy/anchor";
 import { createContext, useContext, useMemo, useState } from "react";
 
-export type ScreenView = "anchors" | "monitors" | "apps" | "windows";
+export type ScreenView = "anchors" | "monitors" | "windows";
 
 export type ScreenViewState =
   | AnchorsViewState

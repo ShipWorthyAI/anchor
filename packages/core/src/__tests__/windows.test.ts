@@ -1,8 +1,16 @@
-import { beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  mock,
+  spyOn,
+} from "bun:test";
 
 import * as accessibility from "../accessibility.ts";
 import * as monitorService from "../monitors.ts";
-import type { AnchorWindow } from "../types.ts";
+import * as restoreLog from "../restore-log.ts";
 import {
   AnchorWindowSchema,
   getFallbackPosition,
@@ -10,6 +18,7 @@ import {
   matchWindowToLayout,
   restoreAnchorWindows,
 } from "../windows.ts";
+import type { AnchorWindow } from "../windows.ts";
 
 // Mock the applescript module
 const mockRunAppleScript = mock<(script: string) => Promise<string>>(
@@ -23,7 +32,6 @@ mock.module("../applescript.ts", () => ({
 const mockRestoreLog = mock<(entry: Record<string, unknown>) => Promise<void>>(
   async () => {}
 );
-mock.module("../restore-log.ts", () => ({ writeRestoreLog: mockRestoreLog }));
 
 async function mockMovementOutput(script: string): Promise<string> {
   return [
@@ -89,9 +97,18 @@ function createWindow(overrides: Partial<AnchorWindow> = {}): AnchorWindow {
 }
 
 describe("windows", () => {
+  let restoreLogSpy: ReturnType<typeof spyOn>;
+
   beforeEach(() => {
+    restoreLogSpy = spyOn(restoreLog, "writeRestoreLog").mockImplementation(
+      mockRestoreLog
+    );
     mockRunAppleScript.mockReset().mockResolvedValue("true");
     mockRestoreLog.mockClear();
+  });
+
+  afterEach(() => {
+    restoreLogSpy.mockRestore();
   });
 
   it("preserves Arc's left-edge offset when the office display moves and its ID changes", async () => {
@@ -425,6 +442,24 @@ describe("windows", () => {
         );
       });
 
+      it("sanitizes process names and window titles in AppleScript before CSV output", async () => {
+        mockRunAppleScript.mockResolvedValueOnce(
+          `"App \\"One\\"", 1234, "C:\\\\Users\\\\dev\\\\ \\"file\\"", 100, 50, 800, 600, false, true, false, `
+        );
+        const windows = await getWindows();
+        const script = String(mockRunAppleScript.mock.calls[0]?.[0]);
+        expect(script).toContain("on sanitizeField(rawText)");
+        expect(script).toContain(
+          "set safeProcName to my sanitizeField(procName)"
+        );
+        expect(script).toContain(
+          "set safeWinTitle to my sanitizeField(winTitle)"
+        );
+        expect(windows).toHaveLength(1);
+        expect(windows[0]?.appName).toBe('App "One"');
+        expect(windows[0]?.title).toBe('C:\\Users\\dev\\ "file"');
+      });
+
       it("should parse AppleScript output into AnchorWindow objects", async () => {
         const mockAppleScriptOutput = `
 Code, 1234, "main.js", 100, 50, 800, 600, false, true, false
@@ -630,6 +665,22 @@ Safari,5678`;
         // Process list + Accessibility probe to distinguish "no windows" from
         // a permission failure that the listing script swallowed.
         expect(mockRunAppleScript).toHaveBeenCalledTimes(2);
+      });
+
+      it("includes sanitizeField helper in per-process scripts", async () => {
+        mockRunAppleScript
+          .mockResolvedValueOnce("Code,1234")
+          .mockResolvedValueOnce(
+            `"Code", 1234, "main.js", 100, 50, 800, 600, false, true, false, `
+          );
+
+        await getWindows(undefined, { parallel: true });
+
+        const perProcessScript = String(mockRunAppleScript.mock.calls[1]?.[0]);
+        expect(perProcessScript).toContain("on sanitizeField(rawText)");
+        expect(perProcessScript).toContain(
+          "set safeWinTitle to my sanitizeField(winTitle)"
+        );
       });
     });
   });

@@ -1,0 +1,24 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "noEmit": false,
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "paths": {
+      "@shipworthy/anchor": [
+        "./node_modules/@shipworthy/anchor/dist/index.d.ts",
+        "./node_modules/@shipworthy/anchor/src/index.ts"
+      ]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "dist-binaries",
+    "scripts",
+    "src/__tests__"
+  ]
+}

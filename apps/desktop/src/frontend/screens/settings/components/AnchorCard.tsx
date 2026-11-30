@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  CodeIcon,
   ExpandIcon,
+  FolderOpenIcon,
   MoreVerticalIcon,
   SaveIcon,
   Trash2,
@@ -26,7 +26,7 @@ import {
   DropdownMenuTrigger,
 } from "@/frontend/components/ui/dropdown-menu";
 import { Input } from "@/frontend/components/ui/input";
-import { client, openAnchorInCursor, queryUtils } from "@/frontend/lib/orpc";
+import { client, queryUtils, revealAnchorInFinder } from "@/frontend/lib/orpc";
 
 export function AnchorCard({
   anchor,
@@ -163,10 +163,10 @@ export function AnchorCard({
               <DropdownMenuGroup>
                 <DropdownMenuItem
                   disabled={busy}
-                  onSelect={async () => openAnchorInCursor(anchor.name)}
+                  onSelect={async () => revealAnchorInFinder(anchor.name)}
                 >
-                  <CodeIcon />
-                  Open in Cursor
+                  <FolderOpenIcon />
+                  Reveal in Finder
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   disabled={busy}

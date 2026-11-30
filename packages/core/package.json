@@ -1,10 +1,36 @@
 {
   "name": "@shipworthy/anchor",
   "version": "0.1.1",
+  "description": "macOS window layout manager SDK for saving and restoring window positions",
+  "keywords": [
+    "anchor",
+    "applescript",
+    "bun",
+    "layout",
+    "macos",
+    "window-manager"
+  ],
+  "homepage": "https://github.com/ShipWorthyAI/anchor#readme",
+  "bugs": {
+    "url": "https://github.com/ShipWorthyAI/anchor/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ShipWorthyAI/anchor.git",
+    "directory": "packages/core"
+  },
   "files": [
     "dist",
+    "LICENSE",
     "package.json",
     "README.md"
+  ],
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64"
   ],
   "type": "module",
   "main": "dist/index.js",
@@ -20,7 +46,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "bun build ./src/index.ts --outfile ./dist/index.js --external zod --target bun",
+    "build": "rm -rf dist && bun build ./src/index.ts --outfile ./dist/index.js --external zod --target bun && tsc -p tsconfig.build.json",
     "publish": "bun publish",
     "clean": "rm -rf dist",
     "test": "bun test"

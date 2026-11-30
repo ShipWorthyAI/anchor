@@ -50,12 +50,12 @@ export type Router = typeof router;
 
 export const router = {
   anchors: {
-    openInCursor: os
+    revealInFinder: os
       .input(z.object({ name: z.string() }))
       .output(z.object({ success: z.boolean() }))
       .handler(async ({ input }) => {
         const filePath = await Anchor.getFilePath(input.name);
-        await $`open -a Cursor ${filePath}`.quiet();
+        await $`open -R ${filePath}`.quiet();
         return { success: true };
       }),
     saveWindow: os

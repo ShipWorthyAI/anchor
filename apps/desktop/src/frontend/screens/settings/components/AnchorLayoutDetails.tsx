@@ -18,7 +18,7 @@ import {
 } from "@/frontend/components/ui/card";
 import { Skeleton } from "@/frontend/components/ui/skeleton";
 import type { client } from "@/frontend/lib/orpc";
-import { openAnchorInCursor, queryUtils } from "@/frontend/lib/orpc";
+import { queryUtils, revealAnchorInFinder } from "@/frontend/lib/orpc";
 import { compareWindowLayouts } from "@/shared/window-layout";
 
 import { AnchorWindowCard } from "./AnchorWindowCard";
@@ -148,7 +148,7 @@ export function AnchorLayoutDetails({
   savingWindowId,
 }: {
   name: string;
-  actions: Omit<AnchorWindowActions, "openInCursor">;
+  actions: Omit<AnchorWindowActions, "revealInFinder">;
   busy: boolean;
   savingWindowId?: string;
 }) {
@@ -184,7 +184,7 @@ export function AnchorLayoutDetails({
         currentLayout={current.isError ? undefined : current.data}
         actions={{
           ...actions,
-          openInCursor: async () => openAnchorInCursor(data.name),
+          revealInFinder: async () => revealAnchorInFinder(data.name),
         }}
         busy={busy}
         savingWindowId={savingWindowId}

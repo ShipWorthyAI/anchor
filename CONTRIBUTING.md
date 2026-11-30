@@ -4,13 +4,16 @@ Thank you for your interest in contributing to Anchor! This guide will help you 
 
 ## Prerequisites
 
-Install [mise](https://mise.jdx.dev/installing-mise.html) on `PATH`. Mise supplies Bun, Node.js, Rust, and the project tools. Live window management and signed app bundles require macOS 13 or later. On macOS, install the Xcode command line tools for native compilation. Debian and Ubuntu can build the desktop crate and run the test and lint suites.
+Install [mise](https://mise.jdx.dev/installing-mise.html) on `PATH`. Mise supplies Bun, Node.js, Rust, and the project's lint and formatting tools.
+
+- Live window management and macOS app bundles require **macOS 13 or later on Apple Silicon** with Xcode Command Line Tools installed.
+- Debian and Ubuntu can build the desktop crate and run the test and lint suites.
 
 ## Project Structure
 
 Anchor is a monorepo managed with Turborepo:
 
-```
+```text
 anchor/
 ├── apps/
 │   └── desktop/          # Tauri desktop app (React + Rust)
@@ -18,6 +21,7 @@ anchor/
 │   ├── cli/              # @shipworthy/anchor-cli - CLI tool
 │   └── core/             # @shipworthy/anchor - Core SDK
 ├── hk.pkl                # Git hooks and shared checks
+├── mise.toml             # Toolchain versions and tasks
 ├── oxlint.config.ts      # Ultracite lint rules and TypeScript checking
 ├── oxfmt.config.ts       # Ultracite formatting rules
 ├── turbo.json            # Turborepo config
@@ -29,27 +33,23 @@ anchor/
 ### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/shipworthyai/anchor.git
+git clone https://github.com/ShipWorthyAI/anchor.git
 cd anchor
 ```
 
 ### 2. Install Tools and Dependencies
 
-On a workstation with the platform libraries installed, run `mise run setup` from the repository root. For Codex Cloud, select the `cloud` profile in the environment's **Install script** with mise on `PATH`.
+From the repository root, run:
 
 ```bash
-mise -E cloud trust && mise -E cloud bootstrap --yes --only packages,tools,task
+mise run setup
 ```
 
-If the Cloud image needs mise itself, install the tested version with `curl -fsSL https://mise.run | MISE_VERSION=2026.11.8 sh` and include `$HOME/.local/bin` on `PATH` for setup and subsequent tasks.
+This installs the locked toolchain from `mise.toml`, runs a frozen Bun install, fetches Cargo dependencies, builds the desktop sidecar, and compiles the Rust workspace. Run `mise deps` to refresh dependencies after a lockfile change, or `mise deps install --dry-run` to preview what would run.
 
-`mise.cloud.toml` declares the Linux system packages and uses the Codex package helper when available. Both environments use `mise.toml` for the locked tools, frozen Bun install, Cargo dependencies, Tauri sidecar, and Rust build. Run `mise deps` to refresh project dependencies after a checkout or lockfile change. Use `mise deps install --dry-run` to see what would run.
+`bun install` also installs the repository's [hk](https://hk.jdx.dev) pre-commit hook through mise. The hook checks staged files, applies fixes, and stages the results while preserving unstaged changes. It runs Oxlint (with type-aware TypeScript checking), Oxfmt, Cargo formatting and Clippy, Taplo TOML validation, GitHub Actions linting with JActionlint and ShellCheck, Pkl validation and formatting, and file hygiene checks (merge markers, case conflicts, private keys, trailing whitespace, and final newlines).
 
-`bun install` installs the repository's [hk](https://hk.jdx.dev) pre-commit hook through mise. When upgrading an existing checkout, run `bunx lefthook@2.2.2 uninstall` once before installing dependencies to remove the old hook.
-
-The hook checks staged files, applies fixes, and stages the results while preserving unstaged changes. It uses hk's built-ins for Oxlint and Oxfmt with the existing Ultracite presets, Cargo formatting and Clippy, TOML validation, GitHub Actions linting with JActionlint and ShellCheck, Pkl validation and formatting, and file hygiene checks (merge markers, case conflicts, private keys, trailing whitespace, and final newlines).
-
-Run `mise run test` for core and desktop unit tests, `mise run check` to check the whole repository, or `mise run fix` to apply fixes. Use `mise exec -- hk check path/to/file` to check specific files and `mise exec -- hk run pre-commit --plan` to preview the hook.
+> **Cloud containers (`mise.cloud.toml`):** On Codex Cloud or minimal Debian/Ubuntu images, use `mise -E cloud trust && mise -E cloud bootstrap --yes --only packages,tools,task` to install required Linux system packages alongside the `mise.toml` toolchain.
 
 ### 3. Build All Packages
 
@@ -64,75 +64,85 @@ bun run build
 You can run the CLI directly from the repo root without building:
 
 ```bash
-# Run any CLI command
-bun anchor save <name>
-bun anchor list
-bun anchor restore <name>
-bun anchor remove <name>
+bun run anchor save <name>
+bun run anchor list
+bun run anchor restore <name>
+bun run anchor remove <name>
 ```
 
 ### Running the Desktop App
 
-The full desktop app runs on macOS. Start it from the repository root.
+The full desktop app runs on macOS. Start it from the repository root:
 
 ```bash
 mise run dev
 ```
 
-To serve the frontend on its own, use `mise exec -- bun run --cwd apps/desktop dev.frontend`.
+To serve the frontend on its own:
+
+```bash
+mise exec -- bun run --cwd apps/desktop dev.frontend
+```
 
 ## Available Scripts
 
-Run all commands from the repo root:
+Run all commands from the repository root:
 
-| Script             | Description                  |
-| ------------------ | ---------------------------- |
-| `bun run build`    | Build all packages           |
-| `bun lint`         | Lint all packages with Biome |
-| `bun lint.fix`     | Auto-fix linting issues      |
-| `bun typecheck`    | Run TypeScript type checking |
-| `bun test`         | Run all tests                |
-| `bun clean`        | Remove all build artifacts   |
-| `bun anchor <cmd>` | Run the CLI directly         |
+| Script | Description |
+| --- | --- |
+| `bun run setup` | Install dependencies and build the desktop workspace (`mise run setup`) |
+| `bun run dev` | Start development servers (`turbo run dev`) |
+| `bun run build` | Build all packages (`turbo run build`) |
+| `bun run check` | Run all lint, format, type, and hygiene checks (`hk check --all`) |
+| `bun run fix` | Auto-fix linting and formatting issues (`hk fix --all`) |
+| `bun run test` | Run all workspace tests (`turbo run test`) |
+| `bun run clean` | Remove all build artifacts (`turbo run clean`) |
+| `bun run changeset` | Create a changeset for published packages |
+| `bun run anchor <cmd>` | Run the CLI directly from source |
+
+Equivalent mise tasks (`mise run check`, `mise run fix`, `mise run test`, `mise run build`, `mise run dev`, `mise run clean`, `mise run install-desktop`) are also defined in `mise.toml`.
 
 ### Package-Specific Scripts
 
-You can also run scripts for individual packages:
+You can also target individual packages with Turborepo filters:
 
 ```bash
+# Build publishable packages
+bun run build --filter="@shipworthy/*"
+
 # Build a specific package
 bun run build --filter=@shipworthy/anchor
 bun run build --filter=@shipworthy/anchor-cli
 
 # Test only the core package
-bun test --filter=@shipworthy/anchor
+bun run test --filter=@shipworthy/anchor
 
-# Type check a specific package
-bun typecheck --filter=@shipworthy/anchor-cli
+# Check specific files with hk
+mise exec -- hk check path/to/file
 ```
 
 ## Testing
 
-Tests are written using Bun's built-in test runner:
+Tests use Bun's built-in test runner:
 
 ```bash
-# Run all tests
-bun test
+# Run all workspace tests
+bun run test
 
-# Run tests in watch mode (from a specific package)
+# Run tests in watch mode inside a package
 cd packages/core
 bun test --watch
 
 # Run a specific test file
-bun test packages/core/src/__tests__/storage.test.ts
+bun test packages/core/src/__tests__/anchors.test.ts
 ```
 
 ### Writing Tests
 
-Tests should be placed in `__tests__` directories alongside the source code. Use the `bun:test` module:
+Place unit tests in `__tests__` directories alongside source files using `bun:test`:
 
 ```typescript
-import { describe, test, expect, beforeEach, afterEach } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 describe("MyFeature", () => {
   test("should do something", () => {
@@ -141,14 +151,19 @@ describe("MyFeature", () => {
 });
 ```
 
-## Linting & Formatting
+## Linting, Formatting & Type Checking
+
+Anchor uses [hk](https://hk.jdx.dev) with [Oxlint](https://oxc.rs) (type-aware linting and TypeScript type checking via `oxlint-tsgolint`) and [Oxfmt](https://oxc.rs) configured through Ultracite presets:
 
 ```bash
-# Check for issues
-bun lint
+# Check the entire repository (lint, format, TypeScript type checking, Cargo, workflows, hygiene)
+bun run check
 
-# Auto-fix issues
-bun lint.fix
+# Auto-fix formatting and lint issues
+bun run fix
+
+# Preview what the pre-commit hook will run
+mise exec -- hk run pre-commit --plan
 ```
 
 ### Code Style
@@ -156,39 +171,25 @@ bun lint.fix
 - 2 spaces for indentation
 - Double quotes for strings
 - Semicolons required
-- Trailing commas in ES5-compatible positions
+- Trailing commas where valid
 - No unused variables or imports
-- No `any` types (use proper typing)
-
-## Type Checking
-
-TypeScript is used throughout the project:
-
-```bash
-# Check all packages
-bun typecheck
-
-# Check a specific package
-cd packages/core
-bun run typecheck
-```
+- Proper TypeScript typing (avoid `any`)
 
 ## Creating a Changeset
 
-We use [Changesets](https://github.com/changesets/changesets) to manage versioning and changelogs:
+We use [Changesets](https://github.com/changesets/changesets) to manage versioning and changelogs for `@shipworthy/anchor` and `@shipworthy/anchor-cli`:
 
 ```bash
-# Create a new changeset
-bun changeset
+bun run changeset
 ```
 
-This will prompt you to:
+This prompts you to:
 
 1. Select which packages have changed
-2. Choose a bump type (major/minor/patch)
-3. Write a summary of changes
+2. Choose a bump type (`major`, `minor`, or `patch`)
+3. Write a summary of the changes
 
-Changesets are required for any changes that affect the published packages.
+Changesets are required for any change that affects published packages.
 
 ## Pull Request Process
 
@@ -200,69 +201,80 @@ Changesets are required for any changes that affect the published packages.
    git checkout -b feat/my-feature
    ```
 
-3. **Make Changes** – Write your code following the style guide.
+3. **Make Changes** – Write your code and add or update tests as appropriate.
 
-4. **Test** – Ensure all tests pass:
+4. **Check** – Ensure linting, formatting, and type checks pass:
 
    ```bash
-   bun test
+   bun run check
    ```
 
-5. **Lint** – Ensure code passes linting:
+5. **Test** – Ensure all tests pass:
 
    ```bash
-   bun lint
+   bun run test
    ```
 
-6. **Type Check** – Ensure no type errors:
+6. **Build** – Verify packages and desktop frontend/backend build cleanly:
 
    ```bash
-   bun typecheck
+   bun run build --filter="@shipworthy/*"
+   bun run --cwd apps/desktop build.frontend && bun run --cwd apps/desktop build.backend
    ```
 
 7. **Changeset** – If your changes affect published packages, create a changeset:
 
    ```bash
-   bun changeset
+   bun run changeset
    ```
 
-8. **Commit** – Write clear, descriptive commit messages.
+8. **Commit** – Write clear, descriptive commit messages. Keep Git history linear (rebase rather than merge commits).
 
 9. **Push & PR** – Push your branch and open a pull request. CI must pass before merging.
 
 ## macOS Permissions
 
-Anchor requires accessibility permissions to manage windows.
+Anchor requires Accessibility permission to inspect and move windows.
 
-### CLI / terminal
+### CLI / Terminal
 
 1. Open **System Settings** > **Privacy & Security** > **Accessibility**
-2. Add your terminal application (Terminal, iTerm2, VS Code, etc.)
+2. Add your terminal application (Terminal, iTerm2, Ghostty, VS Code, etc.)
 3. Ensure the checkbox is enabled
 4. Restart your terminal if needed
 
 If running from VS Code's integrated terminal, grant permission to VS Code itself.
 
-### Desktop app
+### Desktop App & Code Signing
 
-Release builds use **Developer ID Application: Christopher Lott (BD4C967293)**. Tauri signs the app and its embedded helper before creating the DMG. Keep this identity and the `com.shipworthy.anchor` bundle identifier stable across builds so macOS can recognize the existing Accessibility grant.
+Local development and local release builds work out of the box without a signing certificate (ad-hoc signed). Build from the repo root with:
 
-Build from the repo root with `bun run build --filter=anchor-desktop`. This builds the core package, regenerates the frontend and helper, then signs and packages the app. The signing certificate and its private key must be available in the login Keychain (`security find-identity -v -p codesigning`). A missing certificate fails the build; it does not silently fall back to ad-hoc signing. Another developer can explicitly override the identity with `APPLE_SIGNING_IDENTITY`. Changing identities requires granting Accessibility again. `bun dev` still uses a separate development executable and may require its own grant.
+```bash
+bun run build --filter=anchor-desktop
+```
 
-When migrating from an old ad-hoc build, refresh the grant once:
+This builds the core package, regenerates the frontend and sidecar helper, and packages `Anchor.app`.
 
-1. Quit Anchor and replace `/Applications/anchor.app` with the signed build
-2. Remove the old **anchor.app** entry from **System Settings** > **Privacy & Security** > **Accessibility**
-3. Add `/Applications/anchor.app` again and enable it
+If you have an Apple signing certificate in your login Keychain (`security find-identity -v -p codesigning`) and want macOS to preserve your existing Accessibility grant across rebuilds, set `APPLE_SIGNING_IDENTITY` before building:
+
+```bash
+APPLE_SIGNING_IDENTITY="Developer ID Application: Your Name (TEAMID)" bun run build --filter=anchor-desktop
+```
+
+Keep the signing identity and `com.shipworthy.anchor` bundle identifier stable across builds so macOS recognizes the existing Accessibility grant. Changing signing identities (including switching between ad-hoc and certificate-signed builds) requires refreshing the Accessibility grant once:
+
+1. Quit Anchor and replace `/Applications/Anchor.app` with the new build
+2. Remove the old **Anchor.app** entry from **System Settings** > **Privacy & Security** > **Accessibility**
+3. Add `/Applications/Anchor.app` again and enable it
 4. Reopen Anchor and save a layout
 
-The old entry can remain visibly enabled while macOS rejects the new signature; quitting alone does not update that entry. Certificate signing does not grant Accessibility automatically. Notarization for public distribution is separate from this local signing setup.
+The old entry can remain visibly enabled while macOS rejects a changed signature; quitting alone does not update it. Certificate signing does not grant Accessibility automatically, and Apple notarization is handled separately in release automation.
 
-Saving with no Accessibility grant used to write an empty `windows: []` layout. Save now refuses that and opens Accessibility settings instead.
+`bun run dev` runs a separate development executable and may require its own Accessibility grant.
 
-## Rust build cache
+## Rust Build Cache & Local Desktop Install
 
-Development builds keep incremental compilation enabled for fast rebuilds and use `line-tables-only` debug information to reduce disk usage. Backtraces retain file names and line numbers, but Rust debugger inspection of types and variables requires full debug information. To build with full debug information, run `CARGO_PROFILE_DEV_DEBUG=2 cargo build`. Switching debug settings rebuilds affected crates and can leave additional artifacts in `target`.
+Development builds keep incremental compilation enabled for fast rebuilds and use `line-tables-only` debug information to reduce disk usage. Backtraces retain file names and line numbers, while full Rust debugger inspection of types and variables requires `CARGO_PROFILE_DEV_DEBUG=2 cargo build`.
 
 For local build-and-install updates, quit Anchor and run from the repo root:
 
@@ -270,13 +282,11 @@ For local build-and-install updates, quit Anchor and run from the repo root:
 mise run install-desktop
 ```
 
-This builds the signed desktop app and installs it into `/Applications/anchor.app`, then automatically removes the checkout's entire `target` directory, including debug and release caches and packaged apps/DMGs. The installed app is independent of that directory. Open Anchor again after installation. Use `ANCHOR_INSTALL_DIR="$HOME/Applications" mise run install-desktop` to install into your user Applications folder instead; the destination directory must already exist.
+This builds the desktop app and installs it into `/Applications/Anchor.app`, then removes the checkout's `target` directory (debug/release caches and packaged apps/DMGs). Use `ANCHOR_INSTALL_DIR="$HOME/Applications" mise run install-desktop` to install into your user Applications folder instead (the destination directory must already exist).
 
-The installer refuses to replace a running Anchor instance, stages and verifies the signed bundle before replacing it, and restores the previous app if final verification fails. Build or installation failures keep the Rust artifacts for troubleshooting. Avoid running development builds or checks concurrently with installation. Clearing the cache trades disk space for a full Rust recompile on the next build or check.
+The installer refuses to replace a running Anchor instance, stages and verifies the bundle before replacing it, and restores the previous app if final verification fails. Build or installation failures keep the Rust artifacts for troubleshooting. Avoid running development builds or checks concurrently with installation.
 
-Ordinary `bun run build` keeps its output so it can still be packaged, copied, or inspected. After manually copying a release build out of `target`, use `mise run clean-release` to remove only release artifacts while keeping the development cache, or `cargo clean` to remove both caches.
-
-Development builds, checks, and dependency or toolchain changes can still accumulate artifacts between installations. The cache has no size limit configured; `cargo clean` reclaims that space whenever needed.
+Ordinary `bun run build` keeps its output so it can be packaged, copied, or inspected. After manually copying a release build out of `target`, use `mise run clean-release` to remove only release artifacts while keeping the development cache, or `cargo clean` to remove both caches.
 
 ## Troubleshooting
 
@@ -286,11 +296,7 @@ See [macOS Permissions](#macos-permissions) above.
 
 ### Build failures in the desktop app
 
-Run `mise run setup` to rebuild the workspace locally. In Codex Cloud, rerun the profile's bootstrap to restore the system packages as well.
-
-```bash
-mise -E cloud bootstrap --yes --only packages,tools,task
-```
+Run `mise run setup` to rebuild the workspace locally. On minimal Linux/cloud environments, rerun `mise -E cloud bootstrap --yes --only packages,tools,task`.
 
 ### Bun version mismatch
 
@@ -302,7 +308,7 @@ mise install bun
 
 ## Questions?
 
-If you have questions or need help, feel free to open an issue on GitHub.
+If you have questions or need help, feel free to open an issue on [GitHub](https://github.com/ShipWorthyAI/anchor/issues).
 
 ---
 

@@ -12,14 +12,15 @@ env:
   TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
   TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
 
-permissions:
-  contents: read # for checkout
+permissions: {}
 
 jobs:
   test:
     name: Test
     runs-on: macos-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -36,18 +37,26 @@ jobs:
       - name: Test
         run: bun run test
 
+      - name: Build packages
+        run: bun run build --filter="@shipworthy/*"
+
+      - name: Build desktop frontend and backend
+        run: bun run --cwd apps/desktop build.frontend && bun run --cwd apps/desktop build.backend
+
   publish:
     name: Publish
     runs-on: macos-latest
     timeout-minutes: 30
     needs: [test]
-
     permissions:
-      contents: write # to be able to publish a GitHub release
-      issues: write # to be able to comment on released issues
-      pull-requests: write # to be able to comment on released pull requests
-      id-token: write # to enable use of OIDC for npm provenance
-
+      contents: write # push release commits and tags
+      issues: write # comment on released issues
+      pull-requests: write # create/update release PR and comment on released PRs
+      id-token: write # OIDC for npm provenance
+    outputs:
+      published: ${{ steps.changesets.outputs.published }}
+      version: ${{ steps.release_meta.outputs.version }}
+      tag: ${{ steps.release_meta.outputs.tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -60,10 +69,10 @@ jobs:
       - name: Install
         run: bun install --frozen-lockfile
 
-      - name: Build
-        run: bun run build --filter="@shipworthy/anchor"
+      - name: Build packages
+        run: bun run build --filter="@shipworthy/*"
 
-      - name: Create Release Pull Request or Publish to NPM
+      - name: Create Release Pull Request or Publish to npm
         id: changesets
         uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1
         with:
@@ -72,3 +81,336 @@ jobs:
           title: "ci: release packages"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve release metadata
+        id: release_meta
+        if: steps.changesets.outputs.published == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(bun -p 'require("./packages/cli/package.json").version')"
+          if [[ -z "$version" ]]; then
+            echo "::error::Could not resolve version from packages/cli/package.json"
+            exit 1
+          fi
+          {
+            echo "version=${version}"
+            echo "tag=v${version}"
+          } >> "$GITHUB_OUTPUT"
+
+  build-release-artifacts:
+    name: Build Release Artifacts
+    runs-on: macos-latest
+    timeout-minutes: 45
+    needs: [publish]
+    if: needs.publish.outputs.published == 'true'
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Setup
+        uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Build standalone macOS CLI archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-artifacts
+          bun run build --filter="@shipworthy/anchor"
+          bun run --cwd packages/cli build:binary -- --outdir ../../release-artifacts
+          test -f release-artifacts/anchor-darwin-arm64.tar.gz
+
+      - name: Check Apple signing secrets
+        id: apple_signing
+        shell: bash
+        env:
+          APPLE_DEVELOPER_ID_CERTIFICATE_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_BASE64 }}
+          APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          APPLE_KEYCHAIN_PASSWORD: ${{ secrets.APPLE_KEYCHAIN_PASSWORD }}
+          APPLE_API_PRIVATE_KEY_BASE64: ${{ secrets.APPLE_API_PRIVATE_KEY_BASE64 }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          required=(
+            APPLE_DEVELOPER_ID_CERTIFICATE_BASE64
+            APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD
+            APPLE_KEYCHAIN_PASSWORD
+            APPLE_API_PRIVATE_KEY_BASE64
+            APPLE_API_ISSUER
+            APPLE_API_KEY
+            APPLE_SIGNING_IDENTITY
+            APPLE_TEAM_ID
+          )
+          missing=()
+          for var in "${required[@]}"; do
+            if [[ -z "${!var:-}" ]]; then
+              missing+=("$var")
+            fi
+          done
+          if (( ${#missing[@]} > 0 )); then
+            echo "::notice::Skipping signed macOS Desktop DMG build because Apple signing secrets are not configured (missing: ${missing[*]}). CLI release artifacts will still be published."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Import Apple signing certificate and API key
+        if: steps.apple_signing.outputs.enabled == 'true'
+        shell: bash
+        env:
+          APPLE_DEVELOPER_ID_CERTIFICATE_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_BASE64 }}
+          APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          APPLE_KEYCHAIN_PASSWORD: ${{ secrets.APPLE_KEYCHAIN_PASSWORD }}
+          APPLE_API_PRIVATE_KEY_BASE64: ${{ secrets.APPLE_API_PRIVATE_KEY_BASE64 }}
+          APPLE_BUILD_KEYCHAIN: ${{ runner.temp }}/apple-signing/build.keychain-db
+          APPLE_API_KEY_PATH: ${{ runner.temp }}/apple-signing/AuthKey.p8
+        run: |
+          set -euo pipefail
+          umask 077
+          signing_dir="${RUNNER_TEMP}/apple-signing"
+          mkdir -p "$signing_dir"
+
+          cert_path="${signing_dir}/developer-id.p12"
+          printf '%s' "$APPLE_DEVELOPER_ID_CERTIFICATE_BASE64" | base64 --decode > "$cert_path"
+
+          security create-keychain -p "$APPLE_KEYCHAIN_PASSWORD" "$APPLE_BUILD_KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$APPLE_BUILD_KEYCHAIN"
+          security unlock-keychain -p "$APPLE_KEYCHAIN_PASSWORD" "$APPLE_BUILD_KEYCHAIN"
+          security import "$cert_path" \
+            -P "$APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD" \
+            -A -t cert -f pkcs12 \
+            -k "$APPLE_BUILD_KEYCHAIN"
+          rm -f "$cert_path"
+
+          security set-key-partition-list \
+            -S apple-tool:,apple:,codesign: \
+            -s -k "$APPLE_KEYCHAIN_PASSWORD" \
+            "$APPLE_BUILD_KEYCHAIN"
+          security list-keychains -d user -s "$APPLE_BUILD_KEYCHAIN" login.keychain-db
+          security default-keychain -d user -s "$APPLE_BUILD_KEYCHAIN"
+
+          printf '%s' "$APPLE_API_PRIVATE_KEY_BASE64" | base64 --decode > "$APPLE_API_KEY_PATH"
+
+      - name: Build and verify signed macOS Desktop DMG
+        if: steps.apple_signing.outputs.enabled == 'true'
+        shell: bash
+        env:
+          CI: "true"
+          VERSION: ${{ needs.publish.outputs.version }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_PATH: ${{ runner.temp }}/apple-signing/AuthKey.p8
+        run: |
+          set -euo pipefail
+          bun run build --filter=anchor-desktop --env-mode=loose
+
+          app_path="target/release/bundle/macos/Anchor.app"
+          if [[ ! -d "$app_path" ]]; then
+            echo "::error::Expected signed app bundle at ${app_path}"
+            exit 1
+          fi
+
+          codesign --verify --deep --strict --verbose=2 "$app_path"
+          spctl --assess --type execute --verbose=4 "$app_path"
+          xcrun stapler validate "$app_path"
+
+          shopt -s nullglob
+          dmgs=(target/release/bundle/dmg/*.dmg)
+          if (( ${#dmgs[@]} != 1 )); then
+            echo "::error::Expected exactly 1 DMG in target/release/bundle/dmg/, found ${#dmgs[@]}"
+            exit 1
+          fi
+          dmg_path="${dmgs[0]}"
+
+          if ! xcrun stapler validate "$dmg_path" >/dev/null 2>&1; then
+            codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$dmg_path"
+            xcrun notarytool submit "$dmg_path" \
+              --key "$APPLE_API_KEY_PATH" \
+              --key-id "$APPLE_API_KEY" \
+              --issuer "$APPLE_API_ISSUER" \
+              --wait
+            xcrun stapler staple "$dmg_path"
+          fi
+
+          codesign --verify --verbose=2 "$dmg_path"
+          xcrun stapler validate "$dmg_path"
+          hdiutil verify "$dmg_path"
+
+          cp "$dmg_path" "release-artifacts/Anchor-${VERSION}-darwin-arm64.dmg"
+
+      - name: Clean up Apple signing credentials
+        if: always() && steps.apple_signing.outputs.enabled == 'true'
+        shell: bash
+        env:
+          APPLE_BUILD_KEYCHAIN: ${{ runner.temp }}/apple-signing/build.keychain-db
+        run: |
+          set -euo pipefail
+          security delete-keychain "$APPLE_BUILD_KEYCHAIN" 2>/dev/null || true
+          security default-keychain -d user -s login.keychain-db 2>/dev/null || true
+          rm -rf "${RUNNER_TEMP}/apple-signing"
+
+      - name: Generate SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          (
+            cd release-artifacts
+            shopt -s nullglob
+            artifacts=(*.tar.gz *.dmg)
+            if (( ${#artifacts[@]} == 0 )); then
+              echo "::error::No release archives found to checksum"
+              exit 1
+            fi
+            shasum -a 256 -- "${artifacts[@]}" > checksums.txt
+          )
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-artifacts
+          path: release-artifacts/*
+          if-no-files-found: error
+
+  github-release:
+    name: Create GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [publish, build-release-artifacts]
+    if: needs.publish.outputs.published == 'true'
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-artifacts
+          path: dist
+
+      - name: Create tag and publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.publish.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if ! git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" -m "Release ${TAG}"
+            git push origin "refs/tags/${TAG}"
+          fi
+
+          shopt -s nullglob
+          files=(dist/*)
+          if (( ${#files[@]} == 0 )); then
+            echo "::error::No release artifacts found in dist/"
+            exit 1
+          fi
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" \
+              --repo "$GITHUB_REPOSITORY" \
+              --clobber
+          else
+            gh release create "$TAG" "${files[@]}" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Anchor ${TAG}" \
+              --generate-notes
+          fi
+
+  packslip:
+    name: Sign Packslip Bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [publish, github-release]
+    if: needs.publish.outputs.published == 'true'
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Generate Packslip bundle
+        id: packslip
+        uses: jdx/packslip@9d5b1c469ba90d26b6dbd0a0162e84a95da524d5 # v1.11.5
+        with:
+          download: anchor-darwin-arm64.tar.gz
+          bin: anchor
+          tag: ${{ needs.publish.outputs.tag }}
+          version: ${{ needs.publish.outputs.version }}
+          upload: false
+
+      - name: Upload Packslip bundle artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packslip-bundle
+          path: ${{ steps.packslip.outputs.bundle }}
+          if-no-files-found: error
+
+  publish-packslip:
+    name: Publish Packslip Bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [publish, packslip]
+    if: needs.publish.outputs.published == 'true'
+    permissions:
+      contents: write
+    steps:
+      - name: Download Packslip bundle artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packslip-bundle
+          path: packslip
+
+      - name: Upload Packslip bundle to GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.publish.outputs.tag }}
+        run: |
+          set -euo pipefail
+          test -f packslip/packslip.sigstore.json
+          gh release upload "$TAG" packslip/packslip.sigstore.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
+
+  dispatch-homebrew-tap:
+    name: Update Homebrew Tap
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [publish, github-release]
+    if: needs.publish.outputs.published == 'true'
+    permissions:
+      contents: read
+    steps:
+      - name: Dispatch Homebrew tap formula update
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG: ${{ needs.publish.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${GH_TOKEN:-}" ]]; then
+            echo "::error::HOMEBREW_TAP_TOKEN secret is not configured; cannot dispatch ShipWorthyAI/homebrew-tap formula update."
+            exit 1
+          fi
+          gh workflow run update-formula.yml \
+            --repo ShipWorthyAI/homebrew-tap \
+            --ref main \
+            --field formula=anchor \
+            --field tag="$TAG" \
+            --field repository="$GITHUB_REPOSITORY" \
+            --field macos_artifact=anchor-darwin-arm64.tar.gz \
+            --field request_id="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"

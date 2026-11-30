@@ -1,7 +1,7 @@
 import type { AnchorMonitor, AnchorWindow } from "@shipworthy/anchor";
 import {
-  CodeIcon,
   ExpandIcon,
+  FolderOpenIcon,
   MoreVerticalIcon,
   SaveIcon,
   Trash2,
@@ -68,7 +68,7 @@ function MonitorCells({
 export interface AnchorWindowActions {
   save: (currentWindow: AnchorWindow, anchorWindow?: AnchorWindow) => void;
   restore: (anchorWindow: AnchorWindow, currentWindow: AnchorWindow) => void;
-  openInCursor: () => Promise<void>;
+  revealInFinder: () => Promise<void>;
   remove: (anchorWindow: AnchorWindow) => void;
 }
 
@@ -152,10 +152,10 @@ export function AnchorWindowCard({
               <DropdownMenuContent align="end">
                 <DropdownMenuGroup>
                   <DropdownMenuItem
-                    onSelect={async () => actions.openInCursor()}
+                    onSelect={async () => actions.revealInFinder()}
                   >
-                    <CodeIcon />
-                    Open in Cursor
+                    <FolderOpenIcon />
+                    Reveal in Finder
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     variant="destructive"

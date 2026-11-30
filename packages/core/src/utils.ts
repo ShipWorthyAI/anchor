@@ -1,4 +1,5 @@
-import type { AnchorMonitor, AnchorWindow } from "./types.ts";
+import type { AnchorMonitor } from "./monitors.ts";
+import type { AnchorWindow } from "./windows.ts";
 
 /**
  * Ensures a window's bounds stay within the monitor's boundaries.
@@ -37,7 +38,15 @@ export function parseCSVLine(line: string): string[] {
   while (i < line.length) {
     const char = line[i];
 
-    if (char === '"' && (i === 0 || line[i - 1] !== "\\")) {
+    if (
+      char === "\\" &&
+      i + 1 < line.length &&
+      (line[i + 1] === '"' || line[i + 1] === "\\")
+    ) {
+      // Consume escaped quote or escaped backslash so trailing backslashes cannot swallow closing quotes
+      current += line[i + 1];
+      i += 1;
+    } else if (char === '"') {
       // Toggle quote state
       inQuotes = !inQuotes;
       // Don't add the quote character to the content
@@ -45,10 +54,6 @@ export function parseCSVLine(line: string): string[] {
       // End of field
       parts.push(current.trim());
       current = "";
-    } else if (char === "\\" && i + 1 < line.length && line[i + 1] === '"') {
-      // Skip escape character, add the quote
-      current += '"';
-      i += 1; // Skip the next character
     } else {
       // Add all other characters
       current += char;

@@ -13,7 +13,7 @@ if (!targetTriple) {
   console.error("Failed to determine platform target triple");
 }
 
-// Workspace root is two levels up from examples/tauri-app
+// Workspace root is three levels up from apps/desktop/scripts
 const workspaceRoot = path.resolve(import.meta.dir, "../../..");
 const targetDebugBinaries = path.join(workspaceRoot, "target/debug/binaries");
 const srcTauriBinaries = path.join(import.meta.dir, "../crates/tauri/binaries");
@@ -58,7 +58,7 @@ async function buildBunSidecar() {
   }
 
   const nodeEnv =
-    (process.env.NODE_ENV ?? watch) ? "development" : "production";
+    process.env.NODE_ENV ?? (watch ? "development" : "production");
 
   // Build to src-tauri/binaries for bundling
   const result = await Bun.build({

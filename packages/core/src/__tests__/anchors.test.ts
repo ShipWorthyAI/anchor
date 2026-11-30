@@ -7,23 +7,14 @@ import {
   mock,
   spyOn,
 } from "bun:test";
+import * as fs from "node:fs/promises";
+import * as os from "node:os";
 
 import { Anchor, getAnchor, getAnchors } from "../anchors.ts";
 import * as location from "../location.ts";
-import type { AnchorMonitor, AnchorWindow } from "../types.ts";
-
-// Mock node:fs/promises
-const mockMkdir = mock<() => Promise<void>>(async () => {});
-
-mock.module("node:fs/promises", () => ({
-  mkdir: mockMkdir,
-}));
-
-// Mock os.homedir
-const mockHomedir = mock(() => "/mock/home");
-mock.module("node:os", () => ({
-  homedir: mockHomedir,
-}));
+import type { AnchorMonitor } from "../monitors.ts";
+import { save as saveStorage } from "../storage.ts";
+import type { AnchorWindow } from "../windows.ts";
 
 // Mock Bun.file and Bun.write
 const mockFileExists = mock<() => Promise<boolean>>(async () => false);
@@ -56,24 +47,26 @@ function createAsyncIterable<T>(items: T[]): AsyncIterableIterator<T> {
 const mockBunGlobScan = mock<() => AsyncIterableIterator<string>>(() =>
   createAsyncIterable([])
 );
-// Override Bun globals
-Bun.Glob = mock(() => ({
+const mockBunGlob = mock(() => ({
   scan: mockBunGlobScan,
-})) as unknown as typeof Bun.Glob;
-
-// Override Bun globals
-Bun.file = mock((path: string) => ({
+}));
+const mockBunFile = mock((filePath: string) => ({
   delete: mockBunDelete,
   exists: mockFileExists,
   json: mockFileJson,
-  path,
-})) as unknown as typeof Bun.file;
+  path: filePath,
+}));
+const mockBunWriteImpl = mock(
+  async (filePath: string | URL, content: string) => {
+    lastWrittenPath = filePath.toString();
+    lastWrittenContent = content;
+    return mockBunWrite();
+  }
+);
 
-Bun.write = mock(async (path: string | URL, content: string) => {
-  lastWrittenPath = path.toString();
-  lastWrittenContent = content;
-  return mockBunWrite();
-}) as unknown as typeof Bun.write;
+const originalBunGlob = Bun.Glob;
+const originalBunFile = Bun.file;
+const originalBunWrite = Bun.write;
 
 // Sample test data
 const sampleMonitor: AnchorMonitor = {
@@ -112,25 +105,41 @@ const mockHomeDirPath = "/mock/home";
 
 describe("anchors", () => {
   let getCurrentLocation: ReturnType<typeof spyOn>;
+  let mockMkdir: ReturnType<typeof spyOn>;
+  let mockChmod: ReturnType<typeof spyOn>;
+  let mockHomedir: ReturnType<typeof spyOn>;
+
   beforeEach(() => {
+    Bun.Glob = mockBunGlob as unknown as typeof Bun.Glob;
+    Bun.file = mockBunFile as unknown as typeof Bun.file;
+    Bun.write = mockBunWriteImpl as unknown as typeof Bun.write;
     getCurrentLocation = spyOn(
       location,
       "getCurrentLocation"
     ).mockImplementation(async () => {});
-    mockMkdir.mockClear();
+    mockMkdir = spyOn(fs, "mkdir").mockResolvedValue(undefined);
+    mockChmod = spyOn(fs, "chmod").mockResolvedValue(undefined);
+    mockHomedir = spyOn(os, "homedir").mockReturnValue(mockHomeDirPath);
+    mockBunGlob.mockClear();
     mockBunGlobScan.mockClear();
+    mockBunFile.mockClear();
+    mockBunWriteImpl.mockClear();
     mockFileExists.mockClear();
     mockFileJson.mockClear();
     mockBunWrite.mockClear();
     mockBunDelete.mockClear();
-    mockHomedir.mockReturnValue(mockHomeDirPath);
     lastWrittenPath = "";
     lastWrittenContent = "";
   });
 
   afterEach(() => {
+    Bun.Glob = originalBunGlob;
+    Bun.file = originalBunFile;
+    Bun.write = originalBunWrite;
     getCurrentLocation.mockRestore();
-    mockMkdir.mockReset();
+    mockMkdir.mockRestore();
+    mockChmod.mockRestore();
+    mockHomedir.mockRestore();
     mockBunGlobScan.mockReset();
     mockFileExists.mockReset();
     mockFileJson.mockReset();
@@ -161,6 +170,31 @@ describe("anchors", () => {
           "Anchor 'Missing' not found"
         )
       );
+    });
+
+    it.each([
+      "../../etc/passwd",
+      "../foo",
+      "a/b",
+      "a\\b",
+      "..",
+      ".",
+      "foo\0bar",
+    ])("rejects path traversal id %j without accessing disk", async (badId) => {
+      mockFileExists.mockResolvedValue(true);
+
+      await Promise.resolve(
+        expect(Anchor.getFilePath(badId)).rejects.toThrow(/Invalid anchor id/i)
+      );
+      await Promise.resolve(
+        expect(Anchor.load(badId)).rejects.toThrow(/Invalid anchor id/i)
+      );
+      await Promise.resolve(
+        expect(Anchor.remove(badId)).rejects.toThrow(/Invalid anchor id/i)
+      );
+      expect(mockBunFile).not.toHaveBeenCalled();
+      expect(mockBunDelete).not.toHaveBeenCalled();
+      expect(mockFileJson).not.toHaveBeenCalled();
     });
   });
 
@@ -365,14 +399,18 @@ describe("anchors", () => {
     });
 
     it("should save a anchor to disk", async () => {
-      mockMkdir.mockResolvedValue();
+      mockMkdir.mockResolvedValue(undefined);
       mockBunWrite.mockResolvedValue(0);
 
       await sampleAnchor.save();
 
       expect(mockMkdir).toHaveBeenCalledWith(
         `${mockHomeDirPath}/.anchor/anchors`,
-        { recursive: true }
+        { mode: 0o700, recursive: true }
+      );
+      expect(mockChmod).toHaveBeenCalledWith(
+        `${mockHomeDirPath}/.anchor/anchors/test-anchor.json`,
+        0o600
       );
       expect(lastWrittenPath).toBe(
         `${mockHomeDirPath}/.anchor/anchors/test-anchor.json`
@@ -383,6 +421,39 @@ describe("anchors", () => {
         ...expectedConfig,
         timestamp: "2024-01-01T12:00:00.000Z",
       });
+    });
+
+    it("still succeeds when chmod fails after writing", async () => {
+      mockMkdir.mockResolvedValue(undefined);
+      mockBunWrite.mockResolvedValue(0);
+      mockChmod.mockRejectedValue(new Error("EPERM"));
+
+      await sampleAnchor.save();
+
+      expect(lastWrittenPath).toBe(
+        `${mockHomeDirPath}/.anchor/anchors/test-anchor.json`
+      );
+    });
+
+    it("rejects saving an anchor whose id slugifies to empty", async () => {
+      const invalidAnchor = new Anchor({
+        ...sampleAnchor.config,
+        name: "!!!",
+      });
+
+      await Promise.resolve(
+        expect(invalidAnchor.save()).rejects.toThrow(/Invalid anchor id/i)
+      );
+      await Promise.resolve(
+        expect(saveStorage("!!!", "{}")).rejects.toThrow(/Invalid anchor id/i)
+      );
+      await Promise.resolve(
+        expect(saveStorage("../escape", "{}")).rejects.toThrow(
+          /Invalid anchor id/i
+        )
+      );
+      expect(mockMkdir).not.toHaveBeenCalled();
+      expect(mockBunWrite).not.toHaveBeenCalled();
     });
 
     it("should generate auto name if layout name is empty", async () => {
@@ -486,7 +557,7 @@ describe("anchors", () => {
 
       expect(mockMkdir).toHaveBeenCalledWith(
         `${mockHomeDirPath}/.anchor/anchors`,
-        { recursive: true }
+        { mode: 0o700, recursive: true }
       );
       expect(mockBunGlobScan).toHaveBeenCalledWith({
         absolute: true,

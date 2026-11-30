@@ -5,7 +5,7 @@ on:
     types: [opened, synchronize, reopened]
 
 concurrency:
-  group: ${{ github.head_ref || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -36,5 +36,8 @@ jobs:
       - name: Test
         run: bun run test
 
-      - name: Build
-        run: bun run build --filter="@shipworthy/anchor"
+      - name: Build packages
+        run: bun run build --filter="@shipworthy/*"
+
+      - name: Build desktop frontend and backend
+        run: bun run --cwd apps/desktop build.frontend && bun run --cwd apps/desktop build.backend

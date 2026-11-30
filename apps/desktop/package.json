@@ -2,6 +2,17 @@
   "name": "anchor-desktop",
   "version": "0.1.0",
   "private": true,
+  "description": "Anchor macOS menu bar app for managing window layouts",
+  "homepage": "https://github.com/ShipWorthyAI/anchor#readme",
+  "bugs": {
+    "url": "https://github.com/ShipWorthyAI/anchor/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ShipWorthyAI/anchor.git",
+    "directory": "apps/desktop"
+  },
   "type": "module",
   "scripts": {
     "dev": "tauri dev",

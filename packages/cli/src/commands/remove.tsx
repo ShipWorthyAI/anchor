@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ConfirmInput, Spinner, StatusMessage } from "../components/index.ts";
 import { SelectInput } from "../components/SelectInput.tsx";
 
-type RemoveState =
+export type RemoveState =
   | { status: "loading" }
   | { status: "select_anchor"; anchors: Anchor[] }
   | { status: "no_anchors" }
@@ -19,6 +19,14 @@ type RemoveState =
 interface RemoveCommandProps {
   name?: string;
   force?: boolean;
+}
+
+export function getRemoveExitCode(state: RemoveState): number {
+  if (state.status === "no_anchors" || state.status === "error") {
+    return 1;
+  }
+
+  return 0;
 }
 
 function getInitialRemoveState(name?: string, force?: boolean): RemoveState {
@@ -38,6 +46,7 @@ function RemoveCommand({ name, force }: RemoveCommandProps) {
   const [state, setState] = useState<RemoveState>(() =>
     getInitialRemoveState(name, force)
   );
+  const exitCode = getRemoveExitCode(state);
 
   const performRemove = useCallback(async (anchorName: string) => {
     try {
@@ -55,12 +64,17 @@ function RemoveCommand({ name, force }: RemoveCommandProps) {
   useEffect(() => {
     const terminalStates = ["success", "cancelled", "error", "no_anchors"];
     if (terminalStates.includes(state.status)) {
-      const timer = setTimeout(exit, 50);
+      const timer = setTimeout(() => {
+        if (exitCode !== 0) {
+          process.exitCode = exitCode;
+        }
+        exit();
+      }, 50);
       return () => {
         clearTimeout(timer);
       };
     }
-  }, [state.status, exit]);
+  }, [state.status, exitCode, exit]);
 
   // Load anchors if no name provided, or force-remove a named anchor
   useEffect(() => {
@@ -129,7 +143,7 @@ function RemoveCommand({ name, force }: RemoveCommandProps) {
 
       return (
         <Box flexDirection="column" gap={1}>
-          <Text bold>Select a anchor to remove:</Text>
+          <Text bold>Select an anchor to remove:</Text>
           <SelectInput items={items} onSelect={handleSelect} />
         </Box>
       );
@@ -168,7 +182,7 @@ function RemoveCommand({ name, force }: RemoveCommandProps) {
     case "success": {
       return (
         <StatusMessage type="success">
-          anchor removed: {state.name}
+          Anchor removed: {state.name}
         </StatusMessage>
       );
     }
@@ -191,14 +205,18 @@ function RemoveCommand({ name, force }: RemoveCommandProps) {
   }
 }
 
-export const removeCommand = new Command("remove")
-  .description("Remove a saved window anchor")
-  .argument("[name]", "Name of the anchor to remove (optional)")
-  .option("-f, --force", "Skip confirmation prompt")
-  .action(async (name?: string, options?: { force?: boolean }) => {
-    const { waitUntilExit } = render(
-      <RemoveCommand name={name} force={options?.force} />
-    );
+export function createRemoveCommand(): Command {
+  return new Command("remove")
+    .description("Remove a saved window anchor")
+    .argument("[name]", "Name of the anchor to remove (optional)")
+    .option("-f, --force", "Skip confirmation prompt")
+    .action(async (name?: string, options?: { force?: boolean }) => {
+      const { waitUntilExit } = render(
+        <RemoveCommand name={name} force={options?.force} />
+      );
 
-    await waitUntilExit();
-  });
+      await waitUntilExit();
+    });
+}
+
+export const removeCommand = createRemoveCommand();

@@ -1,6 +1,16 @@
 {
   "name": "anchor",
   "private": true,
+  "description": "macOS window layout manager CLI, SDK, and Desktop App",
+  "homepage": "https://github.com/ShipWorthyAI/anchor#readme",
+  "bugs": {
+    "url": "https://github.com/ShipWorthyAI/anchor/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ShipWorthyAI/anchor.git"
+  },
   "workspaces": [
     "apps/*",
     "packages/*"

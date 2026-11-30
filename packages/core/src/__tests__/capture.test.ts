@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 
 import { captureCurrentLayout } from "../capture.ts";
 import * as monitors from "../monitors.ts";
+import type { AnchorMonitor } from "../monitors.ts";
 import * as permissions from "../permissions.ts";
-import type { AnchorMonitor, AnchorWindow } from "../types.ts";
 import * as windows from "../windows.ts";
+import type { AnchorWindow } from "../windows.ts";
 
 const sampleMonitor: AnchorMonitor = {
   height: 1080,

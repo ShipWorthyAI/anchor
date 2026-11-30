@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
-import type { AnchorMonitor } from "../types.ts";
-import { clampBounds } from "../utils.ts";
+import type { AnchorMonitor } from "../monitors.ts";
+import { clampBounds, parseCSVLine } from "../utils.ts";
 
 describe("utils", () => {
   describe("clampBounds", () => {
@@ -77,6 +77,26 @@ describe("utils", () => {
       expect(clamped.y).toBe(100); // Clamped to monitor's top edge
       expect(clamped.width).toBe(200);
       expect(clamped.height).toBe(150);
+    });
+  });
+
+  describe("parseCSVLine", () => {
+    it("parses quoted fields with commas and escaped quotes", () => {
+      expect(
+        parseCSVLine('"App, Inc.", 123, "Say \\"hello\\", world", 10, 20')
+      ).toEqual(["App, Inc.", "123", 'Say "hello", world', "10", "20"]);
+    });
+
+    it("unescapes escaped backslashes without swallowing closing quotes", () => {
+      expect(
+        parseCSVLine('"App", 123, "C:\\\\Users\\\\dev\\\\", 10, 20')
+      ).toEqual(["App", "123", "C:\\Users\\dev\\", "10", "20"]);
+    });
+
+    it("handles mixed escaped backslashes and quotes", () => {
+      expect(
+        parseCSVLine('"App", 123, "quote \\\\\\"test\\\\\\"", 10, 20')
+      ).toEqual(["App", "123", 'quote \\"test\\"', "10", "20"]);
     });
   });
 });

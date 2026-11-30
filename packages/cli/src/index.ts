@@ -1,26 +1,31 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 import { Command } from "commander";
 
-import { listCommand } from "./commands/list.tsx";
-import { permissionsCommand } from "./commands/permissions.tsx";
-import { removeCommand } from "./commands/remove.tsx";
-import { restoreCommand } from "./commands/restore.tsx";
-import { saveCommand } from "./commands/save.tsx";
+import packageJson from "../package.json" with { type: "json" };
+import { createListCommand } from "./commands/list.tsx";
+import { createPermissionsCommand } from "./commands/permissions.tsx";
+import { createRemoveCommand } from "./commands/remove.tsx";
+import { createRestoreCommand } from "./commands/restore.tsx";
+import { createSaveCommand } from "./commands/save.tsx";
 
-const program = new Command();
+export function createProgram(): Command {
+  const program = new Command();
 
-program
-  .name("anchor")
-  .description("⚓️ Anchor your app window positions")
-  .version("0.1.0");
+  program
+    .name("anchor")
+    .description("⚓️ Anchor your app window positions")
+    .version(packageJson.version);
 
-// Add commands
-program.addCommand(saveCommand);
-program.addCommand(listCommand);
-program.addCommand(restoreCommand);
-program.addCommand(removeCommand);
-program.addCommand(permissionsCommand);
+  program.addCommand(createSaveCommand());
+  program.addCommand(createListCommand());
+  program.addCommand(createRestoreCommand());
+  program.addCommand(createRemoveCommand());
+  program.addCommand(createPermissionsCommand());
 
-// Parse and execute
-program.parse(process.argv);
+  return program;
+}
+
+if (import.meta.main) {
+  createProgram().parse(process.argv);
+}

@@ -7,14 +7,14 @@ import type { Router } from "../../backend/router";
 export const client = createClient<Router>("anchor-server");
 export const queryUtils = createTanstackQueryUtils(client.orpc);
 
-export async function openAnchorInCursor(name: string) {
+export async function revealAnchorInFinder(name: string) {
   try {
-    await client.orpc.anchors.openInCursor({ name });
+    await client.orpc.anchors.revealInFinder({ name });
   } catch (error) {
     toast.error(
       error instanceof Error
         ? error.message
-        : "Unable to open anchor in Cursor."
+        : "Unable to reveal anchor in Finder."
     );
   }
 }

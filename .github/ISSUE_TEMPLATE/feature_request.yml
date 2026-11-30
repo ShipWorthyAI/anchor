@@ -1,0 +1,50 @@
+name: Feature Request
+description: Suggest a feature or improvement for Anchor
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of Anchor does this request apply to?
+      options:
+        - CLI (@shipworthy/anchor-cli)
+        - Desktop App (Anchor.app)
+        - Core SDK (@shipworthy/anchor)
+        - Packaging / Distribution
+        - Documentation
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What workflow problem are you trying to solve?
+      placeholder: e.g. When switching between my office monitors and home monitor, I want to...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the feature, CLI flag, SDK API, or UI behavior you have in mind.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Have you considered any workarounds or alternative designs?
+    validations:
+      required: false
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional Context
+      description: Any extra details such as macOS version, multi-monitor workflow, or mockups.
+    validations:
+      required: false

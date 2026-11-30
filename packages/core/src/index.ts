@@ -1,6 +1,3 @@
-// Core SDK for anchor - placeholder during bootstrap phase
-// This will contain the main services: monitorService, windowService, stateService
-
 // Layout service
 export {
   Anchor,

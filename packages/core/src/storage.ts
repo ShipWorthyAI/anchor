@@ -6,10 +6,36 @@ import { AnchorConfigSchema } from "./config.ts";
 import type { AnchorConfig } from "./config.ts";
 
 /**
- * Gets the directory path where layout are stored
+ * Gets the directory path where layouts are stored
  */
 function getAnchorsDirectory(): string {
   return path.join(os.homedir(), ".anchor", "anchors");
+}
+
+function hasUnsafePathChars(segment: string): boolean {
+  return (
+    segment === "." ||
+    segment === ".." ||
+    segment.includes("/") ||
+    segment.includes("\\") ||
+    segment.includes("\0")
+  );
+}
+
+function isSafePathSegment(segment: string): boolean {
+  return segment.trim().length > 0 && !hasUnsafePathChars(segment);
+}
+
+function assertWithinAnchorsDirectory(
+  anchorsDir: string,
+  filePath: string
+): string {
+  const resolvedDir = path.resolve(anchorsDir);
+  const resolvedPath = path.resolve(filePath);
+  if (!resolvedPath.startsWith(`${resolvedDir}${path.sep}`)) {
+    throw new Error("Invalid anchor path outside storage directory");
+  }
+  return resolvedPath;
 }
 
 /**
@@ -17,7 +43,7 @@ function getAnchorsDirectory(): string {
  */
 async function ensureAnchorsDirectory(): Promise<void> {
   const anchorsDir = getAnchorsDirectory();
-  await fs.mkdir(anchorsDir, { recursive: true });
+  await fs.mkdir(anchorsDir, { mode: 0o700, recursive: true });
 }
 
 export function slugify(name: string) {
@@ -32,18 +58,45 @@ export function slugify(name: string) {
  * Gets the file path for an anchor by id
  */
 function getAnchorPath(id: string): string {
+  if (hasUnsafePathChars(id)) {
+    throw new Error(`Invalid anchor id '${id}'`);
+  }
+
+  const slug = slugify(id);
+  if (!slug) {
+    throw new Error(
+      `Invalid anchor id '${id}': must contain letters or numbers`
+    );
+  }
+
   const anchorsDir = getAnchorsDirectory();
-  return path.join(anchorsDir, `${slugify(id)}.json`);
+  return assertWithinAnchorsDirectory(
+    anchorsDir,
+    path.join(anchorsDir, `${slug}.json`)
+  );
 }
 
 async function findAnchorPath(id: string): Promise<string | null> {
+  if (!isSafePathSegment(id)) {
+    throw new Error(`Invalid anchor id '${id}'`);
+  }
+
   const anchorsDir = getAnchorsDirectory();
-  const candidates = [
-    ...new Set([
-      path.join(anchorsDir, `${slugify(id)}.json`),
-      path.join(anchorsDir, `${id}.json`),
-    ]),
-  ];
+  const resolvedDir = path.resolve(anchorsDir);
+  const candidateNames = new Set<string>();
+  const slug = slugify(id);
+  if (slug && isSafePathSegment(slug)) {
+    candidateNames.add(`${slug}.json`);
+  }
+  candidateNames.add(`${id}.json`);
+
+  const candidates: string[] = [];
+  for (const fileName of candidateNames) {
+    const resolved = path.resolve(anchorsDir, fileName);
+    if (resolved.startsWith(`${resolvedDir}${path.sep}`)) {
+      candidates.push(resolved);
+    }
+  }
 
   const matches = await Promise.all(
     candidates.map(async (filePath) =>
@@ -71,13 +124,18 @@ export async function getFilePath(id: string): Promise<string> {
  * @param anchor The anchor to save
  */
 export async function save(id: string, content: string): Promise<void> {
-  await ensureAnchorsDirectory();
-
   const filePath = getAnchorPath(id);
-  console.log("saving anchor to", filePath);
+  await ensureAnchorsDirectory();
 
   try {
     await Bun.write(filePath, content);
+    if (typeof fs.chmod === "function") {
+      try {
+        await fs.chmod(filePath, 0o600);
+      } catch {
+        // Ignore chmod failures on unsupported filesystems or mocked fs modules
+      }
+    }
   } catch (error) {
     console.error("error saving anchor", error);
     throw error;

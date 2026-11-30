@@ -1,30 +1,45 @@
-# @shipworthy/anchor-cli
+# `@shipworthy/anchor-cli`
 
-Command-line interface for the [Anchor](https://github.com/shipworthyai/anchor) project.
+Command-line interface for the [Anchor](https://github.com/ShipWorthyAI/anchor) macOS window layout manager.
 
 ```text
 $ anchor <command> [options]
 ```
 
----
-
 ## Features
 
 - 🛟 Save window anchors (positions & sizes) across all connected monitors
 - ⛵️ View saved anchors and monitor configurations
+- 📍 Record local coordinates (optional) when saving layouts
 - ⚓️ Restore windows to their saved anchors
 
 ## Requirements
 
-- macOS 13 or later
-- Node.js 22+
-- Disk-access / accessibility permissions if prompted the first time you manipulate windows.
+- **macOS 13 or later on Apple Silicon**
+- **Runtime:** The standalone binary (installed via Homebrew, Packslip, or GitHub Releases) has no runtime dependencies. Installing via npm/Bun (`@shipworthy/anchor-cli`) requires [Bun](https://bun.sh) on macOS.
+- **macOS Accessibility permission** for your terminal application (**System Settings** > **Privacy & Security** > **Accessibility**).
 
 ## Install
 
+### Homebrew (Recommended)
+
 ```bash
-npm i -g @shipworthy/anchor-cli
+brew install shipworthyai/tap/anchor
 ```
+
+### Packslip
+
+```bash
+packslip install github.com/ShipWorthyAI/anchor
+```
+
+### Bun
+
+```bash
+bun install -g @shipworthy/anchor-cli
+```
+
+Verify the installation:
 
 ```bash
 anchor --help
@@ -34,20 +49,24 @@ anchor --help
 
 | Command | Description |
 | --- | --- |
-| `anchor save [name]` | Save window anchors for connected monitors |
-| `anchor list [name] [--all]` | List saved anchors for connected monitors. Use `--all` to list all anchors. |
-| `anchor restore [name]` | Restore windows to a saved anchor │ |
-| `anchor remove <name>` | Delete an anchor from disk │ |
-| `anchor permissions [--check]` | Check macOS accessibility permissions. Use `--check` to check without opening system preferences. |
+| `anchor save [name] [--dry-run] [--verbose]` | Save window anchors for connected monitors. `--dry-run` previews without saving; `--verbose` prints detailed layout output. |
+| `anchor list [name] [--all]` | List saved anchors matching connected monitors, or inspect a named anchor. `--all` lists all anchors regardless of monitors. |
+| `anchor restore [name] [--dry-run] [--verbose]` | Restore windows to a saved anchor (or pick interactively). `--dry-run` previews without moving windows; `--verbose` shows detailed output. |
+| `anchor remove [name] [-f, --force]` | Remove a saved anchor from disk. `-f` / `--force` skips the confirmation prompt. |
+| `anchor permissions [--check]` | Check macOS Accessibility permissions and open System Settings if missing. `--check` checks without opening System Settings. |
 
-Run `anchor <command> --help` for per-command flags.
+Run `anchor <command> --help` for full command usage.
+
+### Exit Codes
+
+Commands exit with status `0` on success and a non-zero exit code on errors (such as missing Accessibility permissions, missing anchors, or failed restore operations), making `anchor` safe to use in shell scripts and automation.
 
 ## Examples
 
-Check if permissions are granted:
+Check if permissions are granted (non-interactive):
 
 ```bash
-anchor permissions
+anchor permissions --check
 ```
 
 Save the current layout with an automatic name:
@@ -56,9 +75,10 @@ Save the current layout with an automatic name:
 anchor save
 ```
 
-Save with a custom name:
+Save with a custom name (or preview first with `--dry-run`):
 
 ```bash
+anchor save my-favorite-layout --dry-run
 anchor save my-favorite-layout
 ```
 
@@ -74,28 +94,39 @@ List a specific layout:
 anchor list my-favorite-layout
 ```
 
-Force listing **all** layouts regardless of monitor configuration:
+List **all** layouts regardless of monitor configuration:
 
 ```bash
 anchor list --all
 ```
 
-Restore last used anchor:
+Restore an anchor matching your current monitors (prompts if multiple match):
 
 ```bash
 anchor restore
 ```
 
-Restore a specific anchor:
+Preview or restore a specific anchor:
 
 ```bash
+anchor restore my-favorite-layout --dry-run
 anchor restore my-favorite-layout
 ```
 
+Remove an anchor without confirmation:
+
+```bash
+anchor remove my-favorite-layout --force
+```
+
+## Restore Logs
+
+Restore operations write structured JSONL diagnostics to `~/.anchor/logs/restore.jsonl` with automatic log rotation. Set `ANCHOR_DISABLE_RESTORE_LOG=1` to disable writing restore logs to disk.
+
 ## Support
 
-If you have any questions or feedback, please open an issue on the [GitHub repository](https://github.com/shipworthyai/anchor/issues).
+If you have questions or find a bug, open an issue on the [GitHub repository](https://github.com/ShipWorthyAI/anchor/issues). For security vulnerabilities, see [`SECURITY.md`](https://github.com/ShipWorthyAI/anchor/blob/main/SECURITY.md).
 
 ## License
 
-[MIT](../../LICENSE)
+MIT — see [`LICENSE`](https://github.com/ShipWorthyAI/anchor/blob/main/LICENSE).
