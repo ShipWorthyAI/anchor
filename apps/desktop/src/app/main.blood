@@ -1,0 +1,97 @@
+/// The app: one window that opens from the menu bar, and the loop that connects it to the core and to
+/// macOS.
+namespace anchor.desktop
+
+const TITLE: str = "Anchor"
+
+/// Declares the window and what wakes the app. A closed window stays around, so it opens at once.
+fn shell(s: anchor.desktop.state.State, mut sh: ui.app.Shell<ui.app.Main, anchor.desktop.state.Msg>, events: i32) {
+    sh.window_with(ui.app.MAIN, TITLE, ui.app.WindowSpec {
+        kind: .Standard {
+            initial_size: ui.app.Size.new(800.0, 600.0)
+            min: .Some(ui.app.Size.new(640.0, 400.0))
+            close: .Hide
+            visible: s.visible
+        }
+        theme: if s.dark { .Dark } else { .Light }
+    })
+    sh.on_close(.CloseWindow)
+    if events >= 0 { sh.fd(events, .Woken) }
+    if !s.visible { return }
+    sh.every("refetch", std.time.millis(anchor.desktop.state.REFETCH_SECONDS * 1000), .Refetch)
+    if s.toasts.len() > 0 { sh.every("toasts", std.time.millis(anchor.desktop.state.TOAST_TICK_MS.to_i64()), .ToastTick) }
+}
+
+/// Does what the state asked for. The answers come back later, see `messages`.
+fn act(mut s: anchor.desktop.state.State, jobs: std.sync.Channel<anchor.desktop.crew.Job>) needs { anchor.desktop.native.Desktop } {
+    for e in std.mem.replace(mut s.effects, []) {
+        match move e {
+            .Ask { id, ask } => { let _ = jobs.send(anchor.desktop.crew.Job { id, ask: move ask }) }
+            .SetMenu { items } => anchor.desktop.native.set_menu(items)
+            .ShowWindow => anchor.desktop.native.show()
+            .HideWindow => anchor.desktop.native.hide()
+            .Quit => anchor.desktop.native.quit()
+        }
+    }
+}
+
+/// What happened outside the window since the last turn, as messages for the state.
+fn messages(events: Vec<anchor.desktop.native.Event>, done: std.sync.Channel<anchor.desktop.crew.Done>) -> Vec<anchor.desktop.state.Msg> {
+    let out: Vec<anchor.desktop.state.Msg> = []
+    for e in events {
+        match e {
+            .Menu { id } => out.push(.TrayPicked { id: id.clone() })
+            .Theme { dark } => out.push(.ThemeChanged { dark })
+            .Displays => out.push(.DisplaysChanged)
+            .Answer => {}
+        }
+    }
+    let answers: Vec<anchor.desktop.crew.Done> = []
+    let _ = done.drain(mut answers)
+    for a in move answers { out.push(.Answered { id: a.id, answer: move a.answer }) }
+    out
+}
+
+pub fn main() -> u8 {
+    provide {
+        ui.WindowHost, anchor.desktop.native.Desktop
+        std.tasks.Tasks = std.tasks.PoolTasks
+        std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio
+        std.sys.Clock.Live, std.sys.Random.Live
+        anchor.ax.Ax.Live, anchor.dates.Dates.Live, anchor.desktop.crew.Bell.Live
+    } {
+        let setup = anchor.host.setup(TITLE)
+        anchor.desktop.native.start()
+        let events = anchor.desktop.native.fd()
+        let rest = std.bytes.Bytes.new()
+        let s = anchor.desktop.state.State.new()
+        s.dark = anchor.desktop.native.dark()
+
+        let jobs = anchor.desktop.crew.jobs()
+        let done = anchor.desktop.crew.answers()
+        let failed = false
+        scope {
+            let threads: Vec<std.tasks.Task<(), std.tasks.NoError>> = []
+            for _ in 0..anchor.desktop.crew.SIZE { threads.push(fork { anchor.desktop.crew.work(jobs, done, setup) }) }
+            let r = ui.app.Runner.open<ui.app.Main, anchor.desktop.state.Msg>()
+            act(mut s, jobs)
+            while r.next(mut s, |s, mut sh| { shell(s, mut sh, events) }, |_id, s, mut v| { anchor.desktop.view.draw(s, mut v) }, anchor.desktop.state.State.update) {
+                if r.has_open_error(ui.app.MAIN) {
+                    failed = true
+                    break
+                }
+                for m in messages(anchor.desktop.native.events(mut rest), done) {
+                    let _ = r.send(mut s, ui.app.MAIN, m.clone(), anchor.desktop.state.State.update)
+                }
+                act(mut s, jobs)
+            }
+            r.close()
+            jobs.close()
+            for t in move threads { std.tasks.Task.join_ok(move t) }
+        }
+        std.sync.Channel.release(move jobs)
+        std.sync.Channel.release(move done)
+        if failed { std.sys.Stdio.eprintln("Anchor couldn't open its window.") }
+        if failed { 1 } else { 0 }
+    }
+}

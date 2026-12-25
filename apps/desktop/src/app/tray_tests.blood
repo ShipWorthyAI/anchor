@@ -1,0 +1,31 @@
+namespace anchor.desktop.tray.tests
+
+fn titles(items: [anchor.desktop.tray.Item]) -> str {
+    let out: Vec<str> = []
+    for item in items { out.push(if item.separator { "-" } else { item.title.clone() }) }
+    std.text.join(out, "|")
+}
+
+test "without a matching anchor the menu has only its own items" {
+    let menu = anchor.desktop.tray.menu([])
+    assert titles(menu) == "Save...|Settings|-|Quit"
+    assert menu[0].id == "save" && menu[1].id == "settings" && menu[3].id == "quit"
+}
+
+test "matching anchors come first, under a heading that can't be picked" {
+    let menu = anchor.desktop.tray.menu(["Home", "Office", "Travel"])
+    assert titles(menu) == "Anchors|Home|Office|Travel|-|Save...|Settings|-|Quit"
+    assert !menu[0].enabled && menu[1].enabled && menu[1].id == "restore:Home"
+}
+
+test "the menu lists three anchors and puts the rest under View more" {
+    let menu = anchor.desktop.tray.menu(["A", "B", "C", "D", "E"])
+    assert titles(menu) == "Anchors|A|B|C|View more|-|Save...|Settings|-|Quit"
+    assert titles(menu[4].items) == "D|E" && menu[4].items[1].id == "restore:E"
+}
+
+test "an anchor's item names the anchor, whatever it's called" {
+    assert anchor.desktop.tray.anchor_of("restore:save") == .Some("save")
+    assert anchor.desktop.tray.anchor_of("restore:a:b\nc") == .Some("a:b\nc")
+    assert anchor.desktop.tray.anchor_of("save") == .None
+}

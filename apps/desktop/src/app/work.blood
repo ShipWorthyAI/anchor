@@ -1,0 +1,94 @@
+/// What the window asks of the core. It runs on other threads, because reading and moving windows
+/// takes as long as the apps take to answer.
+namespace anchor.desktop.work
+
+pub enum Ask {
+    /// `only_current` leaves out anchors for other displays.
+    Anchors { only_current: bool }
+    Permission
+    Anchor { name: str }
+    CurrentWindows
+    Apps
+    Monitors
+    Windows
+    RequestPermission
+    OpenMap { name: str }
+    Reveal { name: str }
+    /// `only` is the one window to restore.
+    Restore { name: str, only: Option<anchor.anchors.Pair> }
+    Save { name: str }
+    Archive { name: str }
+    Rename { name: str, to: str }
+    SaveWindow { name: str, open: anchor.model.Window, saved: Option<anchor.model.Window> }
+    RemoveWindow { name: str, saved: anchor.model.Window }
+    /// What saving would capture.
+    Preview
+    Create { name: str, layout: anchor.model.Layout }
+}
+
+/// An anchor in the list.
+@derive(Eq)
+pub struct Row {
+    pub anchor: anchor.model.Summary
+    /// When it was saved, as the user writes dates.
+    pub saved_at: str
+}
+
+pub enum Answer {
+    Anchors { rows: Vec<Row> }
+    Permission { granted: bool }
+    Anchor { anchor: anchor.model.Anchor }
+    /// `adjusted` windows kept a size that their apps insist on.
+    Restored { name: str, adjusted: u64 }
+    Layout { layout: anchor.model.Layout }
+    Apps { names: Vec<str> }
+    Monitors { rows: Vec<anchor.model.SavedMonitor> }
+    Windows { windows: Vec<anchor.model.Window> }
+    Done
+    Failed { message: str }
+}
+
+pub bundle Needs = { anchor.host.Needs, anchor.dates.Dates }
+
+priv fn go(setup: anchor.host.Setup, ask: Ask) -> Answer needs { Needs } fails { anchor.Problem } {
+    match ask {
+        .Anchors { only_current } => {
+            let found = anchor.anchors.summaries(setup, only_current)?
+            .Anchors { rows: [Row { anchor: a.clone(), saved_at: anchor.dates.Dates.text(a.timestamp, anchor.dates.BOTH) } for a in found] }
+        }
+        .Permission => .Permission { granted: anchor.permissions.granted()? }
+        .Anchor { name } => .Anchor { anchor: anchor.anchors.get(setup, name)? }
+        .CurrentWindows => .Layout { layout: anchor.anchors.current(setup)? }
+        .Apps => .Apps { names: anchor.anchors.apps(setup)? }
+        .Monitors => .Monitors { rows: anchor.anchors.monitors(setup)? }
+        .Windows => .Windows { windows: anchor.anchors.windows(setup)? }
+        .RequestPermission => .Permission { granted: anchor.anchors.request_permission()? }
+        .OpenMap { name } => {
+            anchor.anchors.open_map(setup, name)?
+            .Done
+        }
+        .Reveal { name } => {
+            anchor.anchors.reveal(setup, name)?
+            .Done
+        }
+        .Restore { name, only } => {
+            let (a, adjusted) = anchor.anchors.restore(setup, name, only)?
+            .Restored { name: a.name.clone(), adjusted: adjusted.len() }
+        }
+        .Save { name } => .Anchor { anchor: anchor.anchors.save(setup, name)? }
+        .Archive { name } => {
+            anchor.anchors.archive(setup, name)?
+            .Done
+        }
+        .Rename { name, to } => .Anchor { anchor: anchor.anchors.rename(setup, name, to)? }
+        .SaveWindow { name, open, saved } => .Anchor { anchor: anchor.anchors.save_window(setup, name, open, saved)? }
+        .RemoveWindow { name, saved } => .Anchor { anchor: anchor.anchors.remove_window(setup, name, saved)? }
+        .Preview => .Layout { layout: anchor.capture.to_save(setup)? }
+        .Create { name, layout } => .Anchor { anchor: anchor.anchors.create(setup, name, layout)? }
+    }
+}
+
+/// Does what `ask` says. Failures are answers too.
+pub fn run(setup: anchor.host.Setup, ask: Ask) -> Answer needs { Needs } {
+    go(setup, ask) catch { anchor.Problem { message } => .Failed { message } }
+}

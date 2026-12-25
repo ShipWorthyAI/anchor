@@ -1,0 +1,362 @@
+namespace anchor.desktop.state.tests
+
+fn row(name: str) -> anchor.desktop.work.Row {
+    anchor.desktop.work.Row {
+        anchor: anchor.model.Summary { name: name.clone(), is_current: true, location: .None, timestamp: 0, monitors_count: 1, apps_count: 1, windows_count: 1 }
+        saved_at: "1/1/2026, 12:00:00 AM"
+    }
+}
+
+fn rows(names: [str]) -> anchor.desktop.work.Answer { .Anchors { rows: [row(name) for name in names] } }
+
+fn window() -> anchor.model.Window {
+    anchor.model.Window { id: "w1", app_name: "Mail", title: "Inbox", monitor_id: "1", x: 0.0, y: 0.0, width: 800.0, height: 600.0, is_visible: true, is_minimized: false, is_maximized: false }
+}
+
+fn layout() -> anchor.model.Layout {
+    let laptop = anchor.model.Monitor { id: "1", name: "Laptop", x: 0.0, y: 0.0, width: 1728.0, height: 1117.0, scale_factor: 2.0, is_primary: true }
+    anchor.model.Layout { monitors: [laptop], windows: [window()] }
+}
+
+fn saved(name: str) -> anchor.desktop.work.Answer {
+    .Anchor { anchor: anchor.model.Anchor { name: name.clone(), timestamp: 0, monitors: layout().monitors.clone(), windows: layout().windows.clone() } }
+}
+
+fn failed(message: str) -> anchor.desktop.work.Answer { .Failed { message: message.clone() } }
+
+/// The app after launch, with everything read and nothing left to do.
+fn started() -> anchor.desktop.state.State needs { std.test.Asserts } {
+    let s = anchor.desktop.state.State.new()
+    answer(mut s, "anchors", rows(["Home"]))
+    answer(mut s, "current anchors", rows(["Home"]))
+    answer(mut s, "permission", .Permission { granted: true })
+    answer(mut s, "apps", .Apps { names: ["Mail"] })
+    s.effects.clear()
+    s
+}
+
+/// Sends `msg` and returns the messages it schedules for later.
+fn on(mut s: anchor.desktop.state.State, move msg: anchor.desktop.state.Msg) -> Vec<anchor.desktop.state.Msg> {
+    let cmds = ui.Cmds.new<anchor.desktop.state.Msg>()
+    s.update(move msg, mut cmds)
+    let later: Vec<anchor.desktop.state.Msg> = []
+    cmds.drain { move e => if move e is .After { msg, .. } { later.push(move msg) } }
+    later
+}
+
+pub fn word(ask: anchor.desktop.work.Ask) -> str {
+    match ask {
+        .Anchors { only_current } => if only_current { "current anchors" } else { "anchors" }
+        .Permission => "permission"
+        .Anchor { name } => "anchor $name"
+        .CurrentWindows => "current windows"
+        .Apps => "apps"
+        .Monitors => "monitors"
+        .Windows => "windows"
+        .RequestPermission => "request permission"
+        .OpenMap { name } => "map $name"
+        .Reveal { name } => "reveal $name"
+        .Restore { name, only } => if only is .Some(pair) { "restore ${pair.open.id} in $name" } else { "restore $name" }
+        .Save { name } => "save $name"
+        .Archive { name } => "archive $name"
+        .Rename { name, to } => "rename $name to $to"
+        .SaveWindow { name, open, saved } => "save ${open.id} to $name${if saved is .Some(_) { " over a window" } else { "" }}"
+        .RemoveWindow { name, saved } => "remove ${saved.id} from $name"
+        .Preview => "preview"
+        .Create { name, layout } => "create $name with ${anchor.model.count(layout.windows.len(), "window")}"
+    }
+}
+
+/// What `s` asked for, oldest first.
+fn asked(s: anchor.desktop.state.State) -> str {
+    let out: Vec<str> = []
+    for e in s.effects { if e is .Ask { ask, .. } { out.push(word(ask)) } }
+    std.text.join(out, "|")
+}
+
+fn has(s: anchor.desktop.state.State, what: str) -> bool { asked(s).split("|").contains(what) }
+
+/// Answers the oldest unanswered question that reads `what`.
+fn answer(mut s: anchor.desktop.state.State, what: str, move with: anchor.desktop.work.Answer) needs { std.test.Asserts } {
+    let found: u64 = 0
+    for e in s.effects {
+        if found == 0 && e is .Ask { id, ask } && word(ask) == what && [p.id for p in s.pending].contains(id) { found = id }
+    }
+    if found == 0 { std.test.fail_msg("nothing waits for: $what") }
+    let _ = on(mut s, .Answered { id: found, answer: move with })
+}
+
+fn shows(s: anchor.desktop.state.State) -> bool {
+    for e in s.effects { if e is .ShowWindow { return true } }
+    false
+}
+
+fn quits(s: anchor.desktop.state.State) -> bool {
+    for e in s.effects { if e is .Quit { return true } }
+    false
+}
+
+/// `Success: Saved Home.` for each toast.
+fn toasts(s: anchor.desktop.state.State) -> str {
+    let out: Vec<str> = []
+    for t in s.toasts.items() { out.push(std.text.replace("${t.tone}: ${t.title}", "ToastTone.", "")) }
+    std.text.join(out, "|")
+}
+
+/// The titles in the last menu given to the tray.
+fn menu(s: anchor.desktop.state.State) -> str {
+    let out = ""
+    for e in s.effects {
+        if e is .SetMenu { items } {
+            let titles: Vec<str> = []
+            for item in items { titles.push(item.title.clone()) }
+            out = std.text.join(titles, "|")
+        }
+    }
+    out
+}
+
+test "launch reads the anchors and fills the tray" {
+    let s = anchor.desktop.state.State.new()
+    assert menu(s) == "Save...|Settings||Quit" && !shows(s)
+    assert asked(s) == "apps|anchors|permission|current anchors"
+    assert s.anchors.loading()
+    answer(mut s, "anchors", rows(["Home"]))
+    answer(mut s, "current anchors", rows(["Home"]))
+    assert !s.anchors.loading() && menu(s) == "Anchors|Home||Save...|Settings||Quit"
+}
+
+test "one matching anchor updates it instead of creating an unnamed anchor" {
+    let s = started()
+    let _ = on(mut s, .TrayPicked { id: "save" })
+    answer(mut s, "current anchors", rows(["Home"]))
+    assert asked(s) == "current anchors|save Home"
+    s.effects.clear()
+    let _ = on(mut s, .TrayPicked { id: "save" })
+    assert s.effects.is_empty()
+}
+
+test "tray Save says what it saved, without the window" {
+    let s = started()
+    let _ = on(mut s, .TrayPicked { id: "save" })
+    answer(mut s, "current anchors", rows(["Home"]))
+    answer(mut s, "save Home", saved("Home"))
+    assert !shows(s) && toasts(s) == "Success: Saved current layout to Home."
+    assert asked(s) == "current anchors|save Home|apps|anchors|permission|current anchors"
+}
+
+test "multiple matches open settings without saving" {
+    let s = started()
+    let _ = on(mut s, .Go { section: .Windows })
+    s.effects.clear()
+    let _ = on(mut s, .TrayPicked { id: "save" })
+    answer(mut s, "current anchors", rows(["Home", "Office"]))
+    assert !has(s, "save Home") && !has(s, "preview")
+    assert shows(s) && s.section == .Anchors && s.dialog is .None
+}
+
+test "no matches capture a preview before showing settings without saving" {
+    let s = started()
+    let _ = on(mut s, .TrayPicked { id: "save" })
+    answer(mut s, "current anchors", rows([]))
+    assert asked(s) == "current anchors|preview" && !shows(s)
+    answer(mut s, "preview", .Layout { layout: layout() })
+    assert shows(s)
+    assert s.dialog is .Some(d) && d.layout == layout() && d.name == ""
+    assert asked(s) == "current anchors|preview|apps|anchors|permission"
+}
+
+test "rechecks monitor matches at click time" {
+    let s = started()
+    let _ = on(mut s, .TrayPicked { id: "save" })
+    answer(mut s, "current anchors", rows(["Office"]))
+    assert has(s, "save Office")
+}
+
+test "failed capture opens settings with an error toast and writes nothing" {
+    let s = started()
+    let _ = on(mut s, .TrayPicked { id: "save" })
+    answer(mut s, "current anchors", rows([]))
+    answer(mut s, "preview", failed("Accessibility needed"))
+    assert s.dialog is .None && shows(s) && toasts(s) == "Error: Accessibility needed"
+}
+
+test "monitor change replaces stale Home with Office and reads the layout again" {
+    let s = started()
+    let first = on(mut s, .DisplaysChanged)
+    let second = on(mut s, .DisplaysChanged)
+    assert first.len() == 1 && second.len() == 1 && s.effects.len() == 0
+    // Only the last change of a burst counts.
+    let _ = on(mut s, std.mem.replace(mut first[0], .Refetch))
+    assert s.effects.len() == 0
+    let _ = on(mut s, std.mem.replace(mut second[0], .Refetch))
+    answer(mut s, "current anchors", rows(["Office"]))
+    assert menu(s) == "Anchors|Office||Save...|Settings||Quit"
+    answer(mut s, "anchors", rows(["Office"]))
+    assert s.anchors.data is .Some(found) && found == [row("Office")]
+}
+
+test "the tray restores an anchor and says which windows kept their size" {
+    let s = started()
+    let _ = on(mut s, .TrayPicked { id: "restore:Home" })
+    assert asked(s) == "restore Home"
+    answer(mut s, "restore Home", .Restored { name: "Home", adjusted: 1 })
+    assert toasts(s) == "Warning: Restored Home. 1 window(s) kept sizes allowed by their apps." && !shows(s)
+    s.effects.clear()
+    let _ = on(mut s, .TrayPicked { id: "restore:Home" })
+    answer(mut s, "restore Home", failed("No such display"))
+    assert shows(s) && toasts(s).ends_with("|Error: No such display")
+}
+
+test "Quit and closing the window are different things" {
+    let s = started()
+    let _ = on(mut s, .TrayPicked { id: "settings" })
+    assert s.visible && shows(s)
+    let _ = on(mut s, .CloseWindow)
+    assert !s.visible && s.effects[s.effects.len() - 1] is .HideWindow && !quits(s)
+    let _ = on(mut s, .TrayPicked { id: "quit" })
+    assert quits(s)
+}
+
+test "renaming sends the trimmed name, shows it at once, and keeps the anchor open" {
+    let s = started()
+    let _ = on(mut s, .OpenAnchor { name: "Home" })
+    answer(mut s, "anchor Home", saved("Home"))
+    let _ = on(mut s, .ToggleGroup { key: "Mail" })
+    let _ = on(mut s, .EditName { anchor: "Home", text: " Desk " })
+    s.effects.clear()
+    let _ = on(mut s, .CommitName)
+    assert asked(s) == "rename Home to Desk"
+    assert s.shown_name("Home") == "Desk" && s.busy()
+    answer(mut s, "rename Home to Desk", saved("Desk"))
+    assert s.open_anchor == "Desk" && s.is_unfolded("Mail") && s.detail.data is .Some(_)
+    assert s.anchors.data is .Some(found) && found[0].anchor.name == "Desk"
+    assert toasts(s) == "Success: Renamed Home to Desk."
+}
+
+test "an empty, unchanged or cancelled name isn't sent" {
+    let s = started()
+    for text in ["", "  ", "Home", " Home "] {
+        let _ = on(mut s, .EditName { anchor: "Home", text: text.clone() })
+        let _ = on(mut s, .CommitName)
+        assert s.shown_name("Home") == "Home"
+    }
+    let _ = on(mut s, .EditName { anchor: "Home", text: "Desk" })
+    let _ = on(mut s, .CancelName)
+    assert s.effects.len() == 0 && s.shown_name("Home") == "Home"
+}
+
+test "a rename that fails goes back to the old name" {
+    let s = started()
+    let _ = on(mut s, .EditName { anchor: "Home", text: "Office" })
+    let _ = on(mut s, .CommitName)
+    answer(mut s, "rename Home to Office", failed("Office already exists"))
+    assert s.shown_name("Home") == "Home" && toasts(s) == "Error: Office already exists" && !s.busy()
+}
+
+test "one action at a time" {
+    let s = started()
+    let _ = on(mut s, .Save { anchor: "Home" })
+    let _ = on(mut s, .Archive { anchor: "Home" })
+    let _ = on(mut s, .Restore { anchor: "Home" })
+    assert asked(s) == "save Home"
+}
+
+test "archiving the open anchor goes back to the list" {
+    let s = started()
+    let _ = on(mut s, .OpenAnchor { name: "Home" })
+    let _ = on(mut s, .ToggleMenu { key: "Home" })
+    let _ = on(mut s, .Archive { anchor: "Home" })
+    assert s.menu == "" && s.open_anchor == "Home"
+    answer(mut s, "archive Home", .Done)
+    assert s.open_anchor == "" && toasts(s) == "Success: Moved Home to Trash."
+}
+
+test "a window is saved, restored and removed by itself" {
+    let s = started()
+    let _ = on(mut s, .OpenAnchor { name: "Home" })
+    s.effects.clear()
+    let _ = on(mut s, .SaveWindow { saved: .None, current: window() })
+    assert asked(s) == "save w1 to Home"
+    assert s.saving_window("w1") && !s.saving_window("w2")
+    answer(mut s, "save w1 to Home", saved("Home"))
+    let _ = on(mut s, .SaveWindow { saved: .Some(window()), current: window() })
+    answer(mut s, "save w1 to Home over a window", saved("Home"))
+    let _ = on(mut s, .RestoreWindow { saved: window(), current: window() })
+    answer(mut s, "restore w1 in Home", .Restored { name: "Home", adjusted: 1 })
+    let _ = on(mut s, .RestoreWindow { saved: window(), current: window() })
+    answer(mut s, "restore w1 in Home", .Restored { name: "Home", adjusted: 0 })
+    let _ = on(mut s, .RemoveWindow { saved: anchor.model.Window { title: "", ..window() } })
+    answer(mut s, "remove w1 from Home", saved("Home"))
+    assert toasts(s) == "Success: Saved Inbox to Home.|Success: Saved Inbox to Home.|Warning: Restored Inbox at a size allowed by its app.|Success: Restored Inbox.|Success: Removed window from Home."
+}
+
+test "an unnamed window is just called window" {
+    let s = started()
+    let _ = on(mut s, .OpenAnchor { name: "Home" })
+    let _ = on(mut s, .SaveWindow { saved: .None, current: anchor.model.Window { title: "", ..window() } })
+    answer(mut s, "save w1 to Home", saved("Home"))
+    assert toasts(s) == "Success: Saved window to Home."
+}
+
+test "the naming dialog saves the captured layout once, and stays open if that fails" {
+    let s = started()
+    let _ = on(mut s, .TrayPicked { id: "save" })
+    answer(mut s, "current anchors", rows([]))
+    answer(mut s, "preview", .Layout { layout: layout() })
+    s.effects.clear()
+    let _ = on(mut s, .DialogSave)
+    assert s.effects.len() == 0
+    let _ = on(mut s, .DialogName { text: " Desk " })
+    let _ = on(mut s, .DialogSave)
+    let _ = on(mut s, .DialogSave)
+    let _ = on(mut s, .DialogCancel)
+    assert asked(s) == "create Desk with 1 window" && s.dialog is .Some(_)
+    answer(mut s, "create Desk with 1 window", failed("Desk already exists"))
+    assert s.dialog is .Some(d) && d.name == " Desk "
+    let _ = on(mut s, .DialogSave)
+    answer(mut s, "create Desk with 1 window", saved("Desk"))
+    assert s.dialog is .None && toasts(s) == "Error: Desk already exists|Success: Saved Desk."
+}
+
+test "Accessibility is asked for once, then checked again until it's granted" {
+    let s = started()
+    let _ = on(mut s, .TrayPicked { id: "settings" })
+    answer(mut s, "permission", .Permission { granted: false })
+    s.effects.clear()
+    let _ = on(mut s, .OpenPermissions)
+    let _ = on(mut s, .OpenPermissions)
+    assert asked(s) == "request permission"
+    answer(mut s, "request permission", .Permission { granted: false })
+    answer(mut s, "permission", .Permission { granted: false })
+    s.effects.clear()
+    let _ = on(mut s, .Refetch)
+    answer(mut s, "permission", .Permission { granted: true })
+    s.effects.clear()
+    let _ = on(mut s, .Refetch)
+    assert s.permission.data == .Some(true) && !has(s, "permission")
+}
+
+test "a hidden window doesn't read again, and an unanswered read isn't asked twice" {
+    let s = started()
+    let _ = on(mut s, .Refetch)
+    assert s.effects.len() == 0
+    let _ = on(mut s, .TrayPicked { id: "settings" })
+    s.effects.clear()
+    let _ = on(mut s, .Refetch)
+    assert s.effects.len() == 0
+}
+
+test "a failed read keeps what was there, and only the newest answer counts" {
+    let s = started()
+    let _ = on(mut s, .Go { section: .Anchors })
+    answer(mut s, "anchors", failed("Disk error"))
+    assert s.anchors.error == "Disk error" && s.anchors.data is .Some(found) && found.len() == 1
+    s.effects.clear()
+    let _ = on(mut s, .Go { section: .Anchors })
+    let _ = on(mut s, .Go { section: .Anchors })
+    answer(mut s, "anchors", rows([]))
+    assert s.anchors.data is .Some(found) && found.len() == 1
+    answer(mut s, "anchors", rows(["Office"]))
+    assert s.anchors.error == "" && s.anchors.data is .Some(found) && found[0].anchor.name == "Office"
+}

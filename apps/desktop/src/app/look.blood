@@ -1,0 +1,362 @@
+/// The colors, icons and controls of Anchor's window.
+namespace anchor.desktop.look
+
+pub struct Palette {
+    pub bg: ui.Color
+    pub text: ui.Color
+    /// Cards, menus and toasts.
+    pub card: ui.Color
+    pub primary: ui.Color
+    pub on_primary: ui.Color
+    /// Skeletons, quiet badges and what the pointer is over.
+    pub accent: ui.Color
+    pub muted: ui.Color
+    pub danger: ui.Color
+    pub sidebar: ui.Color
+    pub border: ui.Color
+    /// Borders of fields and buttons.
+    pub input: ui.Color
+}
+
+priv fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+
+pub fn palette(dark: bool) -> Palette {
+    if dark {
+        Palette {
+            bg: rgb(0x0a0a0a), text: rgb(0xfafafa), card: rgb(0x171717), primary: rgb(0xe5e5e5), on_primary: rgb(0x171717)
+            accent: rgb(0x262626), muted: rgb(0xa1a1a1), danger: rgb(0xff6467), sidebar: rgb(0x171717), border: rgb(0x292929), input: rgb(0x333333)
+        }
+    } else {
+        Palette {
+            bg: rgb(0xffffff), text: rgb(0x0a0a0a), card: rgb(0xffffff), primary: rgb(0x171717), on_primary: rgb(0xfafafa)
+            accent: rgb(0xf5f5f5), muted: rgb(0x737373), danger: rgb(0xe7000b), sidebar: rgb(0xfafafa), border: rgb(0xe5e5e5), input: rgb(0xe5e5e5)
+        }
+    }
+}
+
+/// Text in `color`, `pt` points high.
+pub fn words<Msg>(mut v: ui.View<Msg>, key: str, text: str, pt: f32, face: u8, color: ui.Color) {
+    let st = v.style(ui.Style { font: ui.Font.sized(pt, face), color: .Some(color) })
+    v.text_box(key, text, .Fill, .Hug, st)
+}
+
+/// Like `words`, but only as wide as the text.
+pub fn word<Msg>(mut v: ui.View<Msg>, key: str, text: str, pt: f32, face: u8, color: ui.Color) {
+    let st = v.style(ui.Style { font: ui.Font.sized(pt, face), color: .Some(color) })
+    v.text(key, text, st)
+}
+
+/// `text`, cut to fit into `width` points with "…" at the end.
+pub fn fit<Msg>(mut v: ui.View<Msg>, text: str, pt: f32, face: u8, width: f32) -> str {
+    let font = ui.Font.sized(pt, face)
+    if v.measure_text(text, font) <= width { return text.clone() }
+    let room = width - v.measure_text("…", font)
+    // The longest start that fits lies between `low` and `high`.
+    let low: u64 = 0
+    let high = text.len()
+    while low + 1 < high {
+        let mid = low + (high - low) / 2
+        let end = text.floor_char_boundary(mid)
+        if end > low && v.measure_text(text[0..end], font) <= room { low = end } else { high = mid }
+    }
+    "${text[0..low].trim_end()}…"
+}
+
+/// Icons after Lucide (https://lucide.dev, ISC license), which draws them on a 24 by 24 grid with
+/// lines 2 wide.
+@derive(Copy, Eq, Show)
+pub enum Icon { Anchor, Monitor, AppWindow, ArrowLeft, Save, Expand, More, FolderOpen, Trash, ChevronRight, ChevronDown, Close, Check, Info, Warning, Stop }
+
+priv const LINE: f32 = 2.0
+
+priv struct Pen { scale: f32, ink: ui.Color }
+
+priv fn Pen.at(p: Pen, x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt { x: x * p.scale, y: y * p.scale } }
+
+priv fn Pen.style(p: Pen) -> ui.canvas.StrokeStyle { ui.canvas.StrokeStyle { width: LINE * p.scale, ink: p.ink, caps: ui.CAP_ROUND } }
+
+/// Joins `points`, which holds x and y in turn.
+priv fn Pen.path(p: Pen, mut c: ui.canvas.Ctx, points: [f32]) {
+    for i in 1..points.len() / 2 {
+        c.line(p.at(points[i * 2 - 2], points[i * 2 - 1]), p.at(points[i * 2], points[i * 2 + 1]), p.style())
+    }
+}
+
+/// An arc around (`x`, `y`) from `from` to `to` degrees, clockwise from the right.
+priv fn Pen.arc(p: Pen, mut c: ui.canvas.Ctx, x: f32, y: f32, r: f32, from: f32, to: f32) {
+    let rad: f32 = 0.017453293
+    c.arc(p.at(x, y), r * p.scale, from * rad, to * rad, p.style())
+}
+
+/// A rectangle with corners of radius `r`.
+priv fn Pen.frame(p: Pen, mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, r: f32) {
+    let right = x + w
+    let bottom = y + h
+    p.path(mut c, [x + r, y, right - r, y])
+    p.path(mut c, [right, y + r, right, bottom - r])
+    p.path(mut c, [right - r, bottom, x + r, bottom])
+    p.path(mut c, [x, bottom - r, x, y + r])
+    p.arc(mut c, x + r, y + r, r, 180.0, 270.0)
+    p.arc(mut c, right - r, y + r, r, 270.0, 360.0)
+    p.arc(mut c, right - r, bottom - r, r, 0.0, 90.0)
+    p.arc(mut c, x + r, bottom - r, r, 90.0, 180.0)
+}
+
+priv fn Icon.draw(icon: Icon, mut c: ui.canvas.Ctx, p: Pen) {
+    match icon {
+        .Anchor => {
+            p.arc(mut c, 12.0, 5.0, 3.0, 0.0, 360.0)
+            p.path(mut c, [12.0, 8.0, 12.0, 22.0])
+            p.path(mut c, [2.0, 12.0, 5.0, 12.0])
+            p.path(mut c, [19.0, 12.0, 22.0, 12.0])
+            p.arc(mut c, 12.0, 12.0, 10.0, 0.0, 180.0)
+        }
+        .Monitor => {
+            p.frame(mut c, 2.0, 3.0, 20.0, 14.0, 2.0)
+            p.path(mut c, [8.0, 21.0, 16.0, 21.0])
+            p.path(mut c, [12.0, 17.0, 12.0, 21.0])
+        }
+        .AppWindow => {
+            p.frame(mut c, 2.0, 4.0, 20.0, 16.0, 2.0)
+            p.path(mut c, [2.0, 8.0, 22.0, 8.0])
+            p.path(mut c, [6.0, 4.0, 6.0, 8.0])
+            p.path(mut c, [10.0, 4.0, 10.0, 8.0])
+        }
+        .ArrowLeft => {
+            p.path(mut c, [12.0, 19.0, 5.0, 12.0, 12.0, 5.0])
+            p.path(mut c, [19.0, 12.0, 5.0, 12.0])
+        }
+        .Save => {
+            p.path(mut c, [5.0, 3.0, 15.2, 3.0, 21.0, 8.8, 21.0, 19.0])
+            p.arc(mut c, 19.0, 19.0, 2.0, 0.0, 90.0)
+            p.path(mut c, [19.0, 21.0, 5.0, 21.0])
+            p.arc(mut c, 5.0, 19.0, 2.0, 90.0, 180.0)
+            p.path(mut c, [3.0, 19.0, 3.0, 5.0])
+            p.arc(mut c, 5.0, 5.0, 2.0, 180.0, 270.0)
+            p.path(mut c, [7.0, 21.0, 7.0, 13.0, 17.0, 13.0, 17.0, 21.0])
+            p.path(mut c, [7.0, 3.0, 7.0, 8.0, 15.0, 8.0])
+        }
+        .Expand => {
+            p.path(mut c, [15.0, 15.0, 21.0, 21.0])
+            p.path(mut c, [15.0, 9.0, 21.0, 3.0])
+            p.path(mut c, [21.0, 16.0, 21.0, 21.0, 16.0, 21.0])
+            p.path(mut c, [21.0, 8.0, 21.0, 3.0, 16.0, 3.0])
+            p.path(mut c, [3.0, 16.0, 3.0, 21.0, 8.0, 21.0])
+            p.path(mut c, [3.0, 21.0, 9.0, 15.0])
+            p.path(mut c, [3.0, 8.0, 3.0, 3.0, 8.0, 3.0])
+            p.path(mut c, [9.0, 9.0, 3.0, 3.0])
+        }
+        .More => for y in [5.0f32, 12.0, 19.0] { p.arc(mut c, 12.0, y, 0.6, 0.0, 360.0) }
+        .FolderOpen => {
+            p.path(mut c, [6.0, 14.0, 7.5, 11.1])
+            p.arc(mut c, 9.24, 12.0, 2.0, 207.0, 270.0)
+            p.path(mut c, [9.24, 10.0, 20.0, 10.0])
+            p.arc(mut c, 20.0, 12.0, 2.0, 270.0, 374.0)
+            p.path(mut c, [21.94, 12.5, 20.4, 18.5])
+            p.arc(mut c, 18.45, 18.0, 2.0, 14.0, 90.0)
+            p.path(mut c, [18.45, 20.0, 4.0, 20.0])
+            p.arc(mut c, 4.0, 18.0, 2.0, 90.0, 180.0)
+            p.path(mut c, [2.0, 18.0, 2.0, 5.0])
+            p.arc(mut c, 4.0, 5.0, 2.0, 180.0, 270.0)
+            p.path(mut c, [4.0, 3.0, 7.9, 3.0])
+            p.arc(mut c, 7.9, 5.0, 2.0, 270.0, 326.0)
+            p.path(mut c, [9.59, 3.9, 10.4, 5.1])
+            p.arc(mut c, 12.07, 4.0, 2.0, 90.0, 146.0)
+            p.path(mut c, [12.07, 6.0, 18.0, 6.0])
+            p.arc(mut c, 18.0, 8.0, 2.0, 270.0, 360.0)
+            p.path(mut c, [20.0, 8.0, 20.0, 10.0])
+        }
+        .Trash => {
+            p.path(mut c, [10.0, 11.0, 10.0, 17.0])
+            p.path(mut c, [14.0, 11.0, 14.0, 17.0])
+            p.path(mut c, [19.0, 6.0, 19.0, 20.0])
+            p.arc(mut c, 17.0, 20.0, 2.0, 0.0, 90.0)
+            p.path(mut c, [17.0, 22.0, 7.0, 22.0])
+            p.arc(mut c, 7.0, 20.0, 2.0, 90.0, 180.0)
+            p.path(mut c, [5.0, 20.0, 5.0, 6.0])
+            p.path(mut c, [3.0, 6.0, 21.0, 6.0])
+            p.path(mut c, [8.0, 6.0, 8.0, 4.0])
+            p.arc(mut c, 10.0, 4.0, 2.0, 180.0, 270.0)
+            p.path(mut c, [10.0, 2.0, 14.0, 2.0])
+            p.arc(mut c, 14.0, 4.0, 2.0, 270.0, 360.0)
+            p.path(mut c, [16.0, 4.0, 16.0, 6.0])
+        }
+        .ChevronRight => p.path(mut c, [9.0, 18.0, 15.0, 12.0, 9.0, 6.0])
+        .ChevronDown => p.path(mut c, [6.0, 9.0, 12.0, 15.0, 18.0, 9.0])
+        .Close => {
+            p.path(mut c, [18.0, 6.0, 6.0, 18.0])
+            p.path(mut c, [6.0, 6.0, 18.0, 18.0])
+        }
+        .Check => {
+            p.arc(mut c, 12.0, 12.0, 10.0, 0.0, 360.0)
+            p.path(mut c, [9.0, 12.0, 11.0, 14.0, 15.0, 10.0])
+        }
+        .Info => {
+            p.arc(mut c, 12.0, 12.0, 10.0, 0.0, 360.0)
+            p.path(mut c, [12.0, 16.0, 12.0, 12.0])
+            p.path(mut c, [12.0, 8.0, 12.01, 8.0])
+        }
+        .Warning => {
+            p.path(mut c, [21.73, 18.0, 13.73, 4.0])
+            p.arc(mut c, 12.0, 5.0, 2.0, 210.0, 330.0)
+            p.path(mut c, [10.27, 4.0, 2.27, 18.0])
+            p.arc(mut c, 4.0, 19.0, 2.0, 90.0, 210.0)
+            p.path(mut c, [4.0, 21.0, 20.0, 21.0])
+            p.arc(mut c, 20.0, 19.0, 2.0, -30.0, 90.0)
+            p.path(mut c, [12.0, 9.0, 12.0, 13.0])
+            p.path(mut c, [12.0, 17.0, 12.01, 17.0])
+        }
+        .Stop => {
+            p.path(mut c, [7.9, 2.0, 16.1, 2.0, 22.0, 7.9, 22.0, 16.1, 16.1, 22.0, 7.9, 22.0, 2.0, 16.1, 2.0, 7.9, 7.9, 2.0])
+            p.path(mut c, [15.0, 9.0, 9.0, 15.0])
+            p.path(mut c, [9.0, 9.0, 15.0, 15.0])
+        }
+    }
+}
+
+/// `icon`, `side` points wide and high. Screen readers skip it.
+pub fn icon<Msg>(mut v: ui.View<Msg>, key: str, which: Icon, side: f32, ink: ui.Color, over: bool) {
+    v.canvas_static(key, ui.Size { w: side, h: side }, |mut c| {
+        // Icons in menus, dialogs and toasts have to be on the layer of their box.
+        c.set_overlay(over)
+        which.draw(mut c, Pen { scale: side / 24.0, ink })
+    })
+    v.decorative()
+}
+
+@derive(Copy, Eq)
+pub enum Kind {
+    Primary
+    Outline
+    Ghost
+    /// Looks like text that gets a line under it.
+    Link
+}
+
+/// A button without its text.
+pub struct Press {
+    pub label: str
+    pub icon: Option<Icon> = .None
+    pub kind: Kind = .Ghost
+    pub disabled: bool = false
+    /// What the button does, shown while the pointer is on it.
+    pub tip: str = ""
+    /// For screen readers, if `label` alone isn't clear.
+    pub name: str = ""
+    /// Whether the button is 32 points high instead of 36.
+    pub small: bool = true
+    /// Whether the button lies on a dialog.
+    pub over: bool = false
+    /// Whether only the icon shows. `label` is for screen readers then.
+    pub bare: bool = false
+}
+
+pub fn button<Msg>(mut v: ui.View<Msg>, key: str, b: Press, p: Palette, move msg: Msg) {
+    let (bg, ink, hover) = match b.kind {
+        .Primary => (p.primary, p.on_primary, p.primary.with_alpha(0.9))
+        .Outline => (p.bg, p.text, p.accent)
+        .Ghost => (ui.Color.clear(), p.text, p.accent)
+        .Link => (ui.Color.clear(), p.primary, ui.Color.clear())
+    }
+    let h: f32 = if b.kind == .Link { 20.0 } else if b.small { 32.0 } else { 36.0 }
+    let pad: f32 = if b.bare || b.kind == .Link { 0.0 } else if !b.small { 16.0 } else if b.icon is .Some(_) { 10.0 } else { 12.0 }
+    // The tooltip is wider than most buttons, so they can't just hug what's in them.
+    let icon_w: f32 = if b.icon is .Some(_) { 22.0 } else { 0.0 }
+    let w = ui.Sizing.Fixed { pt: if b.bare { h } else { v.measure_text(b.label, ui.Font.sized(14.0, ui.FACE_MEDIUM)) + icon_w + pad * 2.0 } }
+    v.stack(key, ui.Box { w, h: .Fixed { pt: h } }) { mut v =>
+        let hides = v.style(ui.Style { opacity: if b.disabled { 0.5 } else { 1.0 } })
+        v.stack("body", ui.Box { w, h: .Fixed { pt: h }, style: hides }) { mut v =>
+            let shape = ui.Style {
+                bg: .Some(bg)
+                hover_bg: .Some(hover)
+                pressed_bg: .Some(hover)
+                border_w: if b.kind == .Outline { 1.0 } else { 0.0 }
+                border: .Some(p.input)
+                radius: 8.0
+            }
+            press(mut v, "press", if b.name.is_empty() { b.label } else { b.name }, shape, b.disabled, move msg)
+            v.row("face", ui.Box { w, h: .Fixed { pt: h }, gap: 6.0, align: .Center, justify: .Center, pad: ui.Insets.xy(pad, 0.0) }) { mut v =>
+                v.decorative()
+                if b.icon is .Some(which) { icon(mut v, "icon", which, 16.0, ink, b.over) }
+                if !b.bare { word(mut v, "label", b.label, 14.0, ui.FACE_MEDIUM, ink) }
+            }
+            if b.kind == .Link && v.hover_within(v.scope_id()) {
+                v.col("line", ui.Box { h: .Fill, justify: .End }) { mut v =>
+                    let st = v.style(ui.Style { bg: .Some(ink) })
+                    v.rect("under", ui.Box { h: .Fixed { pt: 1.0 }, style: st })
+                    v.decorative()
+                }
+            }
+        }
+        let id = v.scope_id()
+        if !b.tip.is_empty() && v.hover_within(id) { tip(mut v, b.tip, h + 4.0, p) }
+    }
+}
+
+/// Fills the stack it's in with something to press that looks like `shape`. What it says goes on
+/// top of it; `name` is for screen readers.
+pub fn press<Msg>(mut v: ui.View<Msg>, key: str, name: str, shape: ui.Style, disabled: bool, move msg: Msg) {
+    // The name is only for screen readers, so it's 0 points high.
+    let font = ui.Font.sized(0.0, ui.FACE_REGULAR)
+    if disabled {
+        let _ = move msg
+        let st = v.style(ui.Style { hover_bg: .None, pressed_bg: .None, ..shape })
+        v.row(key, ui.Box { h: .Fill, style: st }) { mut v =>
+            v.describe(ui.DISABLED, "")
+            let hidden = v.style(ui.Style { font })
+            v.text("name", name, hidden)
+        }
+        return
+    }
+    let st = v.style(ui.Style { font, pad: ui.Insets.zero(), ..shape })
+    v.button_box(key, name, .Fill, .Fill, st, move msg)
+}
+
+/// Places what `body` draws `top` points under the top of the stack it's in, with the same right
+/// edge. The stack needs a fixed size, which it keeps, and what `body` draws a fixed size too.
+@inline
+pub fn under<Msg>(mut v: ui.View<Msg>, key: str, top: f32, body: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { justify: .End, pad: ui.Insets { left: 0.0, top, right: 0.0, bottom: 0.0 } }) { mut v => body(mut v) }
+}
+
+/// A tooltip under the control it's in.
+priv fn tip<Msg>(mut v: ui.View<Msg>, text: str, top: f32, p: Palette) {
+    under(mut v, "tip", top) { mut v =>
+        v.decorative()
+        let st = v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(p.text), radius: 6.0 })
+        let w = v.measure_text(text, ui.Font.sized(12.0, ui.FACE_REGULAR)) + 24.0
+        v.row("chip", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 28.0 }, style: st, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v => word(mut v, "text", text, 12.0, ui.FACE_REGULAR, p.bg) }
+    }
+}
+
+/// The arrow of something that opens. It points down while that's open.
+pub fn chevron<Msg>(mut v: ui.View<Msg>, key: str, open: bool, ink: ui.Color) { icon(mut v, key, if open { .ChevronDown } else { .ChevronRight }, 16.0, ink, false) }
+
+pub fn badge<Msg>(mut v: ui.View<Msg>, key: str, text: str, primary: bool, p: Palette) {
+    let st = v.style(ui.Style { bg: .Some(if primary { p.primary } else { p.accent }), corners: .Capsule })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 20.0 }, style: st, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+        word(mut v, "text", text, 12.0, ui.FACE_MEDIUM, if primary { p.on_primary } else { p.text })
+    }
+}
+
+@inline
+pub fn card<Msg>(mut v: ui.View<Msg>, key: str, p: Palette, body: |mut ui.View<Msg>| -> ()) {
+    let st = v.style(ui.Style { bg: .Some(p.card), border_w: 1.0, border: .Some(p.border), radius: 14.0 })
+    v.col(key, ui.Box { style: st, gap: 14.0, pad: ui.Insets.all(14.0) }) { mut v => body(mut v) }
+}
+
+/// A gray box where something is still loading.
+pub fn skeleton<Msg>(mut v: ui.View<Msg>, key: str, w: ui.Sizing, h: f32, p: Palette) {
+    let st = v.style(ui.Style { bg: .Some(p.accent), radius: 8.0 })
+    v.rect(key, ui.Box { w, h: .Fixed { pt: h }, style: st })
+    v.decorative()
+}
+
+/// A failure that stays until it's over.
+pub fn alert<Msg>(mut v: ui.View<Msg>, key: str, title: str, message: str, p: Palette) {
+    let st = v.style(ui.Style { bg: .Some(p.card), border_w: 1.0, border: .Some(p.border), radius: 10.0 })
+    v.col(key, ui.Box { style: st, gap: 2.0, pad: ui.Insets.xy(16.0, 12.0) }) { mut v =>
+        words(mut v, "title", title, 14.0, ui.FACE_MEDIUM, p.danger)
+        words(mut v, "message", message, 14.0, ui.FACE_REGULAR, ui.Color.over_srgb(p.card, p.danger, 0.9))
+    }
+}

@@ -1,0 +1,48 @@
+namespace anchor.desktop.crew.tests
+
+layer Quiet: anchor.desktop.crew.Bell { fn ring() {} }
+
+layer Dates: anchor.dates.Dates { fn text(ms: i64, fields: str) -> str { anchor.time.american(ms, fields) } }
+
+/// Accessibility without any windows.
+layer NoWindows: anchor.ax.Ax {
+    fn owners(_app: [u8], mut _pids: [i32]) -> i32 { 0 }
+    fn open(_pid: i32, mut _count: i32) -> u64 { 0 }
+    fn read(_app: u64, _index: i32, mut _window: anchor.ax.Seen, mut _title: [u8]) -> i32 { -1 }
+    fn set(_app: u64, _index: i32, _what: i32, _first: f64, _second: f64) -> i32 { -1 }
+    fn can_resize(_app: u64, _index: i32) -> i32 { 0 }
+    fn close(_app: u64) {}
+}
+
+test "questions asked together are answered by other threads, with real files" {
+    provide { std.tasks.Tasks = std.tasks.PoolTasks, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Clock.Live, std.sys.Random.Live, NoWindows, Dates, Quiet } {
+        let temp = std.r#test.TempDir.new()?
+        defer temp.close_quiet()
+        let setup = anchor.host.Setup { home: temp.path().clone() }
+        for name in ["One", "Two", "Three"] {
+            anchor.store.save(setup.home, anchor.model.Anchor { name: name.clone(), timestamp: 0, monitors: [anchor.fakes.laptop()], windows: [] })?
+        }
+        let jobs = anchor.desktop.crew.jobs()
+        let done = anchor.desktop.crew.answers()
+        let answered: Vec<u64> = []
+        let good: u64 = 0
+        scope {
+            let threads: Vec<std.tasks.Task<(), std.tasks.NoError>> = []
+            for _ in 0..anchor.desktop.crew.SIZE { threads.push(fork { anchor.desktop.crew.work(jobs, done, setup) }) }
+            for i in 0..30 {
+                let name = ["One", "Two", "Three"][i % 3].clone()
+                let _ = jobs.send(anchor.desktop.crew.Job { id: i + 1, ask: if i % 2 == 0 { .Anchor { name: name } } else { .Monitors } })
+            }
+            jobs.close()
+            for t in move threads { std.tasks.Task.join_ok(move t) }
+        }
+        for d in std.sync.Channel.into_vec(move done) {
+            answered.push(d.id)
+            if d.answer is .Anchor { .. } | .Monitors { .. } { good += 1 }
+        }
+        std.sync.Channel.release(move jobs)
+        answered.sort()
+        assert answered == [i + 1 for i in 0..30]
+        assert good == 30
+    }
+}

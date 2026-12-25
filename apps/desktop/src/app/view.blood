@@ -1,0 +1,559 @@
+/// Anchor's window.
+namespace anchor.desktop.view
+
+priv const SIDEBAR: f32 = 256.0
+/// Widest that the app names in the sidebar can be.
+priv const APP_NAME: f32 = 192.0
+priv const DIALOG_WIDTH: f32 = 672.0
+/// Makes what's behind a dialog look half as bright. Colors mix by light here, not by how bright
+/// they look.
+priv const DIM: f32 = 0.78
+
+pub fn draw(s: anchor.desktop.state.State, mut v: ui.View<anchor.desktop.state.Msg>) {
+    let p = anchor.desktop.look.palette(s.dark)
+    let bg = v.style(ui.Style { bg: .Some(p.bg) })
+    v.stack("root", ui.Box { h: .Fill, style: bg }) { mut v =>
+        if !s.menu.is_empty() { shield(mut v, "shield", .ToggleMenu { key: s.menu.clone() }) }
+        v.row("app", ui.Box { h: .Fill }) { mut v =>
+            sidebar(mut v, s, p)
+            v.scroll("content", ui.Box { h: .Fill, gap: 24.0, pad: ui.Insets.all(24.0) }) { mut v =>
+                match s.section {
+                    .Anchors => anchors(mut v, s, p)
+                    .Monitors => monitors(mut v, s, p)
+                    .Windows => windows(mut v, s, p)
+                }
+            }
+        }
+        if s.dialog is .Some(d) { dialog(mut v, s, d, p) }
+        toasts(mut v, s, p)
+    }
+}
+
+/// Covers the window so that a click outside what's open closes it. Escape does too.
+priv fn shield(mut v: ui.View<anchor.desktop.state.Msg>, key: str, move close: anchor.desktop.state.Msg) {
+    let st = v.style(ui.Style { overlay: true, blocks_input: true })
+    v.stack(key, ui.Box { h: .Fill, style: st }) { mut v =>
+        v.key(.Escape, ui.Mods {}, close.clone())
+        v.rect("outside", ui.Box { h: .Fill })
+        v.on_click(move close)
+        v.decorative()
+    }
+}
+
+priv fn sidebar(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, p: anchor.desktop.look.Palette) {
+    let st = v.style(ui.Style { bg: .Some(p.sidebar) })
+    v.row("sidebar", ui.Box { w: .Fixed { pt: SIDEBAR }, h: .Fill, style: st }) { mut v =>
+        v.scroll("items", ui.Box { h: .Fill, gap: 4.0, pad: ui.Insets.all(8.0) }) { mut v =>
+            v.row("title", ui.Box { pad: ui.Insets.all(8.0) }) { mut v => anchor.desktop.look.words(mut v, "text", "Settings", 18.0, ui.FACE_SEMIBOLD, p.text) }
+            place(mut v, "anchors", "Anchors", .Some(.Anchor), s.section == .Anchors, p, .Go { section: .Anchors })
+            place(mut v, "monitors", "Monitors", .Some(.Monitor), s.section == .Monitors, p, .Go { section: .Monitors })
+            place(mut v, "windows", "Windows", .Some(.AppWindow), s.section == .Windows && s.app.is_empty(), p, .Go { section: .Windows })
+            if s.apps.data is .Some(names) && !names.is_empty() {
+                v.row("apps", ui.Box { pad: ui.Insets { left: 16.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                    line_v(mut v, "line", p)
+                    v.col("names", ui.Box { gap: 2.0, pad: ui.Insets { left: 8.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                        for name in names { place(mut v, name, name, .None, s.section == .Windows && s.app == name, p, .ShowApp { name: name.clone() }) }
+                    }
+                }
+            }
+        }
+        line_v(mut v, "edge", p)
+    }
+}
+
+priv fn line_v(mut v: ui.View<anchor.desktop.state.Msg>, key: str, p: anchor.desktop.look.Palette) {
+    let st = v.style(ui.Style { bg: .Some(p.border) })
+    v.rect(key, ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: st })
+    v.decorative()
+}
+
+/// A row in the sidebar.
+priv fn place(mut v: ui.View<anchor.desktop.state.Msg>, key: str, name: str, icon: Option<anchor.desktop.look.Icon>, here: bool, p: anchor.desktop.look.Palette, move msg: anchor.desktop.state.Msg) {
+    let h: f32 = if icon is .Some(_) { 32.0 } else { 28.0 }
+    v.stack(key, ui.Box { h: .Fixed { pt: h } }) { mut v =>
+        let shape = ui.Style { bg: .Some(if here { p.accent } else { ui.Color.clear() }), hover_bg: .Some(p.accent), pressed_bg: .Some(p.accent), radius: 8.0 }
+        anchor.desktop.look.press(mut v, "press", name, shape, false, move msg)
+        v.describe(if here { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        v.row("face", ui.Box { h: .Fill, gap: 8.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+            v.decorative()
+            if icon is .Some(which) { anchor.desktop.look.icon(mut v, "icon", which, 16.0, p.text, false) }
+            let face = if here { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }
+            let shown = anchor.desktop.look.fit(mut v, name, 14.0, face, APP_NAME)
+            anchor.desktop.look.word(mut v, "name", shown, 14.0, face, p.text)
+        }
+    }
+}
+
+priv fn heading(mut v: ui.View<anchor.desktop.state.Msg>, title: str, about: str, p: anchor.desktop.look.Palette) {
+    v.col("heading", ui.Box { gap: 4.0 }) { mut v =>
+        anchor.desktop.look.words(mut v, "title", title, 24.0, ui.FACE_BOLD, p.text)
+        anchor.desktop.look.words(mut v, "about", about, 16.0, ui.FACE_REGULAR, p.muted)
+    }
+}
+
+/// A card that only says something.
+priv fn note(mut v: ui.View<anchor.desktop.state.Msg>, key: str, text: str, p: anchor.desktop.look.Palette) {
+    anchor.desktop.look.card(mut v, key, p) { mut v => anchor.desktop.look.words(mut v, "text", text, 14.0, ui.FACE_REGULAR, p.muted) }
+}
+
+priv fn anchors(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, p: anchor.desktop.look.Palette) {
+    if s.open_anchor.is_empty() {
+        heading(mut v, "Anchors", "Manage your saved window layouts. Select an anchor to view it, or edit its name to rename it.", p)
+    } else {
+        v.row("back", ui.Box {}) { mut v =>
+            anchor.desktop.look.button(mut v, "button", anchor.desktop.look.Press { label: "Back to anchors", icon: .Some(.ArrowLeft) }, p, .CloseAnchor)
+        }
+    }
+    let failure = anchor.model.or(s.anchors.error, s.permission.error)
+    if !failure.is_empty() { anchor.desktop.look.alert(mut v, "failure", "Unable to complete action", failure, p) }
+    if s.permission.data == .Some(false) {
+        anchor.desktop.look.card(mut v, "permission", p) { mut v =>
+            anchor.desktop.look.words(mut v, "title", "Accessibility needed", 16.0, ui.FACE_SEMIBOLD, p.text)
+            anchor.desktop.look.words(mut v, "about", "Enable Anchor in System Settings > Privacy & Security > Accessibility to save or restore windows.", 14.0, ui.FACE_REGULAR, p.muted)
+            v.row("actions", ui.Box {}) { mut v =>
+                let press = anchor.desktop.look.Press { label: "Open Accessibility Settings", kind: .Primary, small: false, disabled: s.waits_for(.RequestPermission) }
+                anchor.desktop.look.button(mut v, "open", press, p, .OpenPermissions)
+            }
+        }
+    }
+    let .Some(rows) = s.anchors.data else {
+        if s.anchors.loading() { anchor.desktop.look.skeleton(mut v, "loading", .Fill, 160.0, p) }
+        return
+    }
+    if !s.open_anchor.is_empty() {
+        for row in rows { if row.anchor.name == s.open_anchor { anchor_card(mut v, "anchor", s, row, true, p) } }
+        details(mut v, s, p)
+        return
+    }
+    if rows.is_empty() {
+        note(mut v, "none", "No anchors saved yet. Use the tray menu to save your first anchor.", p)
+        return
+    }
+    v.col("list", ui.Box { gap: 14.0 }) { mut v => for row in rows { anchor_card(mut v, row.anchor.name, s, row, false, p) } }
+}
+
+/// `open` says whether the anchor's layout is already below.
+priv fn anchor_card(mut v: ui.View<anchor.desktop.state.Msg>, key: str, s: anchor.desktop.state.State, row: anchor.desktop.work.Row, open: bool, p: anchor.desktop.look.Palette) {
+    let a = row.anchor
+    let busy = s.busy()
+    v.stack(key, ui.Box {}) { mut v =>
+        let shape = ui.Style { bg: .Some(p.card), border_w: 1.0, border: .Some(p.border), radius: 14.0 }
+        if open {
+            let st = v.style(shape)
+            v.rect("back", ui.Box { h: .Fill, style: st })
+            v.decorative()
+        } else {
+            let over = ui.Color.over_srgb(p.card, p.text, 0.03)
+            anchor.desktop.look.press(mut v, "open", "View ${a.name} layout", ui.Style { hover_bg: .Some(over), pressed_bg: .Some(over), ..shape }, false, .OpenAnchor { name: a.name.clone() })
+        }
+        v.col("body", ui.Box { gap: 14.0, pad: ui.Insets.all(14.0) }) { mut v =>
+            v.row("header", ui.Box { gap: 12.0 }) { mut v =>
+                v.col("about", ui.Box { gap: 4.0 }) { mut v =>
+                    v.row("title", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                        name_field(mut v, s, a.name, busy, p)
+                        if a.is_current { anchor.desktop.look.badge(mut v, "current", "Current", true, p) }
+                    }
+                    if a.location is .Some(l) { place_link(mut v, a.name, l, p) }
+                }
+                v.row("actions", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
+                    if a.is_current || !any_current(s) {
+                        let saving = s.waits_for(.Save { name: a.name.clone() }) || s.waits_for(.TraySave)
+                        let press = anchor.desktop.look.Press { label: if saving { "Saving…" } else { "Save" }, icon: .Some(.Save), kind: .Outline, disabled: busy, tip: "Save current windows and monitors to this anchor" }
+                        anchor.desktop.look.button(mut v, "save", press, p, .Save { anchor: a.name.clone() })
+                    }
+                    let restore = anchor.desktop.look.Press { label: "Restore ${a.name}", icon: .Some(.Expand), bare: true, disabled: busy, tip: "Restore layout" }
+                    anchor.desktop.look.button(mut v, "restore", restore, p, .Restore { anchor: a.name.clone() })
+                    let choices = [
+                        Choice { label: "Reveal in Finder", icon: .FolderOpen, disabled: busy, msg: .Reveal { anchor: a.name.clone() } }
+                        Choice { label: "Archive", icon: .Trash, disabled: busy, msg: .Archive { anchor: a.name.clone() } }
+                    ]
+                    more(mut v, s, "anchor:${a.name}", a.name, busy, choices, p)
+                }
+            }
+            v.row("footer", ui.Box { gap: 16.0, align: .Center }) { mut v =>
+                v.decorative()
+                anchor.desktop.look.word(mut v, "monitors", anchor.model.count(a.monitors_count, "monitor"), 14.0, ui.FACE_REGULAR, p.text)
+                anchor.desktop.look.word(mut v, "apps", anchor.model.count(a.apps_count, "app"), 14.0, ui.FACE_REGULAR, p.text)
+                anchor.desktop.look.word(mut v, "windows", anchor.model.count(a.windows_count, "window"), 14.0, ui.FACE_REGULAR, p.text)
+                v.space()
+                anchor.desktop.look.word(mut v, "saved", "Last saved ${row.saved_at}", 14.0, ui.FACE_REGULAR, p.muted)
+            }
+        }
+    }
+}
+
+priv fn any_current(s: anchor.desktop.state.State) -> bool {
+    if s.anchors.data is .Some(rows) { for row in rows { if row.anchor.is_current { return true } } }
+    false
+}
+
+priv fn name_field(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, name: str, busy: bool, p: anchor.desktop.look.Palette) {
+    let shown = s.shown_name(name)
+    let font = ui.Font.sized(16.0, ui.FACE_SEMIBOLD)
+    if busy {
+        let st = v.style(ui.Style { opacity: 0.5 })
+        v.row("name", ui.Box { h: .Fixed { pt: 32.0 }, style: st, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v => anchor.desktop.look.words(mut v, "text", shown, 16.0, ui.FACE_SEMIBOLD, p.text) }
+        return
+    }
+    v.row("name", ui.Box { h: .Fixed { pt: 32.0 } }) { mut v =>
+        let clear = ui.Color.clear()
+        let st = v.style(ui.Style { bg: .Some(clear), color: .Some(p.text), border_w: 1.0, border: .Some(clear), hover_border: .Some(p.input), pressed_border: .Some(p.input), radius: 8.0, pad: ui.Insets.xy(12.0, 4.0) })
+        v.field("field", "Anchor name", shown, ui.FieldSpec { h: .Fixed { pt: 32.0 }, font: .Some(font), style: st }) { move text => .EditName { anchor: name.clone(), text: move text } }
+        v.on_key(.Enter, ui.Mods {}, .CommitName)
+        v.on_key(.Escape, ui.Mods {}, .CancelName)
+        v.on_input { move e => if e.kind is .Blur { .Send(.LeaveName) } else { .Pass } }
+    }
+}
+
+/// Where the anchor was saved, which opens a map.
+priv fn place_link(mut v: ui.View<anchor.desktop.state.Msg>, name: str, l: anchor.model.Location, p: anchor.desktop.look.Palette) {
+    let text = "Saved at ${anchor.text.fixed4(l.latitude)}, ${anchor.text.fixed4(l.longitude)} · View map"
+    let press = anchor.desktop.look.Press { label: move text, kind: .Link, tip: "Accuracy: approximately ${anchor.text.num(std.f64.floor(l.accuracy + 0.5))} m" }
+    v.row("place", ui.Box { pad: ui.Insets.xy(12.0, 0.0) }) { mut v => anchor.desktop.look.button(mut v, "map", press, p, .OpenLocation { anchor: name.clone() }) }
+}
+
+priv struct Choice {
+    label: str
+    icon: anchor.desktop.look.Icon
+    danger: bool = false
+    disabled: bool = false
+    msg: anchor.desktop.state.Msg
+}
+
+/// The button with three dots, and its menu while that's open. `about` is what it's for.
+priv fn more(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, key: str, about: str, disabled: bool, choices: [Choice], p: anchor.desktop.look.Palette) {
+    let open = s.menu == key
+    v.stack("more", ui.Box { w: .Fixed { pt: 32.0 }, h: .Fixed { pt: 32.0 } }) { mut v =>
+        let press = anchor.desktop.look.Press { label: "More options for $about", icon: .Some(.More), bare: true, disabled, tip: if open { "" } else { "More options" } }
+        anchor.desktop.look.button(mut v, "button", press, p, .ToggleMenu { key: key.clone() })
+        if open {
+            let st = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(p.card), border_w: 1.0, border: .Some(p.border), radius: 8.0, shadow_blur: 12.0, shadow_dy: 4.0, shadow_alpha: 0.12 })
+            anchor.desktop.look.under(mut v, "menu", 36.0) { mut v =>
+                // A box that hugs its content gets no height in a stack as small as this one.
+                let h = choices.len().to_f32() * 32.0 + 8.0
+                v.col("panel", ui.Box { w: .Fixed { pt: 176.0 }, h: .Fixed { pt: h }, style: st, pad: ui.Insets.all(4.0) }) { mut v =>
+                    v.describe(ui.EXPANDED, "menu")
+                    for c in choices { choice(mut v, c, p) }
+                }
+            }
+        }
+    }
+}
+
+priv fn choice(mut v: ui.View<anchor.desktop.state.Msg>, c: Choice, p: anchor.desktop.look.Palette) {
+    let ink = if c.danger { p.danger } else { p.text }
+    let st = v.style(ui.Style { opacity: if c.disabled { 0.5 } else { 1.0 } })
+    v.stack(c.label, ui.Box { h: .Fixed { pt: 32.0 }, style: st }) { mut v =>
+        let over = if c.danger { p.danger.with_alpha(0.1) } else { p.accent }
+        anchor.desktop.look.press(mut v, "press", c.label, ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(over), pressed_bg: .Some(over), radius: 6.0 }, c.disabled, c.msg.clone())
+        v.row("face", ui.Box { h: .Fill, gap: 8.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+            v.decorative()
+            anchor.desktop.look.icon(mut v, "icon", c.icon, 16.0, ink, true)
+            anchor.desktop.look.word(mut v, "label", c.label, 14.0, ui.FACE_REGULAR, ink)
+        }
+    }
+}
+
+/// What the open anchor saved, next to what's open now.
+priv fn details(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, p: anchor.desktop.look.Palette) {
+    if !s.detail.error.is_empty() {
+        anchor.desktop.look.alert(mut v, "no-layout", "Unable to load layout", s.detail.error, p)
+        return
+    }
+    let .Some(a) = s.detail.data else {
+        anchor.desktop.look.skeleton(mut v, "loading", .Fill, 160.0, p)
+        return
+    }
+    if s.current.loading() {
+        anchor.desktop.look.skeleton(mut v, "loading", .Fill, 160.0, p)
+        return
+    }
+    if !s.current.error.is_empty() { anchor.desktop.look.alert(mut v, "no-current", "Unable to load current windows", s.current.error, p) }
+    let now: Option<anchor.model.Layout> = if s.current.error.is_empty() && s.current.data is .Some(l) { .Some(l.clone()) } else { .None }
+    contents(mut v, s, anchor.model.Layout { monitors: a.monitors.clone(), windows: a.windows.clone() }, now, true, p)
+}
+
+@inline
+priv fn section(mut v: ui.View<anchor.desktop.state.Msg>, key: str, title: str, p: anchor.desktop.look.Palette, body: |mut ui.View<anchor.desktop.state.Msg>| -> ()) {
+    v.col(key, ui.Box { gap: 12.0 }) { mut v =>
+        anchor.desktop.look.words(mut v, "title", title, 18.0, ui.FACE_SEMIBOLD, p.text)
+        body(mut v)
+    }
+}
+
+/// The displays and windows of `saved`. `now` adds columns for the windows that are open, and
+/// `actions` adds what can be done with one window.
+priv fn contents(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, saved: anchor.model.Layout, now: Option<anchor.model.Layout>, actions: bool, p: anchor.desktop.look.Palette) {
+    section(mut v, "monitors", "Monitors", p) { mut v =>
+        if saved.monitors.is_empty() { anchor.desktop.look.words(mut v, "none", "No monitors saved in this layout.", 14.0, ui.FACE_REGULAR, p.muted) }
+        for m in saved.monitors {
+            let on = [w.clone() for w in saved.windows if w.monitor_id == m.id]
+            anchor.desktop.look.card(mut v, m.id, p) { mut v =>
+                v.row("title", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                    anchor.desktop.look.word(mut v, "name", anchor.model.or(m.name, "Unknown monitor"), 16.0, ui.FACE_SEMIBOLD, p.text)
+                    if m.is_primary { anchor.desktop.look.badge(mut v, "primary", "Primary", false, p) }
+                }
+                anchor.desktop.look.words(mut v, "size", "${anchor.model.size(m.width, m.height)} · ${anchor.text.num(m.scale_factor)}x scale", 14.0, ui.FACE_REGULAR, p.muted)
+                v.row("facts", ui.Box { gap: 16.0 }) { mut v =>
+                    anchor.desktop.look.word(mut v, "position", "Position: ${anchor.model.position(m.x, m.y)}", 14.0, ui.FACE_REGULAR, p.text)
+                    anchor.desktop.look.word(mut v, "apps", anchor.model.count(anchor.model.apps_in(on), "app"), 14.0, ui.FACE_REGULAR, p.text)
+                    anchor.desktop.look.word(mut v, "windows", anchor.model.count(on.len(), "window"), 14.0, ui.FACE_REGULAR, p.text)
+                }
+            }
+        }
+    }
+    let open: Vec<anchor.model.Window> = if now is .Some(l) { l.windows.clone() } else { [] }
+    let groups = anchor.layout.by_app(anchor.layout.compare(saved.windows, open))
+    section(mut v, "apps", "Apps", p) { mut v =>
+        if groups.is_empty() { anchor.desktop.look.words(mut v, "none", "No apps saved in this layout.", 14.0, ui.FACE_REGULAR, p.muted) }
+        for g in groups {
+            fold(mut v, s, "app:${g.app}", g.app, p, { mut v =>
+                anchor.desktop.look.words(mut v, "name", g.app, 16.0, ui.FACE_SEMIBOLD, p.text)
+                anchor.desktop.look.word(mut v, "windows", anchor.model.count(g.rows.len(), "window"), 14.0, ui.FACE_REGULAR, p.muted)
+            }, { mut v =>
+                for i in 0..g.rows.len() { window_card(mut v, i, s, g.rows[i], saved, now, actions, p) }
+            })
+        }
+    }
+}
+
+/// A card that opens and closes. `name` is for screen readers, and `face` is always there.
+@inline
+priv fn fold(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, key: str, name: str, p: anchor.desktop.look.Palette, face: |mut ui.View<anchor.desktop.state.Msg>| -> (), body: |mut ui.View<anchor.desktop.state.Msg>| -> ()) {
+    let open = s.is_unfolded(key)
+    let st = v.style(ui.Style { bg: .Some(p.card), border_w: 1.0, border: .Some(p.border), radius: 14.0 })
+    v.col(key, ui.Box { style: st, pad: ui.Insets.all(1.0) }) { mut v =>
+        v.stack("header", ui.Box {}) { mut v =>
+            let over = ui.Color.over_srgb(p.card, p.text, 0.03)
+            anchor.desktop.look.press(mut v, "toggle", name, ui.Style { bg: .Some(p.card), hover_bg: .Some(over), pressed_bg: .Some(over), radius: 13.0 }, false, .ToggleGroup { key: key.clone() })
+            v.describe(if open { ui.EXPANDED } else { 0 }, "")
+            v.row("face", ui.Box { gap: 12.0, align: .Center, pad: ui.Insets.all(13.0) }) { mut v =>
+                face(mut v)
+                anchor.desktop.look.chevron(mut v, "chevron", open, p.muted)
+            }
+        }
+        if open { v.col("body", ui.Box { gap: 12.0, pad: ui.Insets { left: 13.0, top: 0.0, right: 13.0, bottom: 13.0 } }) { mut v => body(mut v) } }
+    }
+}
+
+priv fn monitor_name(monitors: [anchor.model.Monitor], id: str) -> str {
+    for m in monitors { if m.id == id { return anchor.model.or(m.name, "Unknown monitor") } }
+    "Unknown monitor"
+}
+
+priv fn window_card(mut v: ui.View<anchor.desktop.state.Msg>, ix: u64, s: anchor.desktop.state.State, row: anchor.layout.Row, saved: anchor.model.Layout, now: Option<anchor.model.Layout>, actions: bool, p: anchor.desktop.look.Palette) {
+    let any = row.window
+    let title = anchor.model.or(any.title, "Untitled window")
+    let busy = s.busy()
+    let st = v.style(ui.Style { border_w: 1.0, border: .Some(p.border), radius: 10.0 })
+    v.col_ix(ix, ui.Box { style: st, gap: 14.0, pad: ui.Insets.all(14.0) }) { mut v =>
+        v.row("header", ui.Box { gap: 12.0 }) { mut v =>
+            v.col("about", ui.Box { gap: 4.0 }) { mut v =>
+                anchor.desktop.look.words(mut v, "title", title, 14.0, ui.FACE_MEDIUM, p.text)
+                anchor.desktop.look.words(mut v, "app", any.app_name, 14.0, ui.FACE_REGULAR, p.muted)
+            }
+            if actions {
+                v.row("actions", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
+                    if now is .Some(l) && row.current is .Some(open) && anchor.layout.changed(row, saved.monitors, l.monitors) {
+                        let press = anchor.desktop.look.Press { label: if s.saving_window(open.id) { "Saving…" } else { "Save" }, name: "Save ${any.app_name}: $title", icon: .Some(.Save), kind: .Outline, disabled: busy, tip: "Save this window's current monitor, position, size, and state" }
+                        anchor.desktop.look.button(mut v, "save", press, p, .SaveWindow { saved: row.saved.clone(), current: open.clone() })
+                    }
+                    let restore = anchor.desktop.look.Press { label: "Restore ${any.app_name}: $title", icon: .Some(.Expand), bare: true, tip: "Restore this window's saved layout" }
+                    if row.saved is .Some(w) && row.current is .Some(open) {
+                        anchor.desktop.look.button(mut v, "restore", anchor.desktop.look.Press { disabled: busy, ..restore }, p, .RestoreWindow { saved: w.clone(), current: open.clone() })
+                    } else {
+                        anchor.desktop.look.button(mut v, "restore", anchor.desktop.look.Press { disabled: true, ..restore }, p, .Refetch)
+                    }
+                    let choices = [
+                        Choice { label: "Reveal in Finder", icon: .FolderOpen, disabled: busy, msg: .Reveal { anchor: s.open_anchor.clone() } }
+                        Choice { label: "Remove", icon: .Trash, danger: true, disabled: busy || row.saved is .None, msg: .RemoveWindow { saved: any.clone() } }
+                    ]
+                    more(mut v, s, "window:${any.app_name}:$ix", "${any.app_name}: $title", busy, choices, p)
+                }
+            }
+        }
+        v.grid("facts", ui.Box { gap: 12.0 }, [ui.GridTrack.Fr { n: 1.5 }, .Fr { n: 1.0 }, .Fr { n: 1.0 }]) { mut v =>
+            bounds(mut v, "Anchor", row.saved, saved.monitors, "Not saved", p)
+            if now is .Some(l) { bounds(mut v, "Current", row.current, l.monitors, "Not open", p) }
+        }
+    }
+}
+
+/// Three cells: which display `w` is on, where, and how big it is.
+priv fn bounds(mut v: ui.View<anchor.desktop.state.Msg>, whose: str, w: Option<anchor.model.Window>, monitors: [anchor.model.Monitor], none: str, p: anchor.desktop.look.Palette) {
+    let (on, at, size) = if w is .Some(it) {
+        (monitor_name(monitors, it.monitor_id), anchor.model.position(it.x, it.y), anchor.model.size(it.width, it.height))
+    } else {
+        (none.clone(), "—", "—")
+    }
+    v.col("$whose monitor", ui.Box { gap: 4.0 }) { mut v =>
+        anchor.desktop.look.words(mut v, "label", "$whose Monitor", 14.0, ui.FACE_REGULAR, p.muted)
+        anchor.desktop.look.words(mut v, "value", on, 14.0, ui.FACE_REGULAR, p.text)
+        if w is .Some(it) && (it.is_minimized || it.is_maximized) {
+            v.row("state", ui.Box { gap: 4.0 }) { mut v =>
+                if it.is_minimized { anchor.desktop.look.badge(mut v, "minimized", "Minimized", false, p) }
+                if it.is_maximized { anchor.desktop.look.badge(mut v, "maximized", "Maximized", false, p) }
+            }
+        }
+    }
+    fact(mut v, "$whose position", "Position", at, p)
+    fact(mut v, "$whose size", "Size", size, p)
+}
+
+priv fn fact(mut v: ui.View<anchor.desktop.state.Msg>, key: str, label: str, value: str, p: anchor.desktop.look.Palette) {
+    v.col(key, ui.Box { gap: 4.0 }) { mut v =>
+        anchor.desktop.look.words(mut v, "label", label, 14.0, ui.FACE_REGULAR, p.muted)
+        anchor.desktop.look.words(mut v, "value", value, 14.0, ui.FACE_REGULAR, p.text)
+    }
+}
+
+/// `label` and `value` on one line.
+priv fn pair(mut v: ui.View<anchor.desktop.state.Msg>, label: str, value: str, p: anchor.desktop.look.Palette) {
+    v.row(label, ui.Box { gap: 4.0 }) { mut v =>
+        anchor.desktop.look.word(mut v, "label", "$label:", 14.0, ui.FACE_REGULAR, p.muted)
+        anchor.desktop.look.word(mut v, "value", value, 14.0, ui.FACE_REGULAR, p.text)
+    }
+}
+
+/// The quarter-width line and `count` boxes in place of a list that's loading.
+priv fn loading(mut v: ui.View<anchor.desktop.state.Msg>, count: u64, h: f32, p: anchor.desktop.look.Palette) {
+    v.col("loading", ui.Box { gap: 16.0 }) { mut v =>
+        let quarter = (v.vp().w - SIDEBAR - 48.0) / 4.0
+        anchor.desktop.look.skeleton(mut v, "line", .Fixed { pt: quarter }, 32.0, p)
+        for i in 0..count { anchor.desktop.look.skeleton(mut v, "box $i", .Fill, h, p) }
+    }
+}
+
+priv fn monitors(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, p: anchor.desktop.look.Palette) {
+    heading(mut v, "Monitors", "Displays saved in your anchors", p)
+    let failure = anchor.model.or(s.monitors.error, s.anchors.error)
+    if !failure.is_empty() {
+        anchor.desktop.look.alert(mut v, "failure", "Unable to load monitors", failure, p)
+        return
+    }
+    let .Some(rows) = s.monitors.data else { return loading(mut v, 2, 128.0, p) }
+    let .Some(all) = s.anchors.data else { return loading(mut v, 2, 128.0, p) }
+    if rows.is_empty() { note(mut v, "none", "No monitors saved in your anchors.", p) }
+    for row in rows {
+        let m = row.monitor
+        let name = anchor.model.or(m.name, "Unknown Monitor")
+        fold(mut v, s, "monitor:${m.id}", name, p, { mut v =>
+            anchor.desktop.look.icon(mut v, "icon", .Monitor, 20.0, p.text, false)
+            v.col("about", ui.Box { gap: 4.0 }) { mut v =>
+                anchor.desktop.look.words(mut v, "name", name, 16.0, ui.FACE_SEMIBOLD, p.text)
+                let scale = if m.scale_factor == 1.0 { "" } else { " @ ${anchor.text.num(m.scale_factor)}x" }
+                anchor.desktop.look.words(mut v, "size", "${anchor.model.size(m.width, m.height)}$scale", 14.0, ui.FACE_REGULAR, p.muted)
+                v.grid("facts", ui.Box { gap: 8.0 }, [ui.GridTrack.Fr { n: 1.0 }, .Fr { n: 1.0 }]) { mut v =>
+                    pair(mut v, "Position", anchor.model.position(m.x, m.y), p)
+                    pair(mut v, "Size", anchor.model.size(m.width, m.height), p)
+                    pair(mut v, "Scale Factor", "${anchor.text.num(m.scale_factor)}x", p)
+                    anchor.desktop.look.word(mut v, "anchors", anchor.model.count(row.anchors.len(), "anchor"), 14.0, ui.FACE_REGULAR, p.text)
+                }
+            }
+        }, { mut v =>
+            for r in all { if row.anchors.contains(r.anchor.name) { anchor_card(mut v, r.anchor.name, s, r, false, p) } }
+        })
+    }
+}
+
+priv fn windows(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, p: anchor.desktop.look.Palette) {
+    heading(mut v, "Windows", "Application windows for ${if s.app.is_empty() { "all saved anchors" } else { s.app.clone() }}", p)
+    if !s.windows.error.is_empty() {
+        anchor.desktop.look.alert(mut v, "failure", "Unable to load windows", s.windows.error, p)
+        return
+    }
+    let .Some(all) = s.windows.data else {
+        loading(mut v, 3, 96.0, p)
+        return
+    }
+    let shown = [w.clone() for w in all if s.app.is_empty() || w.app_name == s.app]
+    if shown.is_empty() { note(mut v, "none", "No windows detected.", p) }
+    v.col("list", ui.Box { gap: 12.0 }) { mut v =>
+        for i in 0..shown.len() {
+            let w = shown[i]
+            anchor.desktop.look.card(mut v, "window $i", p) { mut v =>
+                v.row("row", ui.Box { gap: 12.0 }) { mut v =>
+                    anchor.desktop.look.icon(mut v, "icon", .AppWindow, 20.0, p.text, false)
+                    v.col("about", ui.Box { gap: 4.0 }) { mut v =>
+                        let room = v.vp().w - SIDEBAR - 110.0
+                        let title = anchor.desktop.look.fit(mut v, anchor.model.or(w.title, "Untitled Window"), 18.0, ui.FACE_SEMIBOLD, room)
+                        anchor.desktop.look.words(mut v, "title", title, 18.0, ui.FACE_SEMIBOLD, p.text)
+                        anchor.desktop.look.words(mut v, "app", w.app_name, 14.0, ui.FACE_REGULAR, p.muted)
+                        v.grid("facts", ui.Box { gap: 8.0 }, [ui.GridTrack.Fr { n: 1.0 }, .Fr { n: 1.0 }]) { mut v =>
+                            pair(mut v, "Position", anchor.model.position(w.x, w.y), p)
+                            pair(mut v, "Size", anchor.model.size(w.width, w.height), p)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The field that has the focus when the dialog opens.
+pub fn dialog_field() -> ui.Id { ui.key("root").child("dialog").child("middle").child("panel").child("name").child("field") }
+
+/// Asks for the name of the layout that tray Save captured.
+priv fn dialog(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, d: anchor.desktop.state.Dialog, p: anchor.desktop.look.Palette) {
+    let saving = s.waits_for(.Create)
+    let dim = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.srgb(0, 0, 0, DIM)) })
+    v.stack("dialog", ui.Box { h: .Fill, style: dim }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .DialogCancel)
+        v.rect("outside", ui.Box { h: .Fill })
+        v.on_click(.DialogCancel)
+        v.decorative()
+        let win = v.vp()
+        let w = if win.w - 32.0 < DIALOG_WIDTH { win.w - 32.0 } else { DIALOG_WIDTH }
+        v.col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            let st = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(p.bg), border_w: 1.0, border: .Some(p.border), radius: 10.0, clip_children: true })
+            v.col("panel", ui.Box { w: .Fixed { pt: w }, h: .Hug, max_h: win.h * 0.9, style: st, gap: 16.0, pad: ui.Insets.all(24.0) }) { mut v =>
+                v.describe_dialog()
+                v.row("title", ui.Box { gap: 12.0 }) { mut v =>
+                    v.col("text", ui.Box { gap: 8.0 }) { mut v =>
+                        anchor.desktop.look.words(mut v, "title", "Save a new anchor", 18.0, ui.FACE_SEMIBOLD, p.text)
+                        anchor.desktop.look.words(mut v, "about", "Name this window layout to save it for later.", 14.0, ui.FACE_REGULAR, p.muted)
+                    }
+                    if !saving { anchor.desktop.look.button(mut v, "close", anchor.desktop.look.Press { label: "Close", icon: .Some(.Close), bare: true, over: true }, p, .DialogCancel) }
+                }
+                v.col("name", ui.Box { gap: 8.0 }) { mut v =>
+                    anchor.desktop.look.words(mut v, "label", "Anchor name", 14.0, ui.FACE_MEDIUM, p.text)
+                    let ink = if d.name.is_empty() { p.muted } else { p.text }
+                    let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ink), caret_ink: .Some(p.text), border_w: 1.0, border: .Some(p.input), radius: 8.0, pad: ui.Insets.xy(12.0, 8.0) })
+                    // An empty field shows its label.
+                    v.field("field", "Anchor name, like Home or Office", d.name, ui.FieldSpec { h: .Fixed { pt: 36.0 }, font: .Some(ui.Font.sized(14.0, ui.FACE_REGULAR)), style: st }) { move text => .DialogName { text: move text } }
+                    v.on_key(.Enter, ui.Mods {}, .DialogSave)
+                }
+                v.row("counts", ui.Box { gap: 16.0 }) { mut v =>
+                    anchor.desktop.look.word(mut v, "monitors", anchor.model.count(d.layout.monitors.len(), "monitor"), 14.0, ui.FACE_REGULAR, p.muted)
+                    anchor.desktop.look.word(mut v, "apps", anchor.model.count(anchor.model.apps_in(d.layout.windows), "app"), 14.0, ui.FACE_REGULAR, p.muted)
+                    anchor.desktop.look.word(mut v, "windows", anchor.model.count(d.layout.windows.len(), "window"), 14.0, ui.FACE_REGULAR, p.muted)
+                }
+                v.scroll("layout", ui.Box { h: .Hug, max_h: win.h * 0.9 - 290.0, gap: 24.0 }) { mut v => contents(mut v, s, d.layout, .None, false, p) }
+                v.row("actions", ui.Box { gap: 8.0, justify: .End }) { mut v =>
+                    anchor.desktop.look.button(mut v, "cancel", anchor.desktop.look.Press { label: "Cancel", kind: .Outline, small: false, disabled: saving, over: true }, p, .DialogCancel)
+                    anchor.desktop.look.button(mut v, "save", anchor.desktop.look.Press { label: if saving { "Saving…" } else { "Save" }, kind: .Primary, small: false, disabled: saving || d.name.trim().is_empty(), over: true }, p, .DialogSave)
+                }
+            }
+        }
+    }
+}
+
+priv fn toasts(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, p: anchor.desktop.look.Palette) {
+    if s.toasts.is_empty() { return }
+    v.col("toasts", ui.Box { h: .Fill, align: .End, justify: .End, gap: 8.0, pad: ui.Insets.all(24.0) }) { mut v =>
+        for t in s.toasts.items() {
+            let icon: anchor.desktop.look.Icon = match t.tone {
+                .Success => .Check
+                .Warning => .Warning
+                .Error => .Stop
+                _ => .Info
+            }
+            let st = v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(p.card), border_w: 1.0, border: .Some(p.border), radius: 10.0, shadow_blur: 12.0, shadow_dy: 4.0, shadow_alpha: 0.12 })
+            v.row("toast ${t.id}", ui.Box { w: .Fixed { pt: 356.0 }, style: st, gap: 8.0, align: .Center, pad: ui.Insets.all(16.0) }) { mut v =>
+                v.on_click(.DismissToast { id: t.id })
+                anchor.desktop.look.icon(mut v, "icon", icon, 16.0, p.text, true)
+                anchor.desktop.look.words(mut v, "text", t.title, 13.0, ui.FACE_MEDIUM, p.text)
+            }
+        }
+    }
+}

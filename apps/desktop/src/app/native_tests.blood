@@ -1,0 +1,23 @@
+namespace anchor.desktop.native.tests
+
+test "events are read from the lines that desktop.m writes" {
+    assert anchor.desktop.native.parse("{\"kind\":\"menu\",\"id\":\"restore:Büro \\\"2\\\"\"}") == .Some(.Menu { id: "restore:Büro \"2\"" })
+    assert anchor.desktop.native.parse("{\"dark\":true,\"kind\":\"theme\"}") == .Some(.Theme { dark: true })
+    assert anchor.desktop.native.parse("{\"dark\":false,\"kind\":\"theme\"}") == .Some(.Theme { dark: false })
+    assert anchor.desktop.native.parse("{\"kind\":\"displays\"}") == .Some(.Displays)
+    assert anchor.desktop.native.parse("{\"kind\":\"answer\"}") == .Some(.Answer)
+}
+
+test "a line that says nothing known is skipped" {
+    for line in ["", "{", "[]", "{\"id\":\"x\"}", "{\"kind\":\"later\"}"] { assert anchor.desktop.native.parse(line) == .None }
+}
+
+test "a line can arrive in pieces" {
+    let rest = std.bytes.Bytes.new()
+    rest.push_bytes(std.bytes.of_str("{\"kind\":\"displays\"}\n{\"kind\":\"me"))
+    assert anchor.desktop.native.lines(mut rest) == [.Displays]
+    assert anchor.desktop.native.lines(mut rest) == []
+    rest.push_bytes(std.bytes.of_str("nu\",\"id\":\"quit\"}\n\n{\"kind\":\"answer\"}\n"))
+    assert anchor.desktop.native.lines(mut rest) == [.Menu { id: "quit" }, .Answer]
+    assert anchor.desktop.native.lines(mut rest) == []
+}

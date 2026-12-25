@@ -1,0 +1,83 @@
+/// Draws Anchor's window without macOS and without reading anything, for people who change how it
+/// looks and for CI. `scripts/preview-desktop.sh` makes a PNG of every scene.
+namespace anchor.desktop.preview
+
+priv fn monitor(id: str, name: str, x: f64, width: f64, height: f64, scale: f64) -> anchor.model.Monitor {
+    anchor.model.Monitor { id: id.clone(), name: name.clone(), x, y: 0.0, width, height, scale_factor: scale, is_primary: x == 0.0 }
+}
+
+priv fn window(app: str, title: str, monitor: str, x: f64, width: f64) -> anchor.model.Window {
+    anchor.model.Window { id: "$app $title", app_name: app.clone(), title: title.clone(), monitor_id: monitor.clone(), x, y: 38.0, width, height: 1040.0, is_visible: true, is_minimized: app == "Music", is_maximized: false }
+}
+
+priv fn saved() -> anchor.model.Layout {
+    anchor.model.Layout {
+        monitors: [monitor("1", "Built-in Retina Display", 0.0, 1728.0, 1117.0, 2.0), monitor("2", "Studio Display", -2560.0, 2560.0, 1440.0, 2.0)]
+        windows: [
+            window("Safari", "Blood: a programming language", "2", -2560.0, 1280.0)
+            window("Safari", "Inbox", "1", 0.0, 864.0)
+            window("Terminal", "anchor", "2", -1280.0, 1280.0)
+            window("Music", "Music", "1", 200.0, 1000.0)
+        ]
+    }
+}
+
+priv fn row(name: str, current: bool, place: bool) -> anchor.desktop.work.Row {
+    let location: Option<anchor.model.Location> = if place { .Some(anchor.model.Location { latitude: 47.6205, longitude: -122.3493, accuracy: 35.0, timestamp: 0 }) } else { .None }
+    anchor.desktop.work.Row {
+        anchor: anchor.model.Summary { name: name.clone(), is_current: current, location, timestamp: 0, monitors_count: 2, apps_count: 3, windows_count: 4 }
+        saved_at: "12/24/2026, 9:41:07 AM"
+    }
+}
+
+/// The app with `scene` on screen.
+pub fn state(scene: str) -> anchor.desktop.state.State {
+    let s = anchor.desktop.state.State.new()
+    s.dark = scene.ends_with("-dark")
+    s.visible = true
+    s.apps.data = .Some(["Music", "Safari", "Terminal"])
+    s.permission.data = .Some(true)
+    s.anchors.data = .Some([row("Desk", true, true), row("Laptop", false, false)])
+    let now = saved()
+    now.windows[2].x = -1000.0
+    s.current.data = .Some(anchor.model.Layout { monitors: now.monitors.clone(), windows: [now.windows[0].clone(), now.windows[2].clone(), window("Safari", "New tab", "1", 100.0, 800.0)] })
+    s.monitors.data = .Some([anchor.model.SavedMonitor { monitor: saved().monitors[0].clone(), anchors: ["Desk", "Laptop"] }, anchor.model.SavedMonitor { monitor: saved().monitors[1].clone(), anchors: ["Desk"] }])
+    s.windows.data = .Some(saved().windows.clone())
+    if scene.starts_with("anchors") {
+        s.menu = "anchor:Desk"
+    } else if scene.starts_with("permission") {
+        s.permission.data = .Some(false)
+        s.anchors.data = .Some([])
+        s.anchors.error = "Unable to read anchors"
+    } else if scene.starts_with("layout") {
+        s.open_anchor = "Desk"
+        s.detail.data = .Some(anchor.model.Anchor { name: "Desk", timestamp: 0, monitors: saved().monitors.clone(), windows: saved().windows.clone() })
+        s.unfolded = ["app:Safari"]
+    } else if scene.starts_with("monitors") {
+        s.section = .Monitors
+        s.unfolded = ["monitor:1"]
+    } else if scene.starts_with("windows") {
+        s.section = .Windows
+        s.app = "Safari"
+    } else if scene.starts_with("loading") {
+        s.section = .Windows
+        s.windows.data = .None
+    } else if scene.starts_with("dialog") {
+        s.dialog = .Some(anchor.desktop.state.Dialog { layout: saved() })
+    }
+    if scene.starts_with("anchors") {
+        let _ = s.toasts.push(.Success, "Saved current layout to Desk.", "", 4000, true)
+        let _ = s.toasts.push(.Warning, "Restored Desk. 1 window(s) kept sizes allowed by their apps.", "", 4000, true)
+        let _ = s.toasts.push(.Error, "Unable to restore anchor", "", 4000, true)
+    }
+    s
+}
+
+/// The scene comes from the environment, because `ui.run` reads the arguments. Nothing in the window
+/// does anything: drawing to a file presses a few keys by itself.
+pub fn main() -> u8 needs { std.sys.Env } {
+    provide { ui.WindowHost } {
+        let scene = std.sys.Env.var("SCENE") ?? "anchors"
+        ui.run("Anchor", 1100.0, if scene.starts_with("layout") { 1500.0 } else { 760.0 }, state(scene), anchor.desktop.view.draw) { mut _s, move _msg, move cmds => move cmds }
+    }
+}
