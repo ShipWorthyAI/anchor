@@ -2,6 +2,8 @@
 namespace anchor.desktop.view
 
 priv const SIDEBAR: f32 = 256.0
+/// As tall as macOS's own title bar.
+priv const TITLE_BAR: f32 = 28.0
 /// Widest that the app names in the sidebar can be.
 priv const APP_NAME: f32 = 192.0
 priv const DIALOG_WIDTH: f32 = 672.0
@@ -14,7 +16,7 @@ pub fn draw(s: anchor.desktop.state.State, mut v: ui.View<anchor.desktop.state.M
     let bg = v.style(ui.Style { bg: .Some(p.bg) })
     v.stack("root", ui.Box { h: .Fill, style: bg }) { mut v =>
         if !s.menu.is_empty() { shield(mut v, "shield", .ToggleMenu { key: s.menu.clone() }) }
-        v.row("app", ui.Box { h: .Fill }) { mut v =>
+        v.row("app", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: TITLE_BAR, right: 0.0, bottom: 0.0 } }) { mut v =>
             sidebar(mut v, s, p)
             v.scroll("content", ui.Box { h: .Fill, gap: 24.0, pad: ui.Insets.all(24.0) }) { mut v =>
                 match s.section {
@@ -24,8 +26,22 @@ pub fn draw(s: anchor.desktop.state.State, mut v: ui.View<anchor.desktop.state.M
                 }
             }
         }
+        title_bar(mut v, p)
         if s.dialog is .Some(d) { dialog(mut v, s, d, p) }
         toasts(mut v, s, p)
+    }
+}
+
+/// What macOS draws the window's buttons on. The window has no title bar of its own: without this,
+/// they would be on top of the sidebar.
+priv fn title_bar(mut v: ui.View<anchor.desktop.state.Msg>, p: anchor.desktop.look.Palette) {
+    let st = v.style(ui.Style { bg: .Some(p.sidebar) })
+    v.col("titlebar", ui.Box { h: .Fixed { pt: TITLE_BAR }, style: st }) { mut v =>
+        // Screen readers get the title from the window.
+        v.decorative()
+        v.row("title", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => anchor.desktop.look.word(mut v, "text", "Anchor", 13.0, ui.FACE_SEMIBOLD, p.text) }
+        let line = v.style(ui.Style { bg: .Some(p.border) })
+        v.rect("line", ui.Box { h: .Fixed { pt: 1.0 }, style: line })
     }
 }
 

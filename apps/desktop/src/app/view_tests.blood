@@ -167,6 +167,16 @@ test "the menu lies under its button and inside the window" {
     assert panel.y == button.y + 36.0 && panel.x + panel.w == button.x + button.w && panel.h == 72.0
 }
 
+test "the window's own buttons have a strip to themselves" {
+    let b = open("list")
+    let .Some(strip) = b.w.rect_of(at("titlebar")) else { return std.test.fail_msg("no strip") }
+    assert strip.y == 0.0 && strip.h == 28.0 && strip.w == 1100.0
+    for path in ["app/sidebar", "app/content"] {
+        let .Some(r) = b.w.rect_of(at(path)) else { return std.test.fail_msg(path) }
+        assert r.y >= strip.h
+    }
+}
+
 test "text has room to spare in a button and a tooltip" {
     let b = open("list")
     let save = "$LIST/Desk/body/header/actions/save"
