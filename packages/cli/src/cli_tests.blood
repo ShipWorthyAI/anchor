@@ -1,0 +1,187 @@
+/// Runs the command on a pretend Mac and compares it with what the TypeScript CLI (0.2.2) printed for
+/// the same arguments. `packages/core/fixtures/README.md` says how `fixtures/runs.json` was made.
+namespace anchor.cli.tests
+
+layer American: anchor.dates.Dates { fn text(ms: i64, fields: str) -> str { anchor.time.american(ms, fields) } }
+
+fn fixture() -> std.json.Value needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let path = "packages/cli/fixtures/runs.json"
+    let text = if std.sys.Fs.exists(path)? { std.sys.Fs.read_text(path)? } else { std.sys.Fs.read_text("fixtures/runs.json")? }
+    std.json.Value.parse(text)?
+}
+
+fn at(v: std.json.Value, key: str) -> view std.json.Value from v { v.get_view(key) ?? v }
+
+fn s(v: std.json.Value, key: str) -> str { at(v, key).as_str() ?? "" }
+
+fn list(v: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let items = at(v, key)
+    for i in 0..items.len() { if items.at_view(i) is .Some(x) { out.push(x.as_str() ?? "") } }
+    out
+}
+
+/// A Mac with the displays and windows of the fixtures, on 2 January 2026.
+fn mac(all: std.json.Value) needs { anchor.fakes.Mac, std.sys.Clock.TestControl } {
+    anchor.fakes.say(anchor.fakes.TRUSTED, "true\n")
+    anchor.fakes.say(anchor.fakes.MONITORS, at(all, "screens").encode())
+    anchor.fakes.say(anchor.fakes.WINDOWS, s(all, "windows"))
+    anchor.fakes.say(anchor.fakes.LOCATION, "null\n")
+    anchor.fakes.say("open x-apple.systempreferences", "")
+    std.sys.Clock.Test.advance(std.time.Duration { ns: 1_767_323_045_000_000_000 })
+}
+
+/// Puts the anchors of `home` in the home folder.
+fn furnish(home: std.json.Value) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let folder = anchor.store.make_folder("/", "anchors")?
+    for i in 0..home.len() {
+        if home.at_view(i) is .Some(file) { std.sys.write_text(std.path.join(folder, s(file, "name")), s(file, "text"))? }
+    }
+}
+
+fn files() -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    try { for e in std.sys.Fs.list("/.anchor/anchors")? { out.push(e.name.clone()) } } catch { std.sys.IoError { .. } => {} }
+    out.sort()
+    out
+}
+
+fn printed() -> str needs { std.sys.Stdio.CaptureControl } { std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes()) }
+
+fn complained() -> str needs { std.sys.Stdio.CaptureControl } { std.text.from_utf8_lossy(std.sys.Stdio.Capture.stderr_bytes()) }
+
+/// `text` up to and including `mark`, or all of it.
+fn until(text: str, mark: str) -> str {
+    let i = text.find(mark) catch { std.NotFound { .. } => return text.clone() }
+    text[0..i + mark.len()].clone()
+}
+
+fn differ(mut wrong: Vec<str>, label: str, new: str, old: str) {
+    if new != old { wrong.push("$label: expected\n$old\nbut got\n$new") }
+}
+
+test "every command prints and does what it did before" {
+    let all = provide { std.sys.SystemFs } { fixture()? }
+    let runs = at(all, "cases")
+    assert runs.len() == 79
+    let wrong: Vec<str> = []
+    for i in 0..runs.len() {
+        let .Some(run) = runs.at_view(i) else { return std.test.fail_msg("no case $i") }
+        provide { anchor.fakes.Fakes, American } {
+            mac(all)
+            furnish(at(at(all, "homes"), s(run, "home")))?
+            if at(run, "trusted").as_bool() == .Some(false) { anchor.fakes.say(anchor.fakes.TRUSTED, "false\n") }
+            if s(run, "screens") == "fail" { anchor.fakes.say(anchor.fakes.MONITORS, "nonsense") }
+            if run.get_view("windows") is .Some(w) { anchor.fakes.say(anchor.fakes.WINDOWS, w.as_str() ?? "") }
+            if s(run, "open") == "fail" { anchor.fakes.Mac.answer(anchor.fakes.Answer { when: "open x-apple.systempreferences", code: 1 }) }
+
+            let args = list(run, "args")
+            let code = anchor.cli.run(args, anchor.fakes.setup(), anchor.cli.Terminal {})
+            let label = "anchor ${std.text.join(args, " ")} (${s(run, "home")})"
+            // Blood's JSON errors read differently.
+            let json = "Failed to get monitor information: "
+            // The instructions used to disappear again after a tenth of a second.
+            let gone = if printed().contains("Permissions Required") { "\n\n\n" } else { "" }
+            let shown = until(printed(), json)
+            if !gone.is_empty() { shown = shown[until(shown, gone).len()..shown.len()].clone() }
+            differ(mut wrong, label, shown, until(s(run, "stdout"), json))
+            // There are no suggestions for typos, and an invalid file has another reason.
+            let old = until(s(run, "stderr"), "broken.json").replace("\n(Did you mean --all?)", "").replace("\n(Did you mean --force?)", "")
+            differ(mut wrong, label, until(complained(), "broken.json"), old)
+            differ(mut wrong, label, "$code", "${at(run, "code").as_i64() ?? -1}")
+            differ(mut wrong, label, std.text.join(files(), ", "), std.text.join(list(run, "files"), ", "))
+            let opened: Vec<str> = [c[5..c.len()].clone() for c in anchor.fakes.Mac.ran() if c.starts_with("open ")]
+            differ(mut wrong, label, std.text.join(opened, ", "), std.text.join(list(run, "opened"), ", "))
+        }
+    }
+    if !wrong.is_empty() { std.test.fail_msg(std.text.join(wrong, "\n\n")) }
+}
+
+fn window(title: str) -> anchor.model.Window { anchor.fakes.window("Mail", title, 0.0, 30.0, 800.0, 600.0) }
+
+/// The same window somewhere else.
+fn moved(title: str) -> anchor.model.Window { anchor.model.Window { x: 200.0, y: 90.0, ..window(title) } }
+
+fn put(name: str, timestamp: i64) needs { std.sys.Fs } fails { anchor.Problem } {
+    anchor.store.save("/", anchor.model.Anchor { name: name.clone(), timestamp, monitors: [anchor.fakes.laptop()], windows: [window(name)] })?
+}
+
+fn run(args: [str], typed: str) -> u8 needs { anchor.cli.Needs, std.sys.Stdio.CaptureControl } {
+    std.sys.Stdio.Capture.feed_text(typed)
+    anchor.cli.run(args, anchor.fakes.setup(), anchor.cli.Terminal {})
+}
+
+test "with several anchors for these displays, restore asks for one by number" {
+    provide { anchor.fakes.Fakes, American } {
+        anchor.fakes.desk([anchor.fakes.laptop()], [moved("One"), moved("Two")])
+        put("One", 0)?
+        put("Two", 86_400_000)?
+        assert run(["restore"], "0\nTwo\n2\n") == 0
+        assert printed() == "Select an anchor to restore:\n\n  1. Two (1 windows, 1/2/1970, 12:00:00 AM)\n  2. One (1 windows, 1/1/1970, 12:00:00 AM)\n\nType a number from 1 to 2: Type a number from 1 to 2: Type a number from 1 to 2: ✅ Anchor restored: One\n"
+        assert !anchor.fakes.moves().is_empty()
+    }
+}
+
+test "without an answer nothing is restored or removed" {
+    provide { anchor.fakes.Fakes, American } {
+        anchor.fakes.desk([anchor.fakes.laptop()], [window("One")])
+        put("One", 0)?
+        put("Two", 1000)?
+        assert run(["restore"], "") == 1 && run(["remove"], "9\n") == 1
+        assert printed().contains("❌ Failed to restore anchor: No anchor was selected\n") && printed().ends_with("❌ Failed to remove anchor: No anchor was selected\n")
+        assert anchor.fakes.moves().is_empty() && files() == ["one.json", "two.json"]
+    }
+}
+
+test "remove asks before it removes, unless it's forced" {
+    provide { anchor.fakes.Fakes, American } {
+        for name in ["One", "Two", "Three", "Four"] { put(name, 0)? }
+        for no in ["n\n", "\n", "yep\n", ""] {
+            std.sys.Stdio.Capture.clear_stdout()
+            assert run(["remove", "One"], no) == 0
+            assert printed().starts_with("Are you sure you want to remove anchor One?\n\nType y to confirm, n to cancel: ") && printed().ends_with("ℹ️ Operation cancelled.\n")
+        }
+        assert files().len() == 4
+        assert run(["remove", "One"], "y\n") == 0 && run(["remove", "Two"], "YES") == 0
+        assert printed().ends_with("✅ Anchor removed: Two\n") && files() == ["four.json", "three.json"]
+        assert run(["remove"], "1\ny\n") == 0 && files().len() == 1
+        assert run(["remove", "-f"], "1\n") == 0 && files().is_empty()
+    }
+}
+
+test "restore says how many windows kept a size of their own" {
+    provide { anchor.fakes.Fakes, American } {
+        anchor.fakes.desk([anchor.fakes.laptop()], [moved("One")])
+        anchor.fakes.say(anchor.fakes.MOVE, "constrained,1,0,30,900,700")
+        put("One", 0)?
+        assert run(["restore", "One"], "") == 0
+        assert printed() == "✅ Anchor restored: One\n\n1 window was adjusted to fit app size constraints.\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert run(["restore", "One", "--verbose"], "") == 0
+        assert printed().starts_with("✅ Anchor restored: One\n\n1 window was adjusted to fit app size constraints.\n\n⚓ One\n")
+    }
+}
+
+test "a dry run changes nothing, with --verbose too" {
+    provide { anchor.fakes.Fakes, American } {
+        anchor.fakes.desk([anchor.fakes.laptop()], [moved("One")])
+        put("One", 0)?
+        assert run(["save", "New", "--dry-run"], "") == 0 && run(["save", "New", "--dry-run", "--verbose"], "") == 0
+        assert run(["restore", "One", "--dry-run"], "") == 0 && run(["restore", "One", "--dry-run", "--verbose"], "") == 0
+        assert files() == ["one.json"] && anchor.fakes.moves().is_empty()
+    }
+}
+
+test "a terminal gets colors, and a line that says what's going on" {
+    provide { anchor.fakes.Fakes, American } {
+        anchor.fakes.desk([anchor.fakes.laptop()], [window("One")])
+        assert anchor.cli.run(["remove", "-f", "Nope"], anchor.fakes.setup(), anchor.cli.Terminal { color: true, live: true }) == 1
+        assert printed() == "\r\u{1b}[2KRemoving anchor: Nope\r\u{1b}[2K\u{1b}[1;31m❌\u{1b}[0m Failed to remove anchor: Anchor 'Nope' not found\n"
+    }
+}
+
+test "short options can share a dash" {
+    let read = [anchor.cli.command.read(["remove", a.clone()]) for a in ["-f", "-ff", "-fh", "-xf"]]
+    assert read[0] == .Run { command: "remove", name: "", flags: ["--force"] } && read[1] == .Run { command: "remove", name: "", flags: ["--force", "--force"] }
+    assert read[2] is .Show { .. } && read[3] == .Refuse { text: "error: unknown option '-xf'\n" }
+}

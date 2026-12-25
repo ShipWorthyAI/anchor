@@ -1,0 +1,253 @@
+/// The `anchor` command: arguments, text and exit codes over the core.
+namespace anchor.cli
+
+pub bundle Needs = { anchor.host.Needs, anchor.dates.Dates }
+
+/// Where the text goes, and how.
+@derive(Copy)
+pub struct Terminal {
+    /// Whether it shows colors.
+    pub color: bool = false
+    /// Whether text on it can be erased again.
+    pub live: bool = false
+}
+
+fn Terminal.paint(t: Terminal, text: str, style: str) -> str { anchor.cli.page.paint(text, style, t.color) }
+
+fn write(text: str) needs { std.sys.Stdio } {
+    // Nobody is left to tell if this fails.
+    let _ = std.sys.Stdio.write_out_or_broken_pipe(std.bytes.of_str(text)) catch { std.sys.IoError { .. } => false }
+}
+
+/// Prints the parts with an empty line between them.
+fn say(parts: Vec<str>) needs { std.sys.Stdio } { write("${std.text.join(parts, "\n\n")}\n") }
+
+/// Shows what's going on until `rest` is called.
+fn Terminal.busy(t: Terminal, text: str) needs { std.sys.Stdio } { if t.live { write("\r\u{1b}[2K$text") } }
+
+fn Terminal.rest(t: Terminal) needs { std.sys.Stdio } { if t.live { write("\r\u{1b}[2K") } }
+
+fn Terminal.good(t: Terminal, text: str) -> str { "${t.paint("✅", anchor.cli.page.GREEN)} $text" }
+
+fn Terminal.bad(t: Terminal, text: str) -> str { "${t.paint("❌", anchor.cli.page.RED)} $text" }
+
+fn Terminal.note(t: Terminal, text: str) -> str { "${t.paint("ℹ️", anchor.cli.page.BLUE)} $text" }
+
+fn Terminal.dim(t: Terminal, text: str) -> str { t.paint(text, anchor.cli.page.DIM) }
+
+/// The next line the user types, or nothing at the end of the input.
+fn answer(question: str) -> Option<str> needs { std.sys.Stdio } {
+    write(question)
+    let line = std.bytes.Bytes.new()
+    while true {
+        // One byte at a time, to leave what comes after the line for the next question.
+        let n = std.sys.Stdio.read_in_max(mut line, 1) catch { std.sys.IoError { .. } => 0 }
+        if n == 0 { if line.len() == 0 { write("\n"); return .None } else { break } }
+        if line.view_of()[line.len() - 1] == '\n' { break }
+    }
+    .Some(anchor.text.trim(std.text.from_utf8_lossy(line.view_of())))
+}
+
+/// Has the user pick one of `anchors`.
+fn Terminal.pick(t: Terminal, title: str, anchors: [anchor.model.Anchor]) -> Option<str> needs { Needs } {
+    let lines: Vec<str> = []
+    for i in 0..anchors.len() {
+        let a = anchors[i]
+        lines.push("  ${i + 1}. ${a.name} (${a.windows.len()} windows, ${anchor.dates.Dates.text(a.timestamp, anchor.dates.BOTH)})")
+    }
+    say([t.paint(title, anchor.cli.page.BOLD), std.text.join(lines, "\n")])
+    write("\n")
+    while true {
+        let .Some(typed) = answer("Type a number from 1 to ${anchors.len()}: ") else { return .None }
+        for i in 0..anchors.len() { if typed == "${i + 1}" { return .Some(anchors[i].name.clone()) } }
+    }
+    .None
+}
+
+fn Terminal.save(t: Terminal, setup: anchor.host.Setup, name: str, dry_run: bool, verbose: bool) -> u8 needs { Needs } fails { anchor.Problem } {
+    t.busy("Getting current windows...")
+    let layout = anchor.capture.to_save(setup) catch { anchor.Problem { message } => {
+        if !message.contains("Accessibility permission is required") { fail anchor.Problem { message } }
+        t.rest()
+        say([t.bad("Unable to save layout without accessibility permissions."), t.dim("Run 'anchor permissions' to grant permissions.")])
+        return 1
+    } }
+    let (a, exists) = anchor.anchors.merge(setup, name, layout)?
+    if dry_run {
+        t.rest()
+        say([t.note("Dry run mode - no changes will be applied."), anchor.cli.page.details(a, t.color)])
+        return 0
+    }
+    t.busy("Saving layout...")
+    let saved = anchor.anchors.write(setup, a.clone())?
+    t.rest()
+    let parts: Vec<str> = [t.good("Layout ${if exists { "updated" } else { "saved" }}!")]
+    if verbose {
+        parts.push(t.dim("ID: ${anchor.text.slugify(saved.name)} | Monitors: ${saved.monitors.len()} | Windows: ${saved.windows.len()} | Hash: ${anchor.monitors.hash(saved.monitors)}"))
+    }
+    parts.push(anchor.cli.page.details(saved, t.color))
+    say(parts)
+    0
+}
+
+fn Terminal.list(t: Terminal, setup: anchor.host.Setup, name: str, all: bool) -> u8 needs { Needs } fails { anchor.Problem } {
+    t.busy("Loading anchors...")
+    let page = if !name.is_empty() {
+        anchor.cli.page.details(anchor.anchors.get(setup, name)?, t.color)
+    } else if all {
+        anchor.cli.page.anchors(anchor.anchors.all(setup)?, t.color)
+    } else {
+        let monitors = anchor.capture.monitors()?
+        anchor.cli.page.anchors([a.clone() for a in anchor.anchors.all(setup)? if anchor.monitors.matches(a.monitors, monitors)], t.color)
+    }
+    t.rest()
+    say([page])
+    0
+}
+
+/// The anchors for the displays connected now, or else those with as many displays.
+fn candidates(setup: anchor.host.Setup) -> Vec<anchor.model.Anchor> needs { Needs } fails { anchor.Problem } {
+    let monitors = anchor.capture.monitors()?
+    let all = anchor.anchors.all(setup)?
+    let exact: Vec<anchor.model.Anchor> = [a.clone() for a in all if anchor.monitors.matches(a.monitors, monitors)]
+    if !exact.is_empty() { return exact }
+    [a.clone() for a in all if a.monitors.len() == monitors.len()]
+}
+
+fn Terminal.restore(t: Terminal, setup: anchor.host.Setup, name: str, dry_run: bool, verbose: bool) -> u8 needs { Needs } fails { anchor.Problem } {
+    t.busy("Checking permissions...")
+    if !anchor.permissions.granted()? {
+        t.rest()
+        say([t.bad("Cannot restore anchor without accessibility permissions."), t.dim("Please grant permissions and try again.")])
+        return 1
+    }
+    let chosen = name.clone()
+    if name.is_empty() {
+        t.busy("Finding anchors for current monitor configuration...")
+        let found = candidates(setup)?
+        t.rest()
+        if found.is_empty() {
+            say([t.bad("No saved anchors found for the current monitor configuration."), t.dim("Use 'anchor save' to save the layout for your current monitor configuration.")])
+            return 1
+        }
+        if found.len() == 1 { chosen = found[0].name.clone() } else {
+            chosen = t.pick("Select an anchor to restore:", found) ?? fail anchor.Problem { message: "No anchor was selected" }
+        }
+    }
+    if dry_run {
+        let a = anchor.anchors.get(setup, chosen)?
+        t.rest()
+        say([t.note("Dry run mode - no changes will be applied."), anchor.cli.page.details(a, t.color)])
+        return 0
+    }
+    t.busy("Restoring anchor...")
+    let (a, adjusted) = anchor.anchors.restore(setup, chosen, .None)?
+    t.rest()
+    let parts: Vec<str> = [t.good("Anchor restored: ${a.name}")]
+    if !adjusted.is_empty() { parts.push(t.dim("${anchor.model.count(adjusted.len(), "window")} ${if adjusted.len() == 1 { "was" } else { "were" }} adjusted to fit app size constraints.")) }
+    if verbose { parts.push(anchor.cli.page.details(a, t.color)) }
+    say(parts)
+    0
+}
+
+fn Terminal.remove(t: Terminal, setup: anchor.host.Setup, name: str, force: bool) -> u8 needs { Needs } fails { anchor.Problem } {
+    let chosen = name.clone()
+    if name.is_empty() {
+        t.busy("Loading anchors...")
+        let all = anchor.anchors.all(setup)?
+        t.rest()
+        if all.is_empty() {
+            say([t.note("No saved anchors found.")])
+            return 1
+        }
+        chosen = t.pick("Select an anchor to remove:", all) ?? fail anchor.Problem { message: "No anchor was selected" }
+    }
+    if !force {
+        say(["Are you sure you want to remove anchor ${t.paint(chosen, anchor.cli.page.YELLOW)}?"])
+        let typed = answer("\nType y to confirm, n to cancel: ") ?? ""
+        if !(typed is "y" | "Y" | "yes" | "Yes" | "YES") {
+            say([t.note("Operation cancelled.")])
+            return 0
+        }
+    }
+    t.busy("Removing anchor: $chosen")
+    anchor.anchors.remove(setup, chosen)?
+    t.rest()
+    say([t.good("Anchor removed: $chosen")])
+    0
+}
+
+fn Terminal.permissions(t: Terminal, setup: anchor.host.Setup, check: bool) -> u8 needs { Needs } fails { anchor.Problem } {
+    t.busy("Checking accessibility permissions...")
+    let granted = anchor.permissions.granted()?
+    t.rest()
+    if granted {
+        say([t.good("Accessibility permissions are granted!")])
+        return 0
+    }
+    if check {
+        say([t.bad("Accessibility permissions are NOT granted."), t.dim("Run 'anchor permissions' to grant permissions.")])
+        return 1
+    }
+    say(["${t.paint("⚠️", anchor.cli.page.YELLOW)} Accessibility Permissions Required", anchor.permissions.instructions(setup.app), ""])
+    anchor.permissions.open_settings() catch { anchor.Problem { .. } => {
+        say([t.bad("Could not open System Settings automatically."), t.dim("Please open it manually and navigate to Privacy & Security > Accessibility")])
+        return 1
+    } }
+    say([
+        t.good("System Settings opened.")
+        "Please grant permissions and try again.\n"
+        "${t.paint("After granting permissions:", anchor.cli.page.BOLD)}\n${t.dim(" 1. You may need to restart your terminal")}\n${t.dim(" 2. Run 'anchor permissions --check' to verify")}"
+    ])
+    0
+}
+
+/// Runs the command that `args` ask for and gives back the exit code. `setup.app` is the terminal,
+/// which is what needs the permission.
+pub fn run(args: [str], setup: anchor.host.Setup, t: Terminal) -> u8 needs { Needs } {
+    let (command, name, flags) = match anchor.cli.command.read(args) {
+        .Show { text } => {
+            write(text)
+            return 0
+        }
+        .Refuse { text } => {
+            std.sys.Stdio.eprintln(anchor.text.trim(text))
+            return 1
+        }
+        .Run { command, name, flags } => (command, name, flags)
+    }
+    let first = !flags.is_empty()
+    let (dry_run, verbose) = (flags.contains("--dry-run"), flags.contains("--verbose"))
+    try {
+        match command {
+            "save" => t.save(setup, name, dry_run, verbose)?
+            "list" => t.list(setup, name, first)?
+            "restore" => t.restore(setup, name, dry_run, verbose)?
+            "remove" => t.remove(setup, name, first)?
+            _ => t.permissions(setup, first)?
+        }
+    } catch { anchor.Problem { message } => {
+        t.rest()
+        let what = match command {
+            "save" => "save layout"
+            "list" => "list anchors"
+            "restore" => "restore anchor"
+            "remove" => "remove anchor"
+            _ => "check permissions"
+        }
+        say([t.bad("Failed to $what: $message")])
+        1
+    } }
+}
+
+pub fn main() -> u8 {
+    provide {
+        std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio
+        std.sys.Clock.Live, std.sys.Random.Live
+        anchor.ax.Ax.Live, anchor.dates.Dates.Live
+    } {
+        let live = std.sys.Stdio.is_tty(1)
+        let color = live && (std.sys.Env.var("NO_COLOR") ?? "").is_empty()
+        run(std.os.args(), anchor.host.setup(anchor.host.terminal()), Terminal { color, live })
+    }
+}

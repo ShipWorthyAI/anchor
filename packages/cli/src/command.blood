@@ -1,0 +1,145 @@
+/// What the user can type: the commands with their options, and the help about them.
+namespace anchor.cli.command
+
+/// An option without a value.
+pub struct Flag { pub long: str, pub short: str = "", pub about: str }
+
+pub struct Command {
+    pub name: str
+    pub about: str
+    /// What the name after the command is for, or empty if it takes none.
+    pub name_about: str = ""
+    pub flags: Vec<Flag> = []
+}
+
+/// What the arguments ask for.
+@derive(Eq)
+pub enum Order {
+    Run { command: str, name: str, flags: Vec<str> }
+    /// Help, or the version.
+    Show { text: str }
+    /// The arguments make no sense, and `text` says why.
+    Refuse { text: str }
+}
+
+pub fn all() -> Vec<Command> {
+    [
+        Command {
+            name: "save"
+            about: "Save the current app window positions"
+            name_about: "Optional name for the layout (auto-generated if omitted)"
+            flags: [Flag { long: "--dry-run", about: "Show what would be saved without applying changes" }, Flag { long: "--verbose", about: "Show verbose output" }]
+        }
+        Command {
+            name: "list"
+            about: "List saved window anchors"
+            name_about: "anchor name to show detailed view"
+            flags: [Flag { long: "--all", about: "List all anchors regardless of monitor configuration" }]
+        }
+        Command {
+            name: "restore"
+            about: "Restore a saved anchor"
+            name_about: "Name of the anchor to restore (optional)"
+            flags: [Flag { long: "--dry-run", about: "Show what would be restored without applying changes" }, Flag { long: "--verbose", about: "Show verbose output" }]
+        }
+        Command {
+            name: "remove"
+            about: "Remove a saved window anchor"
+            name_about: "Name of the anchor to remove (optional)"
+            flags: [Flag { long: "--force", short: "-f", about: "Skip confirmation prompt" }]
+        }
+        Command {
+            name: "permissions"
+            about: "Check and grant accessibility permissions"
+            flags: [Flag { long: "--check", about: "Check if permissions are granted without prompting" }]
+        }
+    ]
+}
+
+/// A titled list with its right column lined up.
+fn section(title: str, rows: [(str, str)]) -> str {
+    let widest: u64 = 0
+    for (left, _) in rows { widest = std.num.max(widest, left.len()) }
+    "\n$title:\n${std.text.join(["  $left${std.text.repeat(" ", widest - left.len())}  $about\n" for (left, about) in rows], "")}"
+}
+
+fn usage(c: Command) -> str { "${c.name} [options]${if c.name_about.is_empty() { "" } else { " [name]" }}" }
+
+/// The help about everything.
+pub fn help() -> str {
+    let rows: Vec<(str, str)> = [(usage(c), c.about.clone()) for c in all()]
+    rows.push(("help [command]", "display help for command"))
+    let options: [(str, str); 2] = [("-V, --version", "output the version number"), ("-h, --help", "display help for command")]
+    // Both lists share the width of the wider one.
+    let wide: Vec<(str, str)> = [("$left${std.text.repeat(" ", 24 - left.len())}", about.clone()) for (left, about) in options]
+    "Usage: anchor [options] [command]\n\n⚓️ Anchor your app window positions\n${section("Options", wide)}${section("Commands", rows)}"
+}
+
+pub fn help_for(c: Command) -> str {
+    let flags: Vec<(str, str)> = [(if f.short.is_empty() { f.long.clone() } else { "${f.short}, ${f.long}" }, f.about.clone()) for f in c.flags]
+    flags.push(("-h, --help", "display help for command"))
+    let widest: u64 = 0
+    for (left, _) in flags { widest = std.num.max(widest, left.len()) }
+    let name = if c.name_about.is_empty() { "" } else { section("Arguments", [("name${std.text.repeat(" ", widest - 4)}", c.name_about.clone())]) }
+    "Usage: anchor ${usage(c)}\n\n${c.about}\n$name${section("Options", flags)}"
+}
+
+fn find(name: str) -> Option<Command> {
+    for c in all() { if c.name == name { return .Some(c.clone()) } }
+    .None
+}
+
+fn is_option(arg: str) -> bool { arg.len() > 1 && arg.starts_with("-") }
+
+pub fn read(args: [str]) -> Order {
+    let help_wanted = false
+    for a in args {
+        if a == "--" { break }
+        if a == "-V" || a == "--version" { return .Show { text: "${anchor.VERSION}\n" } }
+        if a == "-h" || a == "--help" { help_wanted = true }
+    }
+    if args.is_empty() { return .Refuse { text: help() } }
+    let first = args[0]
+    if first == "help" && args.len() > 1 && !help_wanted {
+        return if find(args[1]) is .Some(c) { .Show { text: help_for(c) } } else { .Refuse { text: help() } }
+    }
+    if find(first) is .Some(c) { return if help_wanted { .Show { text: help_for(c) } } else { read_command(c, args[1..args.len()]) } }
+    if help_wanted || first == "help" { return .Show { text: help() } }
+    .Refuse { text: if is_option(first) { "error: unknown option '$first'\n" } else { "error: unknown command '$first'\n" } }
+}
+
+/// The long name of the option `name` of `c`.
+fn named(c: Command, name: str) -> Option<str> {
+    for f in c.flags { if name == f.long || name == f.short { return .Some(f.long.clone()) } }
+    .None
+}
+
+/// Reads what comes after the name of the command `c`.
+fn read_command(c: Command, args: [str]) -> Order {
+    let names: Vec<str> = []
+    let flags: Vec<str> = []
+    let only_names = false
+    for arg in args {
+        if only_names || !is_option(arg) {
+            names.push(arg.clone())
+            continue
+        }
+        if arg == "--" {
+            only_names = true
+            continue
+        }
+        // Short options can share a dash.
+        let a = arg.clone()
+        while a.len() > 2 && named(c, a[0..2]) is .Some(f) {
+            flags.push(f)
+            a = "-${a[2..a.len()]}"
+        }
+        if a == "-h" { return .Show { text: help_for(c) } }
+        flags.push(named(c, a) ?? return .Refuse { text: "error: unknown option '$a'\n" })
+    }
+    let most: u64 = if c.name_about.is_empty() { 0 } else { 1 }
+    if names.len() > most {
+        return .Refuse { text: "error: too many arguments for '${c.name}'. Expected ${anchor.model.count(most, "argument")} but got ${names.len()}: ${std.text.join(names, ", ")}.\n" }
+    }
+    .Run { command: c.name.clone(), name: if names.is_empty() { "" } else { names[0].clone() }, flags }
+}
