@@ -6,4 +6,4 @@ namespace anchor
 pub struct Problem { pub message: str }
 
 /// The version in `package.blood`, which a test compares.
-pub const VERSION: str = "0.2.2"
+pub const VERSION: str = "0.3.0"
