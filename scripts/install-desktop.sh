@@ -12,33 +12,24 @@ fi
 installed_app="$install_dir/Anchor.app"
 
 require_stopped() {
-  if pgrep -x 'anchor-desktop|anchor-server' >/dev/null; then
+  if pgrep -x anchor-desktop >/dev/null; then
     echo "Quit Anchor (including any development instance) before installing." >&2
     exit 1
   fi
 }
 
 verify_signature() {
-  local app_path="$1"
-  if [[ "$verify_codesign" == true ]]; then
-    codesign --verify --deep --strict "$app_path"
-  fi
+  codesign --verify --deep --strict "$1"
 }
 
 require_stopped
 cd "$repo_root"
-# Keep both the build and cleanup confined to this checkout.
-CARGO_TARGET_DIR="$target_dir" bun run build --filter=anchor-desktop
+mise run build-desktop-app
 if [[ ! -d "$source_app" ]]; then
   echo "Expected built app bundle at $source_app" >&2
   exit 1
 fi
 
-verify_codesign=true
-if [[ -z "${APPLE_SIGNING_IDENTITY:-}" && ! -d "$source_app/Contents/_CodeSignature" ]]; then
-  verify_codesign=false
-  echo "Note: $source_app is unsigned (APPLE_SIGNING_IDENTITY is not set); skipping codesign verification." >&2
-fi
 verify_signature "$source_app"
 
 # Stage on the destination filesystem so replacement uses renames. Keep any
@@ -100,5 +91,5 @@ verify_signature "$installed_app"
 committed=true
 
 # Only discard build artifacts after a successful, verified installation.
-cargo clean --target-dir "$target_dir"
-echo "Installed $installed_app and removed the Rust build cache."
+rm -rf "$target_dir"
+echo "Installed $installed_app and removed the build output."
