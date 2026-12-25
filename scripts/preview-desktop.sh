@@ -4,7 +4,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 previews="target/previews"
-rm -rf "$previews"
+# scripts/check-desktop.sh puts a picture there too, so what's in it stays.
 mkdir -p "$previews"
 blood build anchor.desktop.preview.main -o "$previews/preview"
 
