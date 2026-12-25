@@ -22,7 +22,8 @@ run = "target/release/bundle/macos/Anchor.app/Contents/MacOS/anchor-desktop"
 
 [tasks.build]
 description = "Build the desktop app, its DMG and the command line archive"
-depends = ["build-cli", "build-desktop"]
+# One after the other: Blood stops a build when another one starts in the same workspace.
+run = [{ task = "build-cli" }, { task = "build-desktop" }]
 
 [tasks.build-cli]
 description = "Build the anchor command and pack it for a release"
