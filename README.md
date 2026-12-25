@@ -59,7 +59,13 @@ Or declare them in `~/.config/mise/config.toml` and run `mise bootstrap packages
 
 ### Packslip (CLI)
 
-Install the CLI with a signed keyless Sigstore bundle and GitHub build provenance via [Packslip](https://packslip.dev):
+Releases of the CLI carry a signed keyless Sigstore bundle and GitHub build provenance via [Packslip](https://packslip.dev). Install it with [mise](https://mise.jdx.dev/dev-tools/backends/packslip.html), which verifies the signature and the download:
+
+```bash
+mise use -g packslip:ShipWorthyAI/anchor
+```
+
+Or with the `packslip` command:
 
 ```bash
 packslip install github.com/ShipWorthyAI/anchor --pin ps1_olamsypkg57ghog7slrrmqou3y

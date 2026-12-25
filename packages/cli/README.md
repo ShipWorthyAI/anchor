@@ -30,6 +30,14 @@ mise bootstrap packages use -g brew:shipworthyai/tap/anchor
 
 ### Packslip
 
+With [mise](https://mise.jdx.dev/dev-tools/backends/packslip.html), which verifies the release's signature and the download:
+
+```bash
+mise use -g packslip:ShipWorthyAI/anchor
+```
+
+Or with the [`packslip`](https://packslip.dev) command:
+
 ```bash
 packslip install github.com/ShipWorthyAI/anchor --pin ps1_olamsypkg57ghog7slrrmqou3y
 ```
