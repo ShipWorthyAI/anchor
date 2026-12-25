@@ -76,7 +76,7 @@ To see the app's screens without a Mac or without clicking through them, draw th
 mise run preview-desktop
 ```
 
-On Linux, first set up `wgpu-native` the way Blood's [`ui` README](https://github.com/anomalyco/blood/blob/v0.0.22/pkg/ui/README.md) describes.
+On Linux, first set up `wgpu-native` the way Blood's [`ui` README](https://github.com/anomalyco/blood/blob/v0.0.23/pkg/ui/README.md) describes.
 
 ## Available Tasks
 
@@ -93,7 +93,7 @@ Run all of them from the repository root:
 | `mise run check-desktop` | Run the built app and command with a temporary home folder |
 | `mise run preview-desktop` | Draw the app's screens to `target/previews` |
 | `mise run install-desktop` | Build the app and install it in `/Applications` |
-| `mise run clean` | Remove the build output and Blood's cache |
+| `mise run clean` | Remove the build output |
 
 ## Testing
 
@@ -216,7 +216,7 @@ This builds the desktop app and installs it into `/Applications/Anchor.app`, the
 
 The installer refuses to replace a running Anchor instance, stages and verifies the bundle before replacing it, and restores the previous app if final verification fails. Build or installation failures keep the build output for troubleshooting. Avoid running development builds or checks concurrently with installation.
 
-Blood keeps its packages and build cache in `.blood`. `mise run clean` removes that too.
+Blood keeps its packages and build cache outside the checkout, in `~/.cache/blood`. All your Blood projects share that folder, so `mise run clean` leaves it alone.
 
 ## Troubleshooting
 
@@ -226,7 +226,7 @@ See [macOS Permissions](#macos-permissions) above.
 
 ### Build failures in the desktop app
 
-Make sure Xcode Command Line Tools 16.3 or later are selected (`xcrun clang --version`), then run `mise run clean` and build again.
+Make sure Xcode Command Line Tools 27 or later are selected (`xcrun clang --version`), then run `mise run clean` and build again.
 
 ### Blood version mismatch
 

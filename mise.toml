@@ -1,5 +1,5 @@
 [tools]
-"github:anomalyco/blood" = { version = "0.0.22", os = ["linux", "macos/arm64"] }
+"github:anomalyco/blood" = { version = "0.0.23", os = ["linux", "macos/arm64"] }
 hk = "2.14.0"
 jactionlint = "2.6.0"
 pkl = "0.33.1"
@@ -64,4 +64,4 @@ install-desktop = { description = "Build and install the desktop app, then remov
 check = { description = "Check types, linting and formatting", run = "hk check --all" }
 fix = { description = "Fix linting and formatting", run = "hk fix --all" }
 test = { description = "Run all tests", run = "blood test" }
-clean = { description = "Remove the build output and Blood's cache", run = "rm -rf target .blood" }
+clean = { description = "Remove the build output", run = "rm -rf target" }
