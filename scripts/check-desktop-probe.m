@@ -53,6 +53,9 @@ static NSStatusItem *make_and_watch(NSStatusBar *bar, SEL name, CGFloat length) 
 }
 
 __attribute__((constructor)) static void start(void) {
+  // The programs the app runs mustn't load this. With System Integrity Protection off, as on GitHub's
+  // runners, Apple's own would try, and stop because this isn't built for arm64e.
+  unsetenv("DYLD_INSERT_LIBRARIES");
   Method method = class_getInstanceMethod(NSStatusBar.class, @selector(statusItemWithLength:));
   make_item = (typeof(make_item))method_setImplementation(method, (IMP)make_and_watch);
 }
