@@ -3,7 +3,7 @@
 /// `version` is the version of all of Anchor: a merge that raises it makes a release.
 Package {
     name: "anchor"
-    version: "0.2.2"
+    version: "0.3.0"
     src: "src"
     ffi: Ffi {
         symbols: [

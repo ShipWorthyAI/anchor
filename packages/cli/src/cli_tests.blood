@@ -60,12 +60,13 @@ fn differ(mut wrong: Vec<str>, label: str, new: str, old: str) {
     if new != old { wrong.push("$label: expected\n$old\nbut got\n$new") }
 }
 
-/// What the command printed then, with the names that the permission has now.
+/// What the command printed then, with its version and the names of the permission as they are now.
 fn renamed(old: str) -> str {
     old.replace("Accessibility permissions are", "Permissions are")
         .replace("accessibility permissions", "permissions")
         .replace("Enable Anchor in System Settings > Privacy & Security > Accessibility", anchor.permissions.FIX)
         .replace("Privacy & Security > Accessibility", anchor.permissions.PAGE)
+        .replace("0.2.2\n", "${anchor.VERSION}\n")
 }
 
 test "every command prints and does what it did before" {
