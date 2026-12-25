@@ -41,3 +41,35 @@ jobs:
 
       - name: Build desktop frontend and backend
         run: bun run --cwd apps/desktop build.frontend && bun run --cwd apps/desktop build.backend
+
+  desktop:
+    name: Desktop app
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Setup
+        uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Build and verify Anchor.app
+        shell: bash
+        env:
+          APPLE_SIGNING_IDENTITY: "-" # Ad-hoc. The release workflow signs, notarizes, and builds the DMG.
+        run: |
+          set -euo pipefail
+          bun run build --filter="@shipworthy/anchor"
+          bun run --cwd apps/desktop build --bundles app
+
+          app_path="target/release/bundle/macos/Anchor.app"
+          for binary in anchor-desktop anchor-server; do
+            if [[ ! -x "$app_path/Contents/MacOS/$binary" ]]; then
+              echo "::error::Expected executable at ${app_path}/Contents/MacOS/${binary}"
+              exit 1
+            fi
+          done
+          codesign --verify --deep --strict --verbose=2 "$app_path"
