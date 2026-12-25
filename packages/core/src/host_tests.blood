@@ -29,10 +29,10 @@ test "the permission comes from the process itself" {
 test "System Settings opens at the closest page there is" {
     provide { anchor.fakes.Fakes } {
         assert anchor.fakes.problem(try anchor.permissions.open_settings()) == "no answer for this command"
-        assert anchor.fakes.Mac.ran().len() == 4
-        anchor.fakes.say("com.apple.preference.security", "")
+        assert anchor.fakes.Mac.ran().len() == 2
+        anchor.fakes.say("com.apple.preference.security?Privacy_Accessibility", "")
         anchor.permissions.open_settings()?
-        assert anchor.fakes.Mac.ran().len() == 6
+        assert anchor.fakes.Mac.ran().len() == 3
     }
 }
 
@@ -44,8 +44,8 @@ test "terminals go by the name in System Settings" {
             assert anchor.host.terminal() == name
         }
         let how = anchor.permissions.instructions("Visual Studio Code")
-        assert how.contains("Find \"Visual Studio Code\" in the list") && how.contains("Anchor needs accessibility permissions")
-        assert how.contains("System Preferences > Privacy & Security > Accessibility") && !how.contains("@")
+        assert how.contains("Allow \"Visual Studio Code\" to control all apps") && !how.contains("@")
+        assert how.contains("System Settings > Privacy & Security > System & App Protection Override\n")
     }
 }
 

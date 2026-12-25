@@ -1,5 +1,12 @@
-/// The Accessibility permission, without which other apps' windows can't be read or moved.
+/// The permission to control other apps, without which their windows can't be read or moved. macOS's
+/// APIs call it Accessibility. System Settings did too, until macOS 27.
 namespace anchor.permissions
+
+/// Where System Settings has it since macOS 27.3. From 27.0 on it was Device Control and Data Access.
+pub const PAGE: str = "Privacy & Security > System & App Protection Override"
+
+/// What the user has to do about it in the app.
+pub const FIX: str = "Allow Anchor to control all apps in System Settings > $PAGE"
 
 /// Whether an error is macOS refusing access, rather than something else going wrong.
 pub fn refused(message: str) -> bool { message.contains("assistive access") || message.contains("not allowed") }
@@ -13,18 +20,23 @@ priv fn ask(script: str) -> bool needs { std.sys.Process } fails { anchor.Proble
     said == "true"
 }
 
-pub fn granted() -> bool needs { std.sys.Process } fails { anchor.Problem } { ask(anchor.script.TRUSTED)? }
+/// Whether this app may read and move the windows of every app. Since macOS 27.3, users can allow
+/// that for some apps only. Anchor would then take the windows of the others for closed ones and
+/// leave them out without a word, so that isn't enough.
+pub fn granted() -> bool needs { anchor.ax.Ax, std.sys.Process } fails { anchor.Problem } {
+    ask(anchor.script.TRUSTED)? && anchor.ax.Ax.all_apps() != 0
+}
 
 /// Has macOS ask the user, if this app doesn't have the permission.
 pub fn prompt() -> bool needs { std.sys.Process } fails { anchor.Problem } { ask(anchor.script.PROMPT)? }
 
-/// Opens the Accessibility page of System Settings, or as close to it as this macOS gets.
+/// Opens the permission's page in System Settings, or System Settings if that fails.
 pub fn open_settings() needs { std.sys.Process } fails { anchor.Problem } {
-    let tries: [Vec<str>; 4] = [
-        ["x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility"]
+    let tries: [Vec<str>; 2] = [
+        // `open` succeeds for pages that don't exist too. This one works on macOS 27.3, where the
+        // page has another name.
         ["x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"]
         ["-a", "System Settings"]
-        ["-a", "System Preferences"]
     ]
     let last: str = ""
     for args in tries {
@@ -39,20 +51,15 @@ pub fn open_settings() needs { std.sys.Process } fails { anchor.Problem } {
 
 /// How to grant the permission to `app`.
 pub fn instructions(app: str) -> str {
-    r#"Anchor needs accessibility permissions to manage window positions.
+    r#"Anchor needs permission to control other apps to manage window positions.
 
-To grant permissions:
-1. Open System Preferences > Privacy & Security > Accessibility
-2. Click the lock icon to make changes (if locked)
-3. Find "@" in the list
-4. Check the checkbox next to "@"
-5. You may need to restart @ after granting permissions
-
-Note: If you don't see "@" in the list:
-- Click the "+" button
-- Navigate to Applications and select @
-- Or navigate to /usr/bin and select the terminal executable
+To grant it:
+1. Open System Settings > @page@
+   (before macOS 27.3: Privacy & Security > Device Control and Data Access)
+2. If "@app@" isn't in the list, click the "+" button and select it in Applications
+3. Allow "@app@" to control all apps, not only some
+4. You may need to restart @app@ afterwards
 
 For VS Code integrated terminal users:
-- You may need to grant permissions to "Visual Studio Code" or "Code Helper""#.replace("@", app)
+- You may need to allow "Visual Studio Code" or "Code Helper""#.replace("@page@", PAGE).replace("@app@", app)
 }

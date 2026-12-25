@@ -1,5 +1,5 @@
 // Reads and moves windows through macOS's Accessibility API, for apps that System Events can't
-// address. Anchor needs the Accessibility permission for all but anchor_ax_owners.
+// address. All but anchor_ax_owners and anchor_ax_all_apps need the permission.
 //
 // Any thread may call these. They run one at a time.
 #pragma once
@@ -16,6 +16,10 @@ typedef struct {
   int32_t minimized;
   int32_t fullscreen;
 } anchor_ax_window;
+
+/// 0 if the user allowed this process to control some apps but not all, which macOS 27.3 made
+/// possible. Without any permission it can be either.
+int32_t anchor_ax_all_apps(void);
 
 /// The process IDs that own window server windows under the app name `name`, up to `capacity`.
 int32_t anchor_ax_owners(const uint8_t *name, size_t name_len, int32_t *pids, size_t capacity);

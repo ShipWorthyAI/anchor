@@ -37,10 +37,10 @@ Anchor is designed to operate entirely locally on your Mac with no telemetry, an
 - Saved window layouts ("anchors") are stored locally as JSON files in `~/.anchor/anchors`.
 - Anchor never transmits layouts, window titles, application names, monitor metadata, or diagnostic logs to ShipWorthyAI or any third-party service.
 
-### macOS Accessibility Permission
+### Permission to control other apps
 
 - Anchor uses macOS Accessibility APIs and System Events (AppleScript) solely to inspect open windows (application name, window title, position, size, and display association) and move or resize windows when you save, list, or restore an anchor.
-- Accessibility access is managed by macOS under **System Settings > Privacy & Security > Accessibility** and can be revoked at any time.
+- That access is managed by macOS under **System Settings > Privacy & Security > System & App Protection Override** and can be revoked at any time.
 
 ### Optional Location Services
 

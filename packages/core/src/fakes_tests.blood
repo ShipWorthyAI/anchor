@@ -82,8 +82,20 @@ pub fn refuse(when: str, err: str) needs { Mac } { Mac.answer(Answer { when: whe
 
 pub fn setup() -> anchor.host.Setup { anchor.host.Setup { home: "/" } }
 
+/// A Mac whose user allowed Anchor to control some apps but not all.
+pub layer SomeApps: anchor.ax.Ax {
+    fn all_apps() -> i32 { 0 }
+    fn owners(_app: [u8], mut _pids: [i32]) -> i32 { 0 }
+    fn open(_pid: i32, mut _count: i32) -> u64 { 0 }
+    fn read(_app: u64, _index: i32, mut _window: anchor.ax.Seen, mut _title: [u8]) -> i32 { -1 }
+    fn set(_app: u64, _index: i32, _what: i32, _first: f64, _second: f64) -> i32 { -1 }
+    fn can_resize(_app: u64, _index: i32) -> i32 { 0 }
+    fn close(_app: u64) {}
+}
+
 /// Accessibility without any windows.
 pub layer NoWindows: anchor.ax.Ax {
+    fn all_apps() -> i32 { 1 }
     fn owners(_app: [u8], mut _pids: [i32]) -> i32 { 0 }
     fn open(_pid: i32, mut count: i32) -> u64 {
         count = 0

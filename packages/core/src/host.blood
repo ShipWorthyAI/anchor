@@ -29,7 +29,7 @@ pub bundle Needs = { anchor.ax.Ax, std.sys.Clock, std.sys.Fs, std.sys.Process, s
 pub struct Setup {
     /// The user's home directory.
     pub home: str
-    /// The app that needs the Accessibility permission: Anchor, or the terminal the command runs in.
+    /// The app that needs the permission to control others: Anchor, or the terminal the command runs in.
     pub app: str = "Anchor"
     /// Whether restores write to `~/.anchor/logs/restore.jsonl`.
     pub log: bool = true

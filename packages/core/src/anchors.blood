@@ -83,7 +83,7 @@ pub fn apps(setup: anchor.host.Setup) -> Vec<str> needs { anchor.host.Needs } fa
 /// The displays connected and the windows open now.
 pub fn current(setup: anchor.host.Setup) -> anchor.model.Layout needs { anchor.host.Needs } fails { anchor.Problem } {
     if !anchor.permissions.granted()? {
-        fail anchor.Problem { message: "Accessibility permission is required to read current windows." }
+        fail anchor.Problem { message: "Permission to control other apps is required to read current windows." }
     }
     anchor.capture.layout(setup)?
 }
@@ -249,7 +249,7 @@ pub fn restore(setup: anchor.host.Setup, name: str, only: Option<Pair>) -> (anch
     if !anchor.permissions.granted()? {
         anchor.permissions.open_settings()?
         fail anchor.Problem {
-            message: "Accessibility permission is required to restore window layouts. Enable Anchor in System Settings > Privacy & Security > Accessibility, then try again."
+            message: "Permission to control other apps is required to restore window layouts. ${anchor.permissions.FIX}, then try again."
         }
     }
     let a = get(setup, name)?

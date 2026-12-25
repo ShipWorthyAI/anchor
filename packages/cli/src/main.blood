@@ -67,9 +67,9 @@ fn Terminal.pick(t: Terminal, title: str, anchors: [anchor.model.Anchor]) -> Opt
 fn Terminal.save(t: Terminal, setup: anchor.host.Setup, name: str, dry_run: bool, verbose: bool) -> u8 needs { Needs } fails { anchor.Problem } {
     t.busy("Getting current windows...")
     let layout = anchor.capture.to_save(setup) catch { anchor.Problem { message } => {
-        if !message.contains("Accessibility permission is required") { fail anchor.Problem { message } }
+        if !message.contains("is required to save window layouts") { fail anchor.Problem { message } }
         t.rest()
-        say([t.bad("Unable to save layout without accessibility permissions."), t.dim("Run 'anchor permissions' to grant permissions.")])
+        say([t.bad("Unable to save layout without permissions."), t.dim("Run 'anchor permissions' to grant permissions.")])
         return 1
     } }
     let (a, exists) = anchor.anchors.merge(setup, name, layout)?
@@ -118,7 +118,7 @@ fn Terminal.restore(t: Terminal, setup: anchor.host.Setup, name: str, dry_run: b
     t.busy("Checking permissions...")
     if !anchor.permissions.granted()? {
         t.rest()
-        say([t.bad("Cannot restore anchor without accessibility permissions."), t.dim("Please grant permissions and try again.")])
+        say([t.bad("Cannot restore anchor without permissions."), t.dim("Please grant permissions and try again.")])
         return 1
     }
     let chosen = name.clone()
@@ -178,20 +178,20 @@ fn Terminal.remove(t: Terminal, setup: anchor.host.Setup, name: str, force: bool
 }
 
 fn Terminal.permissions(t: Terminal, setup: anchor.host.Setup, check: bool) -> u8 needs { Needs } fails { anchor.Problem } {
-    t.busy("Checking accessibility permissions...")
+    t.busy("Checking permissions...")
     let granted = anchor.permissions.granted()?
     t.rest()
     if granted {
-        say([t.good("Accessibility permissions are granted!")])
+        say([t.good("Permissions are granted!")])
         return 0
     }
     if check {
-        say([t.bad("Accessibility permissions are NOT granted."), t.dim("Run 'anchor permissions' to grant permissions.")])
+        say([t.bad("Permissions are NOT granted."), t.dim("Run 'anchor permissions' to grant permissions.")])
         return 1
     }
-    say(["${t.paint("⚠️", anchor.cli.page.YELLOW)} Accessibility Permissions Required", anchor.permissions.instructions(setup.app), ""])
+    say(["${t.paint("⚠️", anchor.cli.page.YELLOW)} Permissions Required", anchor.permissions.instructions(setup.app), ""])
     anchor.permissions.open_settings() catch { anchor.Problem { .. } => {
-        say([t.bad("Could not open System Settings automatically."), t.dim("Please open it manually and navigate to Privacy & Security > Accessibility")])
+        say([t.bad("Could not open System Settings automatically."), t.dim("Please open it manually and navigate to ${anchor.permissions.PAGE}")])
         return 1
     } }
     say([

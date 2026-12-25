@@ -124,10 +124,10 @@ priv fn anchors(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.stat
     if !failure.is_empty() { anchor.desktop.look.alert(mut v, "failure", "Unable to complete action", failure, p) }
     if s.permission.data == .Some(false) {
         anchor.desktop.look.card(mut v, "permission", p) { mut v =>
-            anchor.desktop.look.words(mut v, "title", "Accessibility needed", 16.0, ui.FACE_SEMIBOLD, p.text)
-            anchor.desktop.look.words(mut v, "about", "Enable Anchor in System Settings > Privacy & Security > Accessibility to save or restore windows.", 14.0, ui.FACE_REGULAR, p.muted)
+            anchor.desktop.look.words(mut v, "title", "Permission needed", 16.0, ui.FACE_SEMIBOLD, p.text)
+            anchor.desktop.look.words(mut v, "about", "${anchor.permissions.FIX} to save or restore windows.", 14.0, ui.FACE_REGULAR, p.muted)
             v.row("actions", ui.Box {}) { mut v =>
-                let press = anchor.desktop.look.Press { label: "Open Accessibility Settings", kind: .Primary, small: false, disabled: s.waits_for(.RequestPermission) }
+                let press = anchor.desktop.look.Press { label: "Open System Settings", kind: .Primary, small: false, disabled: s.waits_for(.RequestPermission) }
                 anchor.desktop.look.button(mut v, "open", press, p, .OpenPermissions)
             }
         }

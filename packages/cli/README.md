@@ -15,8 +15,8 @@ $ anchor <command> [options]
 
 ## Requirements
 
-- **macOS 15 or later on Apple Silicon**
-- **macOS Accessibility permission** for your terminal application (**System Settings** > **Privacy & Security** > **Accessibility**).
+- **macOS 27 or later on Apple Silicon**
+- **Permission to control all apps** for your terminal application (**System Settings** > **Privacy & Security** > **System & App Protection Override**).
 
 ## Install
 
@@ -54,13 +54,13 @@ anchor --help
 | `anchor list [name] [--all]` | List saved anchors matching connected monitors, or inspect a named anchor. `--all` lists all anchors regardless of monitors. |
 | `anchor restore [name] [--dry-run] [--verbose]` | Restore windows to a saved anchor (or pick one by number). `--dry-run` previews without moving windows; `--verbose` shows detailed output. |
 | `anchor remove [name] [-f, --force]` | Remove a saved anchor from disk. `-f` / `--force` skips the confirmation prompt. |
-| `anchor permissions [--check]` | Check macOS Accessibility permissions and open System Settings if missing. `--check` checks without opening System Settings. |
+| `anchor permissions [--check]` | Check the permission to control other apps and open System Settings if missing. `--check` checks without opening System Settings. |
 
 Run `anchor <command> --help` for full command usage.
 
 ### Exit Codes
 
-Commands exit with status `0` on success and a non-zero exit code on errors (such as missing Accessibility permissions, missing anchors, or failed restore operations), making `anchor` safe to use in shell scripts and automation.
+Commands exit with status `0` on success and a non-zero exit code on errors (such as missing permissions, missing anchors, or failed restore operations), making `anchor` safe to use in shell scripts and automation.
 
 ## Examples
 

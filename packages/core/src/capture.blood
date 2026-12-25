@@ -46,7 +46,7 @@ pub fn layout(setup: anchor.host.Setup) -> anchor.model.Layout needs { anchor.ax
     let open = windows(out[1]) catch { anchor.Problem { message } => {
         if anchor.permissions.refused(message) {
             fail anchor.Problem {
-                message: "Permission denied: Please grant ${setup.app} permission to control System Events in System Settings > Privacy & Security > Accessibility"
+                message: "Permission denied: Please allow ${setup.app} to control all apps in System Settings > ${anchor.permissions.PAGE}"
             }
         }
         fail anchor.Problem { message: "Failed to list open windows: $message" }
@@ -61,14 +61,14 @@ pub fn to_save(setup: anchor.host.Setup) -> anchor.model.Layout needs { anchor.a
     if !anchor.permissions.granted()? {
         anchor.permissions.open_settings()?
         fail anchor.Problem {
-            message: "Accessibility permission is required to save window layouts. Enable Anchor in System Settings > Privacy & Security > Accessibility, then try again."
+            message: "Permission to control other apps is required to save window layouts. ${anchor.permissions.FIX}, then try again."
         }
     }
     let now = layout(setup)?
     if now.windows.is_empty() {
         anchor.permissions.open_settings()?
         fail anchor.Problem {
-            message: "No windows were captured. Enable Anchor in System Settings > Privacy & Security > Accessibility, then quit and reopen Anchor."
+            message: "No windows were captured. ${anchor.permissions.FIX}, then quit and reopen Anchor."
         }
     }
     now

@@ -177,8 +177,8 @@ test "failed capture opens settings with an error toast and writes nothing" {
     let s = started()
     let _ = on(mut s, .TrayPicked { id: "save" })
     answer(mut s, "current anchors", rows([]))
-    answer(mut s, "preview", failed("Accessibility needed"))
-    assert s.dialog is .None && shows(s) && toasts(s) == "Error: Accessibility needed"
+    answer(mut s, "preview", failed("Permission needed"))
+    assert s.dialog is .None && shows(s) && toasts(s) == "Error: Permission needed"
 }
 
 test "monitor change replaces stale Home with Office and reads the layout again" {
@@ -319,7 +319,7 @@ test "the naming dialog saves the captured layout once, and stays open if that f
     assert s.dialog is .None && toasts(s) == "Error: Desk already exists|Success: Saved Desk."
 }
 
-test "Accessibility is asked for once, then checked again until it's granted" {
+test "the permission is asked for once, then checked again until it's granted" {
     let s = started()
     let _ = on(mut s, .TrayPicked { id: "settings" })
     answer(mut s, "permission", .Permission { granted: false })

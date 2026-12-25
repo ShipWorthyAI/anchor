@@ -247,7 +247,7 @@ test "Escape leaves a name as it was" {
 
 test "without permission the window says how to get it" {
     let b = open("permission")
-    assert b.says("Accessibility needed|Enable Anchor in System Settings > Privacy & Security > Accessibility to save or restore windows.|")
+    assert b.says("Permission needed|Allow Anchor to control all apps in System Settings > Privacy & Security > System & App Protection Override to save or restore windows.|")
     assert b.says("Unable to complete action|Unable to read anchors")
     assert b.says("No anchors saved yet. Use the tray menu to save your first anchor.")
     b.click("app/content/permission/actions/open/body/press")

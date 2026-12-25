@@ -18,6 +18,7 @@ pub struct Seen {
 }
 
 priv shareable extern service AxSys {
+    fn all_apps() -> i32 = "anchor_ax_all_apps"
     fn owners(app: [u8], mut pids: [i32]) -> i32 = "anchor_ax_owners"
     fn open(pid: i32, mut count: i32) -> u64 = "anchor_ax_open"
     fn read(app: u64, index: i32, mut window: Seen, mut title: [u8]) -> i32 = "anchor_ax_read"
@@ -28,6 +29,7 @@ priv shareable extern service AxSys {
 
 /// `src/native/ax.h` says what each of these does. Tests answer with a layer of their own.
 pub shareable service Ax default Ax.Live {
+    fn all_apps() -> i32
     fn owners(app: [u8], mut pids: [i32]) -> i32
     fn open(pid: i32, mut count: i32) -> u64
     fn read(app: u64, index: i32, mut window: Seen, mut title: [u8]) -> i32
@@ -37,6 +39,7 @@ pub shareable service Ax default Ax.Live {
 }
 
 pub layer Ax.Live: Ax needs { AxSys } {
+    fn all_apps() -> i32 { AxSys.all_apps() }
     fn owners(app: [u8], mut pids: [i32]) -> i32 { AxSys.owners(app, mut pids) }
     fn open(pid: i32, mut count: i32) -> u64 { AxSys.open(pid, mut count) }
     fn read(app: u64, index: i32, mut window: Seen, mut title: [u8]) -> i32 { AxSys.read(app, index, mut window, mut title) }

@@ -50,7 +50,7 @@ pub fn all() -> Vec<Command> {
         }
         Command {
             name: "permissions"
-            about: "Check and grant accessibility permissions"
+            about: "Check and grant permissions"
             flags: [Flag { long: "--check", about: "Check if permissions are granted without prompting" }]
         }
     ]

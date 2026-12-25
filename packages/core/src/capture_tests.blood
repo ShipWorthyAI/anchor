@@ -15,7 +15,7 @@ test "no windows at all means no permission, if there is none" {
         anchor.fakes.desk([anchor.fakes.laptop()], [])
         assert anchor.capture.layout(anchor.fakes.setup())?.windows.is_empty()
         anchor.fakes.say(anchor.fakes.TRUSTED, "false")
-        assert anchor.fakes.problem(try anchor.capture.layout(anchor.fakes.setup())) == "Permission denied: Please grant Anchor permission to control System Events in System Settings > Privacy & Security > Accessibility"
+        assert anchor.fakes.problem(try anchor.capture.layout(anchor.fakes.setup())) == "Permission denied: Please allow Anchor to control all apps in System Settings > Privacy & Security > System & App Protection Override"
     }
 }
 
@@ -41,6 +41,7 @@ priv shareable service HubControl { fn left_open() -> i64 }
 priv layer HubAx: anchor.ax.Ax, HubControl {
     let hub: std.sync.Shared<std.sync.Mutex<Hub>> = std.sync.Shared.new_mutex<Hub>(Hub {})
     fn left_open() -> i64 { std.sync.Shared.with_mutex<Hub, i64>(hub, |mut h: Hub| -> i64 { h.left_open }) }
+    fn all_apps() -> i32 { 1 }
     fn owners(app: [u8], mut pids: [i32]) -> i32 {
         if app != std.bytes.of_str("Device Hub") { return 0 }
         pids[0] = 67346

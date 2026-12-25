@@ -6,6 +6,7 @@ layer Dates: anchor.dates.Dates { fn text(ms: i64, fields: str) -> str { anchor.
 
 /// Accessibility without any windows.
 layer NoWindows: anchor.ax.Ax {
+    fn all_apps() -> i32 { 1 }
     fn owners(_app: [u8], mut _pids: [i32]) -> i32 { 0 }
     fn open(_pid: i32, mut _count: i32) -> u64 { 0 }
     fn read(_app: u64, _index: i32, mut _window: anchor.ax.Seen, mut _title: [u8]) -> i32 { -1 }

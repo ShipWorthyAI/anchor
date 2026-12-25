@@ -104,9 +104,24 @@ test "without the permission nothing is saved, and System Settings opens" {
         anchor.fakes.say(anchor.fakes.TRUSTED, "false")
         anchor.fakes.say("Privacy_Accessibility", "")
         let failed = anchor.fakes.problem(try anchor.anchors.save(anchor.fakes.setup(), "Desk"))
-        assert failed.starts_with("Accessibility permission is required to save window layouts.")
+        assert failed.starts_with("Permission to control other apps is required to save window layouts.")
         assert anchor.fakes.Mac.ran().len() == 2
         assert files()?.is_empty()
+    }
+}
+
+test "permission for some apps isn't enough, because the windows of the others would be missing" {
+    provide { anchor.fakes.Fakes } {
+        put(old("Desk", [anchor.fakes.laptop()], [arc(), slack()]))?
+        anchor.fakes.desk([anchor.fakes.laptop()], [arc()])
+        anchor.fakes.say("Privacy_Accessibility", "")
+        provide { anchor.fakes.SomeApps } {
+            assert !anchor.permissions.granted()?
+            assert anchor.fakes.problem(try anchor.anchors.save(anchor.fakes.setup(), "Desk")).contains("Allow Anchor to control all apps")
+            assert anchor.fakes.problem(try anchor.anchors.restore(anchor.fakes.setup(), "Desk", .None)).contains("Allow Anchor to control all apps")
+        }
+        assert anchor.fakes.moves().is_empty()
+        assert anchor.anchors.get(anchor.fakes.setup(), "Desk")?.windows == [arc(), slack()]
     }
 }
 
@@ -246,7 +261,7 @@ test "restoring needs the permission" {
         anchor.fakes.desk([anchor.fakes.laptop()], [slack()])
         anchor.fakes.say(anchor.fakes.TRUSTED, "false")
         anchor.fakes.say("Privacy_Accessibility", "")
-        assert anchor.fakes.problem(try anchor.anchors.restore(anchor.fakes.setup(), "Desk", .None)).starts_with("Accessibility permission is required to restore window layouts.")
+        assert anchor.fakes.problem(try anchor.anchors.restore(anchor.fakes.setup(), "Desk", .None)).starts_with("Permission to control other apps is required to restore window layouts.")
         assert anchor.fakes.moves().is_empty()
     }
 }
@@ -270,7 +285,7 @@ test "the windows open now need the permission too" {
         anchor.fakes.desk([anchor.fakes.laptop()], [arc()])
         assert anchor.anchors.current(anchor.fakes.setup())? == anchor.model.Layout { monitors: [anchor.fakes.laptop()], windows: [arc()] }
         anchor.fakes.refuse(anchor.fakes.TRUSTED, "osascript is not allowed assistive access")
-        assert anchor.fakes.problem(try anchor.anchors.current(anchor.fakes.setup())) == "Accessibility permission is required to read current windows."
+        assert anchor.fakes.problem(try anchor.anchors.current(anchor.fakes.setup())) == "Permission to control other apps is required to read current windows."
         assert files()?.is_empty()
     }
 }

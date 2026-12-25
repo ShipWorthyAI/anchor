@@ -3,6 +3,7 @@
 #ifdef __APPLE__
 
 #include <ApplicationServices/ApplicationServices.h>
+#include <dlfcn.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -56,6 +57,19 @@ static int copy_pair(AXUIElementRef element, CFStringRef name, AXValueType type,
   }
   release(value);
   return ok;
+}
+
+int32_t anchor_ax_all_apps(void) {
+  // Looked up by name, because macOS and its SDK have them only since 27.3.
+  const void **target = dlsym(RTLD_DEFAULT, "kAXTrustedCheckOptionTargetBundleIdentifier");
+  const void **all = dlsym(RTLD_DEFAULT, "kAXTrustedCheckTargetAllApplications");
+  if (!target || !*target || !all || !*all) return 1;
+  CFDictionaryRef options =
+      CFDictionaryCreate(NULL, target, all, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+  if (!options) return 1;
+  int32_t trusted = AXIsProcessTrustedWithOptions(options);
+  CFRelease(options);
+  return trusted;
 }
 
 int32_t anchor_ax_owners(const uint8_t *name, size_t name_len, int32_t *pids, size_t capacity) {
@@ -161,6 +175,8 @@ void anchor_ax_close(uint64_t handle) {
 #else
 
 // Anchor runs only on macOS. These let its tests and its command line build elsewhere.
+
+int32_t anchor_ax_all_apps(void) { return 1; }
 
 int32_t anchor_ax_owners(const uint8_t *name, size_t name_len, int32_t *pids, size_t capacity) {
   (void)name, (void)name_len, (void)pids, (void)capacity;

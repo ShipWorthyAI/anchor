@@ -15,7 +15,7 @@ The [Blood](https://blood-lang.org) package `anchor`, which the desktop app and 
 | `anchor.restore`, `anchor.log` | Moving windows back, and the restore log |
 | `anchor.script` | The AppleScript and JavaScript that `osascript` runs |
 | `anchor.ax` | macOS's Accessibility API, for apps that System Events can't address |
-| `anchor.permissions`, `anchor.location` | The Accessibility permission and the optional location |
+| `anchor.permissions`, `anchor.location` | The permission to control other apps and the optional location |
 
 Only `src/native` calls macOS directly. Tests replace that, `osascript`, the clock and the disk with the stand-ins in `src/fakes_tests.blood`, so they run on Linux too.
 

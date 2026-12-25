@@ -60,6 +60,14 @@ fn differ(mut wrong: Vec<str>, label: str, new: str, old: str) {
     if new != old { wrong.push("$label: expected\n$old\nbut got\n$new") }
 }
 
+/// What the command printed then, with the names that the permission has now.
+fn renamed(old: str) -> str {
+    old.replace("Accessibility permissions are", "Permissions are")
+        .replace("accessibility permissions", "permissions")
+        .replace("Enable Anchor in System Settings > Privacy & Security > Accessibility", anchor.permissions.FIX)
+        .replace("Privacy & Security > Accessibility", anchor.permissions.PAGE)
+}
+
 test "every command prints and does what it did before" {
     let all = provide { std.sys.SystemFs } { fixture()? }
     let runs = at(all, "cases")
@@ -84,14 +92,15 @@ test "every command prints and does what it did before" {
             let gone = if printed().contains("Permissions Required") { "\n\n\n" } else { "" }
             let shown = until(printed(), json)
             if !gone.is_empty() { shown = shown[until(shown, gone).len()..shown.len()].clone() }
-            differ(mut wrong, label, shown, until(s(run, "stdout"), json))
+            differ(mut wrong, label, shown, renamed(until(s(run, "stdout"), json)))
             // There are no suggestions for typos, and an invalid file has another reason.
-            let old = until(s(run, "stderr"), "broken.json").replace("\n(Did you mean --all?)", "").replace("\n(Did you mean --force?)", "")
+            let old = renamed(until(s(run, "stderr"), "broken.json")).replace("\n(Did you mean --all?)", "").replace("\n(Did you mean --force?)", "")
             differ(mut wrong, label, until(complained(), "broken.json"), old)
             differ(mut wrong, label, "$code", "${at(run, "code").as_i64() ?? -1}")
             differ(mut wrong, label, std.text.join(files(), ", "), std.text.join(list(run, "files"), ", "))
-            let opened: Vec<str> = [c[5..c.len()].clone() for c in anchor.fakes.Mac.ran() if c.starts_with("open ")]
-            differ(mut wrong, label, std.text.join(opened, ", "), std.text.join(list(run, "opened"), ", "))
+            // The core's tests say which page of System Settings opens. That has changed.
+            let opened: Vec<str> = [c.clone() for c in anchor.fakes.Mac.ran() if c.starts_with("open ")]
+            differ(mut wrong, label, "opens ${!opened.is_empty()}", "opens ${!list(run, "opened").is_empty()}")
         }
     }
     if !wrong.is_empty() { std.test.fail_msg(std.text.join(wrong, "\n\n")) }

@@ -72,6 +72,7 @@ static void displays_changed(CGDirectDisplayID display, CGDisplayChangeSummaryFl
     send_event(@{@"kind" : @"displays"});
 }
 
+// Since macOS 27.3 this shows nothing for a new app. Then the first save opens System Settings instead.
 static void prompt_accessibility(void) {
     if (AXIsProcessTrusted()) return;
     NSDictionary *options = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt : @YES};

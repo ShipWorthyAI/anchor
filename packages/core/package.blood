@@ -7,6 +7,7 @@ Package {
     src: "src"
     ffi: Ffi {
         symbols: [
+            "anchor_ax_all_apps"
             "anchor_ax_owners"
             "anchor_ax_open"
             "anchor_ax_read"
