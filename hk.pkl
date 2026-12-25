@@ -1,6 +1,6 @@
-amends "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Config.pkl"
+amends "package://github.com/jdx/hk/releases/download/v2.18.0/hk@2.18.0#/Config.pkl"
 
-import "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Builtins.pkl"
+import "package://github.com/jdx/hk/releases/download/v2.18.0/hk@2.18.0#/Builtins.pkl"
 
 hooks {
   ["pre-commit"] {
@@ -28,7 +28,7 @@ steps {
     exclusive = true
   }
   ["taplo"] = Builtins.taplo
-  ["jactionlint"] = Builtins.jactionlint
+  ["arbitre"] = Builtins.arbitre
   ["pkl"] = Builtins.pkl
   ["pkl-format"] = Builtins.pkl_format
   ["check-merge-conflict"] = Builtins.check_merge_conflict

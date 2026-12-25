@@ -47,7 +47,7 @@ mise run setup
 
 This installs the locked toolchain from `mise.toml`, runs a frozen Bun install, fetches Cargo dependencies, builds the desktop sidecar, and compiles the Rust workspace. Run `mise deps` to refresh dependencies after a lockfile change, or `mise deps install --dry-run` to preview what would run.
 
-`bun install` also installs the repository's [hk](https://hk.jdx.dev) pre-commit hook through mise. The hook checks staged files, applies fixes, and stages the results while preserving unstaged changes. It runs Oxlint (with type-aware TypeScript checking), Oxfmt, Cargo formatting and Clippy, Taplo TOML validation, GitHub Actions linting with JActionlint and ShellCheck, Pkl validation and formatting, and file hygiene checks (merge markers, case conflicts, private keys, trailing whitespace, and final newlines).
+`bun install` also installs the repository's [hk](https://hk.jdx.dev) pre-commit hook through mise. The hook checks staged files, applies fixes, and stages the results while preserving unstaged changes. It runs Oxlint (with type-aware TypeScript checking), Oxfmt, Cargo formatting and Clippy, Taplo TOML validation, GitHub Actions linting with Arbitre and ShellCheck, Pkl validation and formatting, and file hygiene checks (merge markers, case conflicts, private keys, trailing whitespace, and final newlines).
 
 > **Cloud containers (`mise.cloud.toml`):** On Codex Cloud or minimal Debian/Ubuntu images, use `mise -E cloud trust && mise -E cloud bootstrap --yes --only packages,tools,task` to install required Linux system packages alongside the `mise.toml` toolchain.
 

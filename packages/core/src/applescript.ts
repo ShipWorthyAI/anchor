@@ -65,7 +65,7 @@ export async function runAppleScript(
 
 /**
  * Escape a string for use in AppleScript
- * @param str The string to escape
+ * @param str - The string to escape
  * @returns The escaped string
  */
 export function escapeAppleScriptString(str: string): string {

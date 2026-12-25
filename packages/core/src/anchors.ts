@@ -304,7 +304,7 @@ export class Anchor {
 
 /**
  * Lists all available anchors, optionally filtered by monitor hash
- * @param filter Optional filter criteria
+ * @param filter - Optional filter criteria
  * @returns Array of anchors
  */
 export async function getAnchors(filter?: {
@@ -360,7 +360,7 @@ export async function getAnchors(filter?: {
 
 /**
  * Gets a layout anchor by name
- * @param name The name of the layout anchor to get
+ * @param name - The name of the layout anchor to get
  * @returns The layout anchor
  */
 export async function getAnchor(name: string) {

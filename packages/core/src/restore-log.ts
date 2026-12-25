@@ -35,9 +35,11 @@ export async function writeRestoreLog(
         await fs.rename(logPath, `${logPath}.1`);
       }
     } catch (error) {
-      if (
-        !(error instanceof Error && "code" in error && error.code === "ENOENT")
-      ) {
+      if (!(
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "ENOENT"
+      )) {
         throw error;
       }
     }

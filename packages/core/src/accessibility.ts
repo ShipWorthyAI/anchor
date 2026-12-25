@@ -415,7 +415,7 @@ function readProcessWindows(
  * Read windows for foreground apps whose System Events process has no PID.
  * Launch Services can lose the PID of an app nested in another bundle, which
  * makes `windows of process` empty while the window server still owns them.
- * @param appNames Displayed names reported for those processes
+ * @param appNames - Displayed names reported for those processes
  */
 export async function readWindowsForUnregisteredApps(
   appNames: readonly string[]
@@ -704,8 +704,8 @@ function moveOne(
 /**
  * Move windows for an app System Events cannot address.
  * Returns null when the app has no window-server windows under this name.
- * @param appName Displayed application name
- * @param moves Windows to move, in restore sequence order
+ * @param appName - Displayed application name
+ * @param moves - Windows to move, in restore sequence order
  */
 export async function moveUnregisteredApp(
   appName: string,

@@ -13,6 +13,8 @@ mkdirSync(outdir, { recursive: true });
 
 // bun build CLI does not load [serve.static] plugins from bunfig.toml.
 const result = await Bun.build({
+  // WebKit on macOS 13.0, the minimumSystemVersion in tauri.conf.json.
+  cssTarget: "safari16.1",
   entrypoints: [entrypoint],
   minify: true,
   outdir,

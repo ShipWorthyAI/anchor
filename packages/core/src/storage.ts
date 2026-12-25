@@ -121,7 +121,7 @@ export async function getFilePath(id: string): Promise<string> {
 
 /**
  * Saves an anchor to disk
- * @param anchor The anchor to save
+ * @param anchor - The anchor to save
  */
 export async function save(id: string, content: string): Promise<void> {
   const filePath = getAnchorPath(id);
@@ -169,7 +169,7 @@ export async function list() {
 
 /**
  * Loads an anchor from disk by name
- * @param name The name of the layout to load
+ * @param name - The name of the layout to load
  * @returns The anchor
  * @throws {Error} If the layout does not exist or is invalid
  */
@@ -180,7 +180,7 @@ export async function load(id: string) {
 
 /**
  * Removes an anchor from disk
- * @param id The id of the anchor to remove
+ * @param id - The id of the anchor to remove
  * @throws {Error} If the layout does not exist
  */
 export async function remove(id: string) {

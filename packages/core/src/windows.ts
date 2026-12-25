@@ -55,8 +55,8 @@ export function matchWindowToLayout(
 /**
  * Gets the fallback position for a window when no direct match exists in the layout.
  * Returns the most common position for windows of the same app.
- * @param appName The app name to find fallback position for
- * @param savedWindows Array of saved windows
+ * @param appName - The app name to find fallback position for
+ * @param savedWindows - Array of saved windows
  * @returns The window with the most common position, or null if no windows of this app exist
  */
 export function getFallbackPosition(
@@ -438,9 +438,9 @@ async function getWindowsParallel(): Promise<WindowCensus> {
 
 /**
  * Get the list of currently open windows using AppleScript
- * @param monitors Optional array of monitors to use for coordinate mapping
- * @param options Configuration options
- * @param options.parallel If true, uses parallel execution. If false (default), uses batched execution.
+ * @param monitors - Optional array of monitors to use for coordinate mapping
+ * @param options - Configuration options
+ * @param options.parallel - If true, uses parallel execution. If false (default), uses batched execution.
  * @returns Promise resolving to array of AnchorWindow objects
  */
 export async function getWindows(

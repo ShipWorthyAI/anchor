@@ -2,13 +2,13 @@
 experimental = true # Required for mise deps.
 
 [tools]
+arbitre = "3.1.0"
 bun = "latest"
-hk = "2.14.0"
-jactionlint = "2.6.0"
+hk = "2.18.0"
 node = "24"
-pkl = "0.33.1"
+pkl = "0.33.2"
 rust = "stable"
-shellcheck = "0.11.0"
+shellcheck = "0.12.0"
 taplo = "0.10.0"
 
 [deps.bun]
