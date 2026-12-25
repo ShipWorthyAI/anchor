@@ -1,0 +1,9 @@
+/// What every part of Anchor shares.
+namespace anchor
+
+/// Something that couldn't be done, in words for the user.
+@derive(Eq, Show)
+pub struct Problem { pub message: str }
+
+/// The version in `package.blood`, which a test compares.
+pub const VERSION: str = "0.2.2"

@@ -83,3 +83,6 @@ binaries/
 # Sqlite
 *.db
 *.enc
+
+# Blood
+.blood/

@@ -1,0 +1,166 @@
+namespace anchor.restore.tests
+
+fn w(title: str, x: f64, y: f64) -> anchor.model.Window { anchor.fakes.window("Example App", title, x, y, 800.0, 600.0) }
+
+fn screen() -> anchor.model.Monitor { anchor.model.Monitor { width: 1920.0, height: 1080.0, ..anchor.fakes.laptop() } }
+
+fn saved(windows: [anchor.model.Window]) -> anchor.model.Anchor {
+    anchor.model.Anchor { name: "Home", timestamp: 0, monitors: [screen()], windows: windows.to_vec() }
+}
+
+/// Restores `a` while `open` is open on the screen.
+fn restore(a: anchor.model.Anchor, open: [anchor.model.Window]) -> Vec<anchor.model.Window> needs { anchor.host.Needs, anchor.fakes.Mac } fails { anchor.Problem } {
+    anchor.fakes.desk([screen()], open)
+    anchor.restore.run(anchor.fakes.setup(), a, a.windows, .None)?
+}
+
+test "each app gets one script" {
+    provide { anchor.fakes.Fakes } {
+        let code = anchor.fakes.window("Code", "main.js", 100.0, 50.0, 800.0, 600.0)
+        let safari = anchor.fakes.window("Safari", "Google", 200.0, 100.0, 1000.0, 700.0)
+        let _ = restore(saved([code.clone(), safari.clone()]), [
+            anchor.model.Window { x: 0.0, y: 0.0, ..code.clone() }
+            anchor.model.Window { x: 50.0, y: 50.0, ..safari.clone() }
+        ])?
+        let scripts = anchor.fakes.moves()
+        assert scripts.len() == 2
+        assert scripts[0].contains("set targetApp to first process whose name is \"Code\"")
+        assert scripts[0].contains("set position of w to {100, 50}") && scripts[0].contains("set size of w to {800, 600}")
+        assert scripts[1].contains("name is \"Safari\"") && scripts[1].contains("set position of w to {200, 100}")
+        assert anchor.fakes.logged("restore.complete")?.len() == 1
+    }
+}
+
+test "windows that aren't saved move first, to where most of the app's windows are" {
+    provide { anchor.fakes.Fakes } {
+        let _ = restore(
+            saved([w("Listed", 100.0, 50.0), w("Common A", 300.0, 150.0), w("Common B", 300.0, 150.0)])
+            [w("Listed", 50.0, 50.0), w("Unlisted", 0.0, 0.0)]
+        )?
+        let scripts = anchor.fakes.moves()
+        assert scripts.len() == 2
+        assert scripts[0].contains("candidateName is \"Unlisted\"") && scripts[0].contains("set position of w to {300, 150}")
+        assert scripts[1].contains("candidateName is \"Listed\"") && scripts[1].contains("set position of w to {100, 50}")
+        let phases = anchor.fakes.logged("phase.start")?
+        assert phases[0].contains("\"unlisted\"") && phases[1].contains("\"listed\"")
+    }
+}
+
+test "a restore moves nothing that's already in place" {
+    provide { anchor.fakes.Fakes } {
+        let near = anchor.model.Window { x: 107.0, y: 55.0, width: 807.0, height: 605.0, ..w("Saved", 0.0, 0.0) }
+        let unlisted = anchor.model.Window { title: "Another", id: "7-Another", ..near.clone() }
+        let _ = restore(saved([w("Saved", 100.0, 50.0)]), [near, unlisted])?
+        assert anchor.fakes.moves().is_empty()
+        let seen = anchor.fakes.logged("window.classified")?
+        assert seen[0].contains("\"action\":\"skip\"") && seen[0].contains("\"classification\":\"listed\"")
+        assert seen[1].contains("\"action\":\"skip\"") && seen[1].contains("\"classification\":\"unlisted\"")
+    }
+    provide { anchor.fakes.Fakes } {
+        let _ = restore(saved([w("Saved", 100.0, 50.0)]), [w("Saved", 109.0, 50.0)])?
+        assert anchor.fakes.moves().len() == 1
+    }
+}
+
+test "apps that aren't in the anchor are left alone" {
+    provide { anchor.fakes.Fakes } {
+        let _ = restore(saved([w("Saved", 100.0, 50.0)]), [anchor.fakes.window("Other", "x", 5.0, 5.0, 300.0, 300.0)])?
+        assert anchor.fakes.moves().is_empty()
+        assert anchor.fakes.logged("window.ignored")?[0].contains("App is not in the anchor")
+    }
+}
+
+test "an anchor without windows runs nothing" {
+    provide { anchor.fakes.Fakes } {
+        assert anchor.restore.run(anchor.fakes.setup(), saved([]), [], .None)?.is_empty()
+        assert anchor.fakes.Mac.ran().is_empty()
+    }
+}
+
+test "windows larger than the display shrink to fit it" {
+    provide { anchor.fakes.Fakes } {
+        let big = anchor.model.Window { x: -100.0, y: -100.0, width: 3000.0, height: 2000.0, ..w("Big", 0.0, 0.0) }
+        let _ = restore(saved([big]), [w("Big", 10.0, 10.0)])?
+        assert anchor.fakes.moves()[0].contains("set position of w to {0, 0}")
+        assert anchor.fakes.moves()[0].contains("set size of w to {1920, 1080}")
+    }
+}
+
+test "an app that keeps its own size counts as restored if the window is in its place" {
+    provide { anchor.fakes.Fakes } {
+        let settings = anchor.fakes.window("System Settings", "Appearance", 983.0, 124.0, 723.0, 888.0)
+        anchor.fakes.say(anchor.fakes.MOVE, "constrained,1,983,124,740,888")
+        let adjusted = restore(saved([settings.clone()]), [anchor.model.Window { x: 0.0, y: 0.0, width: 740.0, ..settings.clone() }])?
+        assert adjusted.len() == 1 && adjusted[0].width == 740.0
+        assert anchor.fakes.logged("window.constrained")?[0].contains("\"actual\":{\"x\":983,\"y\":124,\"width\":740,\"height\":888}")
+    }
+    provide { anchor.fakes.Fakes } {
+        anchor.fakes.say(anchor.fakes.MOVE, "constrained,1,0,0,900,600")
+        let failed = try restore(saved([w("Saved", 100.0, 100.0)]), [w("Saved", 0.0, 0.0)])
+        assert anchor.fakes.problem(failed).contains("Saved: Window did not reach its target bounds")
+    }
+}
+
+test "a window that fails is named in the error and in the log" {
+    provide { anchor.fakes.Fakes } {
+        anchor.fakes.say(anchor.fakes.MOVE, "error,1,-1719,Window no longer exists")
+        let failed = anchor.fakes.problem(try restore(saved([w("Listed", 100.0, 50.0)]), [w("Listed", 0.0, 0.0)]))
+        assert failed.starts_with("Some windows could not be restored (")
+        assert failed.ends_with("). See ~/.anchor/logs/restore.jsonl. Error: Listed: -1719,Window no longer exists")
+        assert anchor.fakes.logged("window.failed")?[0].contains("\"error\":\"-1719,Window no longer exists\"")
+        assert anchor.fakes.logged("restore.complete")?.is_empty()
+        assert anchor.fakes.logged("restore.failed")?.len() == 1
+    }
+}
+
+test "a script that fails doesn't stop the other apps" {
+    provide { anchor.fakes.Fakes } {
+        let code = anchor.fakes.window("Code", "main.js", 100.0, 50.0, 800.0, 600.0)
+        anchor.fakes.refuse("name is \"Safari\"", "Window not found")
+        let safari = anchor.fakes.window("Safari", "Google", 200.0, 100.0, 1000.0, 700.0)
+        let failed = try restore(saved([safari.clone(), code.clone()]), [
+            anchor.model.Window { x: 0.0, ..safari.clone() }
+            anchor.model.Window { x: 0.0, ..code.clone() }
+        ])
+        assert anchor.fakes.problem(failed).ends_with("Error: AppleScript execution failed: Window not found")
+        assert anchor.fakes.logged("window.moved")?.len() == 1
+        assert anchor.fakes.logged("native.failed")?.len() == 1
+    }
+}
+
+test "restoring one window touches only the open window that was picked" {
+    provide { anchor.fakes.Fakes } {
+        let old = w("Test", 100.0, 100.0)
+        let picked = w("Test", 500.0, 100.0)
+        anchor.fakes.desk([screen()], [w("Test", 250.0, 100.0), picked.clone(), w("Another", 900.0, 100.0)])
+        let _ = anchor.restore.run(anchor.fakes.setup(), saved([old.clone()]), [old.clone()], .Some(picked))?
+        let moved = anchor.fakes.logged("window.moved")?
+        assert moved.len() == 1
+        assert moved[0].contains("\"before\":{\"appName\":\"Example App\"") && moved[0].contains("\"x\":500")
+    }
+}
+
+test "windows follow their display to its new place" {
+    provide { anchor.fakes.Fakes } {
+        let laptop = anchor.model.Monitor { width: 1728.0, height: 1117.0, ..anchor.fakes.laptop() }
+        let external = anchor.model.Monitor { id: "5", name: "LG QHD", x: 1728.0, y: 720.0, width: 2560.0, height: 1440.0, scale_factor: 1.0, is_primary: false }
+        let page = anchor.fakes.window("Arc", "Old page", 1727.0, -1013.0, 1838.0, 1410.0)
+        let a = anchor.model.Anchor { name: "Office", timestamp: 0, monitors: [laptop.clone(), external.clone()], windows: [page] }
+        anchor.fakes.desk(
+            [laptop.clone(), anchor.model.Monitor { id: "2", x: 876.0, y: 1117.0, ..external.clone() }]
+            [anchor.fakes.window("Arc", "New page", 100.0, 100.0, 800.0, 600.0)]
+        )
+        let _ = anchor.restore.run(anchor.fakes.setup(), a, a.windows, .None)?
+        assert anchor.fakes.logged("window.moved")?[0].contains("\"actual\":{\"x\":876,\"y\":-1410,\"width\":1838,\"height\":1410}")
+    }
+}
+
+test "scripts check their snapshot and take exact titles before changed ones" {
+    provide { anchor.fakes.Fakes } {
+        let _ = restore(saved([w("Loading", 100.0, 100.0)]), [w("Loading", 0.0, 0.0)])?
+        let script = anchor.fakes.moves()[0].clone()
+        assert script.contains("(count of windowNames) is (count of windowPositions) and (count of windowNames) is (count of windowSizes) and (count of windowNames) is (count of allWindows)")
+        assert script.find("candidateName is \"Loading\"")? < script.find("set matchingIndices to {}")?
+        assert script.contains("candidateSubrole is not \"AXUnknown\"") && script.contains("if count of matchingIndices is 1 then")
+    }
+}

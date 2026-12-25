@@ -1,0 +1,44 @@
+namespace anchor.log.tests
+
+test "lines have a time, an ID, a number and an event" {
+    provide { anchor.fakes.Fakes } {
+        let log = anchor.log.Log.new(anchor.fakes.setup())
+        let e = anchor.log.Event.new("restore.start")
+        e.details.text("anchorName", "desk \"one\"")
+        log.record(e)
+        log.record(anchor.log.Event.new("restore.complete"))
+        let lines = anchor.fakes.log()?
+        assert lines.len() == 2
+        let time = anchor.time.iso(anchor.time.now())
+        assert lines[0].encode() == "{\"timestamp\":\"$time\",\"restoreId\":\"${log.id}\",\"eventIndex\":1,\"event\":\"restore.start\",\"anchorName\":\"desk \\\"one\\\"\"}"
+        assert lines[1].encode().contains("\"eventIndex\":2")
+        assert std.sys.Stdio.Capture.stdout_text()?.is_empty()
+    }
+}
+
+test "the log can be printed too, or turned off" {
+    provide { anchor.fakes.Fakes } {
+        let log = anchor.log.Log.new(anchor.host.Setup { trace: true, ..anchor.fakes.setup() })
+        log.record(anchor.log.Event.new("restore.debug"))
+        assert std.sys.Stdio.Capture.stdout_text()?.starts_with("[anchor:restore] {\"timestamp\":")
+    }
+    provide { anchor.fakes.Fakes } {
+        let log = anchor.log.Log.new(anchor.host.Setup { log: false, trace: true, ..anchor.fakes.setup() })
+        log.record(anchor.log.Event.new("restore.skipped"))
+        assert std.sys.Stdio.Capture.stdout_text()?.is_empty()
+        assert !std.sys.Fs.exists("/.anchor")?
+    }
+}
+
+test "the log starts over at 5 MB and keeps one older file" {
+    provide { anchor.fakes.Fakes } {
+        let folder = anchor.store.make_folder("/", "logs")?
+        let path = std.path.join(folder, "restore.jsonl")
+        std.sys.write_text(path, "x".repeat(5_242_880))?
+        let log = anchor.log.Log.new(anchor.fakes.setup())
+        log.record(anchor.log.Event.new("restore.first"))
+        log.record(anchor.log.Event.new("restore.second"))
+        assert std.sys.Fs.stat("$path.1")?.len == 5_242_880
+        assert anchor.fakes.log()?.len() == 2
+    }
+}

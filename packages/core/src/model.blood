@@ -1,0 +1,108 @@
+/// Anchors and what's in them, and how Anchor words them.
+namespace anchor.model
+
+/// A display. `x` and `y` are what macOS calls the screen's frame: the origin is the primary
+/// display's bottom left corner, and `y` grows upwards.
+@derive(Eq)
+pub struct Monitor {
+    /// The display ID, which can change when the display is connected again.
+    pub id: str
+    /// Tells displays of the same model apart. Anchors saved by old versions don't have it.
+    pub uuid: Option<str> = .None
+    pub name: str
+    pub x: f64
+    pub y: f64
+    pub width: f64
+    pub height: f64
+    pub scale_factor: f64
+    pub is_primary: bool
+}
+
+/// A window. `x` and `y` are from the primary display's top left corner, and `y` grows downwards.
+@derive(Eq)
+pub struct Window {
+    /// The process ID and the title.
+    pub id: str
+    pub app_name: str
+    pub title: str
+    pub monitor_id: str
+    pub x: f64
+    pub y: f64
+    pub width: f64
+    pub height: f64
+    pub is_visible: bool
+    pub is_minimized: bool
+    pub is_maximized: bool
+}
+
+@derive(Copy, Eq)
+pub struct Location {
+    pub latitude: f64
+    pub longitude: f64
+    /// The radius of uncertainty, in metres.
+    pub accuracy: f64
+    pub timestamp: i64
+}
+
+@derive(Copy, Eq)
+pub struct Bounds { pub x: f64, pub y: f64, pub width: f64, pub height: f64 }
+
+pub fn Window.bounds(w: Window) -> Bounds { Bounds { x: w.x, y: w.y, width: w.width, height: w.height } }
+
+pub fn Window.at(w: Window, b: Bounds) -> Window { Window { x: b.x, y: b.y, width: b.width, height: b.height, ..w.clone() } }
+
+pub fn Monitor.bounds(m: Monitor) -> Bounds { Bounds { x: m.x, y: m.y, width: m.width, height: m.height } }
+
+/// Monitors and the windows on them.
+@derive(Eq)
+pub struct Layout {
+    pub monitors: Vec<Monitor>
+    pub windows: Vec<Window>
+}
+
+/// A saved layout.
+@derive(Eq)
+pub struct Anchor {
+    pub name: str
+    pub timestamp: i64
+    pub location: Option<Location> = .None
+    pub monitors: Vec<Monitor>
+    pub windows: Vec<Window>
+}
+
+/// What a list shows of an anchor.
+@derive(Eq)
+pub struct Summary {
+    pub name: str
+    /// Its monitors are the ones connected now.
+    pub is_current: bool
+    pub location: Option<Location> = .None
+    pub timestamp: i64
+    pub monitors_count: u64
+    pub apps_count: u64
+    pub windows_count: u64
+}
+
+/// A saved monitor and the anchors that use it.
+@derive(Eq)
+pub struct SavedMonitor {
+    pub monitor: Monitor
+    pub anchors: Vec<str>
+}
+
+pub fn position(x: f64, y: f64) -> str { "(${anchor.text.num(x)}, ${anchor.text.num(y)})" }
+
+pub fn size(width: f64, height: f64) -> str { "${anchor.text.num(width)} × ${anchor.text.num(height)}" }
+
+/// `1 window`, `2 windows`.
+pub fn count(n: u64, one: str) -> str { if n == 1 { "$n $one" } else { "$n ${one}s" } }
+
+/// `text`, or `fallback` when it's empty.
+pub fn or(text: str, fallback: str) -> str { if text.is_empty() { fallback.clone() } else { text.clone() } }
+
+/// How many different apps own `windows`.
+pub fn apps_in(windows: [Window]) -> u64 {
+    let seen = Set.new<str>()
+    for w in windows { let _ = seen.insert(w.app_name.clone()) }
+    seen.len()
+}

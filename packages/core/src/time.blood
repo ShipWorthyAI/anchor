@@ -1,0 +1,187 @@
+/// Times as saved anchors hold them: milliseconds since 1970, written as `2026-01-31T09:30:00.000Z`.
+namespace anchor.time
+
+priv const DAY: i64 = 86_400_000
+/// JavaScript dates end 100 million days from 1970.
+priv const LIMIT: f64 = 8.64e15
+
+pub fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
+
+/// Days from 1970-01-01 to a date of the Gregorian calendar. `day` can run past the month's end.
+priv fn days_from(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year }
+    let era = floor_div(y, 400)
+    let of_era = y - era * 400
+    let of_year = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1
+    era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468
+}
+
+priv fn floor_div(a: i64, b: i64) -> i64 requires b > 0 {
+    if a >= 0 { a / b } else { -((-a + b - 1) / b) }
+}
+
+/// The year, month and day that `days` after 1970-01-01 is.
+priv fn civil(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468
+    let era = floor_div(z, 146_097)
+    let doe = z - era * 146_097
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let month = if mp < 10 { mp + 3 } else { mp - 9 }
+    let year = yoe + era * 400 + (if month <= 2 { 1 } else { 0 })
+    (year, month, doy - (153 * mp + 2) / 5 + 1)
+}
+
+priv fn push_padded(mut out: str, n: i64, width: u64) {
+    let digits: str = ""
+    std.text.push_i64(mut digits, n)
+    for _ in 0..std.num.max(width, digits.len()) - digits.len() { out.push("0") }
+    out.push(digits)
+}
+
+/// `ms` as UTC text with milliseconds.
+pub fn iso(ms: i64) -> str {
+    let day = floor_div(ms, DAY)
+    let rest = ms - day * DAY
+    let (year, month, date) = civil(day)
+    let out: str = ""
+    if year < 0 || year > 9999 {
+        out.push(if year < 0 { "-" } else { "+" })
+        push_padded(mut out, if year < 0 { -year } else { year }, 6)
+    } else {
+        push_padded(mut out, year, 4)
+    }
+    out.push("-")
+    push_padded(mut out, month, 2)
+    out.push("-")
+    push_padded(mut out, date, 2)
+    out.push("T")
+    push_padded(mut out, rest / 3_600_000, 2)
+    out.push(":")
+    push_padded(mut out, rest / 60_000 % 60, 2)
+    out.push(":")
+    push_padded(mut out, rest / 1000 % 60, 2)
+    out.push(".")
+    push_padded(mut out, rest % 1000, 3)
+    out.push("Z")
+    out
+}
+
+/// `ms` in UTC as it's written in the United States, with the `fields` of a constant in
+/// `anchor.dates`.
+pub fn american(ms: i64, fields: str) -> str {
+    let day = floor_div(ms, DAY)
+    let rest = ms - day * DAY
+    let (year, month, date) = civil(day)
+    let hour = rest / 3_600_000
+    let time = "${if hour % 12 == 0 { 12 } else { hour % 12 }}:"
+    push_padded(mut time, rest / 60_000 % 60, 2)
+    time.push(":")
+    push_padded(mut time, rest / 1000 % 60, 2)
+    time.push(if hour < 12 { " AM" } else { " PM" })
+    if fields == anchor.dates.TIME { return time }
+    if fields == anchor.dates.DATE { return "$month/$date/$year" }
+    "$month/$date/$year, $time"
+}
+
+/// Reads digits and separators off the front of a date.
+priv struct Reader { text: str, at: u64 = 0 }
+
+priv fn Reader.peek(r: Reader) -> u8 { if r.at < r.text.len() { r.text.byte(r.at) } else { 0 } }
+
+priv fn Reader.skip(mut r: Reader, a: u8, b: u8) -> bool {
+    let c = r.peek()
+    if c == 0 || c != a && c != b { return false }
+    r.at += 1
+    true
+}
+
+/// Exactly `width` digits.
+priv fn Reader.digits(mut r: Reader, width: u64) -> Option<i64> {
+    let n: i64 = 0
+    for _ in 0..width {
+        let c = r.peek()
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_i64()
+        r.at += 1
+    }
+    .Some(n)
+}
+
+/// A date in one of the ISO 8601 forms that JavaScript reads, from `2026` to
+/// `2026-01-31T09:30:00.000+09:00`. A date alone is UTC; a date and time without an offset is local.
+pub fn parse(text: str) -> Option<i64> needs { std.sys.Clock } {
+    let r = Reader { text: text.clone() }
+    let year: i64 = 0
+    if r.peek() == '+' || r.peek() == '-' {
+        let minus = r.peek() == '-'
+        r.at += 1
+        year = r.digits(6)?
+        if minus && year == 0 { return .None }
+        if minus { year = -year }
+    } else {
+        year = r.digits(4)?
+    }
+    let month: i64 = 1
+    let day: i64 = 1
+    if r.skip('-', '-') {
+        month = r.digits(2)?
+        if r.skip('-', '-') { day = r.digits(2)? }
+    }
+    if month < 1 || month > 12 || day < 1 || day > 31 { return .None }
+    let ms = days_from(year, month, day) * DAY
+    if r.at == text.len() { return .Some(ms) }
+
+    if !r.skip('T', 't') && !r.skip(' ', ' ') { return .None }
+    let hour = r.digits(2)?
+    if !r.skip(':', ':') { return .None }
+    let minute = r.digits(2)?
+    let second: i64 = 0
+    let millis: i64 = 0
+    if r.skip(':', ':') {
+        second = r.digits(2)?
+        if r.skip('.', '.') {
+            let scale: i64 = 100
+            let start = r.at
+            while r.digits(1) is .Some(d) {
+                millis += d * scale
+                scale /= 10
+            }
+            if r.at == start { return .None }
+        }
+    }
+    if hour > 24 || minute > 59 || second > 59 { return .None }
+    if hour == 24 && (minute > 0 || second > 0 || millis > 0) { return .None }
+    ms += hour * 3_600_000 + minute * 60_000 + second * 1000 + millis
+
+    if r.at == text.len() {
+        // A wall time is `offset` ahead of UTC. The offset at the UTC time is the one that counts,
+        // so correct a first guess once.
+        let guess = ms - offset_ms(ms)
+        return .Some(ms - offset_ms(guess))
+    }
+    if !r.skip('Z', 'z') {
+        let west = r.peek() == '-'
+        if !r.skip('+', '-') { return .None }
+        let hours = r.digits(2)?
+        let _ = r.skip(':', ':')
+        let minutes = r.digits(2)?
+        if hours > 23 || minutes > 59 { return .None }
+        let offset = (hours * 60 + minutes) * 60_000
+        ms += if west { offset } else { -offset }
+    }
+    if r.at != text.len() || ms.to_f64().abs() > LIMIT { return .None }
+    .Some(ms)
+}
+
+/// How far local time is ahead of UTC at `ms`, or 0 if the system can't say.
+priv fn offset_ms(ms: i64) -> i64 needs { std.sys.Clock } {
+    if ms.to_f64().abs() > 9.0e15 / 1000.0 { return 0 }
+    (std.sys.Clock.zone_offset(std.time.Timestamp { ns: ms * 1_000_000 }) ?? 0) * 1000
+}
+
+/// The time a number of milliseconds means, or `.None` if it's outside the calendar.
+pub fn from_number(ms: f64) -> Option<i64> {
+    if !ms.is_finite() || ms.abs() > LIMIT { .None } else { .Some(ms.to_i64()) }
+}

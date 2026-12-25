@@ -1,0 +1,211 @@
+/// Putting windows back.
+namespace anchor.restore
+
+/// What the restore script said about some windows.
+pub struct Report {
+    /// Windows whose apps kept a size of their own, as they are now.
+    pub adjusted: Vec<anchor.model.Window>
+    pub events: Vec<anchor.log.Event>
+    /// Why some windows aren't where they should be, or empty.
+    pub failure: str
+}
+
+priv fn bounds(b: anchor.model.Bounds) -> str {
+    let o = anchor.json.Object.new()
+    o.num("x", b.x)
+    o.num("y", b.y)
+    o.num("width", b.width)
+    o.num("height", b.height)
+    (move o).finish()
+}
+
+/// Checks that each window went where it should.
+pub fn check(output: str, steps: [anchor.script.Step]) -> Report {
+    let out = Report { adjusted: [], events: [], failure: "" }
+    let lines: Vec<Vec<str>> = []
+    for line in output.split("\n") { lines.push(line.split(",")) }
+    for f in lines {
+        if f[0] != "error" || f.len() < 2 || f[1] != "0" { continue }
+        for i in 2..std.num.max(f.len(), 2) {
+            if i > 2 { out.failure.push(",") }
+            out.failure.push(f[i])
+        }
+        return move out
+    }
+    let failures: Vec<str> = []
+    for step in steps {
+        let line: Option<Vec<str>> = .None
+        for f in lines {
+            if f.len() > 1 && anchor.text.parse_number(f[1]) == .Some(step.sequence.to_f64()) {
+                line = .Some(f.clone())
+                break
+            }
+        }
+        let w = step.move_.window
+        let done = anchor.windows.verify(line, step.move_)
+        let e = anchor.log.Event.new(if !done.error.is_empty() { "window.failed" } else if done.constrained { "window.constrained" } else { "window.moved" })
+        e.details.num("sequence", step.sequence.to_f64())
+        e.details.text("appName", w.app_name)
+        e.details.text("title", w.title)
+        e.details.raw("before", anchor.json.of_window(w))
+        e.details.raw("target", anchor.json.of_window(step.move_.target))
+        if done.actual is .Some(b) { e.details.raw("actual", bounds(b)) }
+        e.details.raw("effectiveTarget", anchor.json.of_window(done.expected))
+        if !done.error.is_empty() { e.details.text("error", done.error) }
+        out.events.push(move e)
+        if !done.error.is_empty() {
+            failures.push("${w.title}: ${done.error}")
+        } else if done.constrained && done.actual is .Some(b) {
+            out.adjusted.push(anchor.model.Window { monitor_id: step.move_.monitor.id.clone(), ..w.at(b) })
+        }
+    }
+    out.failure = std.text.join(failures, "; ")
+    move out
+}
+
+/// The windows of one app that one script moves.
+priv struct Group { app: str, steps: Vec<anchor.script.Step> }
+
+priv fn by_app(moves: [anchor.windows.Move]) -> Vec<Group> {
+    let groups: Vec<Group> = []
+    for i in 0..moves.len() {
+        let app = moves[i].window.app_name.clone()
+        let step = anchor.script.Step { sequence: i + 1, move_: moves[i].clone() }
+        let at: Option<u64> = .None
+        for g in 0..groups.len() { if groups[g].app == app { at = .Some(g) } }
+        match at {
+            .Some(g) => groups[g].steps.push(move step)
+            .None => groups.push(Group { app, steps: [move step] })
+        }
+    }
+    groups
+}
+
+/// Moves windows, all apps at once, and gives back the ones whose apps kept a size of their own.
+priv fn phase(name: str, moves: [anchor.windows.Move], mut log: anchor.log.Log) -> Vec<anchor.model.Window> needs { anchor.host.Needs } fails { anchor.Problem } {
+    let start = anchor.log.Event.new("phase.start")
+    start.details.text("phase", name)
+    start.details.num("windowsCount", moves.len().to_f64())
+    log.record(start)
+
+    let groups = by_app(moves)
+    let commands: Vec<std.sys.Command> = []
+    for g in groups {
+        let e = anchor.log.Event.new("native.start")
+        e.details.raw("apps", anchor.json.list([anchor.json.quote(g.app)]))
+        e.details.num("windowsCount", g.steps.len().to_f64())
+        log.record(e)
+        commands.push(anchor.host.osascript(.AppleScript, anchor.script.restore(g.app, g.steps), []))
+    }
+    let answers: Vec<std.sys.Output> = if commands.is_empty() { [] } else { anchor.host.run_all(commands) }
+
+    let adjusted: Vec<anchor.model.Window> = []
+    let failures: Vec<str> = []
+    for i in 0..groups.len() {
+        let g = groups[i]
+        let failure: str = ""
+        try {
+            let output = anchor.host.answer(answers[i])?
+            // System Events can't find some apps by name. Accessibility can.
+            if output.starts_with("error,0,") || output.contains("\nerror,0,") {
+                if anchor.ax.move_app(g.app, g.steps) is .Some(moved) { output = moved }
+            }
+            let report = check(output, g.steps)
+            for e in report.events { log.record(e) }
+            for w in report.adjusted { adjusted.push(w.clone()) }
+            failure = report.failure.clone()
+        } catch { anchor.Problem { message } => failure = message }
+        if failure.is_empty() { continue }
+        let e = anchor.log.Event.new("native.failed")
+        e.details.raw("apps", anchor.json.list([anchor.json.quote(g.app)]))
+        e.details.text("error", failure)
+        log.record(e)
+        failures.push("Error: $failure")
+    }
+
+    let end = anchor.log.Event.new(if failures.is_empty() { "phase.complete" } else { "phase.failed" })
+    end.details.text("phase", name)
+    let why = std.text.join(failures, "; ")
+    if failures.is_empty() { end.details.num("windowsCount", moves.len().to_f64()) } else { end.details.text("error", why) }
+    log.record(end)
+    if !failures.is_empty() { fail anchor.Problem { message: why } }
+    adjusted
+}
+
+priv fn run_logged(
+    setup: anchor.host.Setup
+    a: anchor.model.Anchor
+    windows: [anchor.model.Window]
+    only: Option<anchor.model.Window>
+    mut log: anchor.log.Log
+) -> Vec<anchor.model.Window> needs { anchor.host.Needs } fails { anchor.Problem } {
+    let done = anchor.log.Event.new("restore.complete")
+    if windows.len() == 0 {
+        done.details.num("movedCount", 0.0)
+        log.record(done)
+        return []
+    }
+    let now = anchor.capture.layout(setup)?
+    let open: Vec<anchor.model.Window> = match only {
+        .Some(w) => {
+            let one = now.windows[anchor.windows.select(now.windows, w)?].clone()
+            [one]
+        }
+        .None => now.windows.clone()
+    }
+    let monitors = anchor.monitors.to_window_coordinates(now.monitors)
+    let e = anchor.log.Event.new("restore.snapshot")
+    e.details.raw("monitors", anchor.json.of_monitors(monitors))
+    e.details.raw("currentWindows", anchor.json.of_windows(open))
+    e.details.raw("savedWindows", anchor.json.of_windows(windows))
+    e.details.raw("savedMonitors", anchor.json.of_monitors(a.monitors))
+    log.record(e)
+
+    let plan = anchor.windows.plan(open, anchor.windows.remap(windows, a.monitors, monitors), monitors)?
+    for planned in plan.events { log.record(planned) }
+
+    // Windows that aren't saved move first, and saved ones after them.
+    let adjusted: Vec<anchor.model.Window> = []
+    let failures: Vec<str> = []
+    for listed in [false, true] {
+        let name = if listed { "listed" } else { "unlisted" }
+        let moves = if listed { plan.listed.view_of() } else { plan.unlisted.view_of() }
+        try { for w in phase(name, moves, mut log)? { adjusted.push(w.clone()) } } catch {
+            anchor.Problem { message } => failures.push(message)
+        }
+    }
+    if !failures.is_empty() {
+        fail anchor.Problem {
+            message: "Some windows could not be restored (${log.id}). See ~/.anchor/logs/restore.jsonl. ${std.text.join(failures, "; ")}"
+        }
+    }
+    done.details.num("movedCount", (plan.unlisted.len() + plan.listed.len()).to_f64())
+    done.details.num("unlistedCount", plan.unlisted.len().to_f64())
+    done.details.num("listedCount", plan.listed.len().to_f64())
+    done.details.num("adjustedCount", adjusted.len().to_f64())
+    log.record(done)
+    adjusted
+}
+
+/// Moves open windows to where `windows` of the anchor `a` were, and windows of the same apps that
+/// aren't saved to where their app's windows usually are. `only` limits it to one open window.
+/// Gives back the windows whose apps kept a size of their own.
+pub fn run(
+    setup: anchor.host.Setup
+    a: anchor.model.Anchor
+    windows: [anchor.model.Window]
+    only: Option<anchor.model.Window>
+) -> Vec<anchor.model.Window> needs { anchor.host.Needs } fails { anchor.Problem } {
+    let log = anchor.log.Log.new(setup)
+    let e = anchor.log.Event.new("restore.start")
+    e.details.text("anchorName", a.name)
+    e.details.num("savedWindowsCount", windows.len().to_f64())
+    e.details.flag("parallel", true)
+    log.record(e)
+    run_logged(setup, a, windows, only, mut log) catch { anchor.Problem { message } => {
+        let failed = anchor.log.Event.new("restore.failed")
+        failed.details.text("error", message)
+        log.record(failed)
+        fail anchor.Problem { message }
+    } }
+}

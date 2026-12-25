@@ -1,0 +1,5 @@
+/// Anchor: the core, the command line and the macOS app.
+Workspace {
+    members: ["packages/core"]
+    toolchain: "0.0.22"
+}

@@ -1,0 +1,99 @@
+namespace anchor.capture.tests
+
+test "windows belong to the display that shows them" {
+    provide { anchor.fakes.Fakes } {
+        let office = anchor.model.Monitor { id: "5", name: "LG QHD", x: 1728.0, y: 720.0, width: 2560.0, height: 1440.0, scale_factor: 1.0, is_primary: false }
+        let laptop = anchor.model.Monitor { width: 1728.0, height: 1117.0, ..anchor.fakes.laptop() }
+        anchor.fakes.desk([laptop, office], [anchor.fakes.window("Arc", "Above", 1728.0, -1013.0, 800.0, 600.0), anchor.fakes.window("Arc", "Below", 0.0, 0.0, 800.0, 600.0)])
+        let now = anchor.capture.layout(anchor.fakes.setup())?
+        assert now.windows[0].monitor_id == "5" && now.windows[1].monitor_id == "1"
+    }
+}
+
+test "no windows at all means no permission, if there is none" {
+    provide { anchor.fakes.Fakes } {
+        anchor.fakes.desk([anchor.fakes.laptop()], [])
+        assert anchor.capture.layout(anchor.fakes.setup())?.windows.is_empty()
+        anchor.fakes.say(anchor.fakes.TRUSTED, "false")
+        assert anchor.fakes.problem(try anchor.capture.layout(anchor.fakes.setup())) == "Permission denied: Please grant Anchor permission to control System Events in System Settings > Privacy & Security > Accessibility"
+    }
+}
+
+test "failures say what couldn't be read" {
+    provide { anchor.fakes.Fakes } {
+        anchor.fakes.desk([anchor.fakes.laptop()], [])
+        anchor.fakes.refuse(anchor.fakes.WINDOWS, "AppleScript failed")
+        assert anchor.fakes.problem(try anchor.capture.layout(anchor.fakes.setup())) == "Failed to list open windows: AppleScript execution failed: AppleScript failed"
+        anchor.fakes.say(anchor.fakes.MONITORS, "[]")
+        assert anchor.fakes.problem(try anchor.capture.monitors()) == "Failed to get monitor information: No monitors detected"
+        assert anchor.fakes.problem(try anchor.capture.layout(anchor.fakes.setup())) == "Failed to get monitor information: No monitors detected"
+        anchor.fakes.refuse(anchor.fakes.MONITORS, "no screens")
+        assert anchor.fakes.problem(try anchor.capture.monitors()) == "Failed to get monitor information: no screens"
+    }
+}
+
+/// Accessibility with one Device Hub window, which goes where it's told.
+@derive(Copy)
+priv struct Hub { x: f64 = 0.0, y: f64 = 33.0, width: f64 = 506.0, height: f64 = 1083.0, left_open: i64 = 0 }
+
+priv shareable service HubControl { fn left_open() -> i64 }
+
+priv layer HubAx: anchor.ax.Ax, HubControl {
+    let hub: std.sync.Shared<std.sync.Mutex<Hub>> = std.sync.Shared.new_mutex<Hub>(Hub {})
+    fn left_open() -> i64 { std.sync.Shared.with_mutex<Hub, i64>(hub, |mut h: Hub| -> i64 { h.left_open }) }
+    fn owners(app: [u8], mut pids: [i32]) -> i32 {
+        if app != std.bytes.of_str("Device Hub") { return 0 }
+        pids[0] = 67346
+        1
+    }
+    fn open(_pid: i32, mut count: i32) -> u64 {
+        count = 1
+        std.sync.Shared.with_mutex<Hub, ()>(hub, |mut h: Hub| { h.left_open += 1 })
+        9
+    }
+    fn read(_app: u64, index: i32, mut window: anchor.ax.Seen, mut title: [u8]) -> i32 {
+        if index != 0 { return -1 }
+        std.sync.Shared.with_mutex<Hub, ()>(hub, |mut h: Hub| {
+            window.x = h.x
+            window.y = h.y
+            window.width = h.width
+            window.height = h.height
+            window.has_bounds = 1
+        })
+        let text = std.bytes.of_str("Reservations:8081")
+        for i in 0..text.len() { title[i] = text[i] }
+        text.len().to_i32()
+    }
+    fn set(_app: u64, _index: i32, what: i32, first: f64, second: f64) -> i32 {
+        std.sync.Shared.with_mutex<Hub, ()>(hub, |mut h: Hub| {
+            if what == 0 {
+                h.x = first
+                h.y = second
+            } else {
+                h.width = first
+                h.height = second
+            }
+        })
+        0
+    }
+    fn can_resize(_app: u64, _index: i32) -> i32 { 1 }
+    fn close(_app: u64) { std.sync.Shared.with_mutex<Hub, ()>(hub, |mut h: Hub| { h.left_open -= 1 }) }
+}
+
+test "apps that System Events can't look into are read and moved through Accessibility" {
+    provide { anchor.fakes.Fakes } { provide { HubAx } {
+        anchor.fakes.desk([anchor.fakes.laptop()], [])
+        anchor.fakes.say(anchor.fakes.WINDOWS, "UNREGISTERED\tDevice Hub\n${anchor.fakes.line(anchor.fakes.window("Slack", "general", 0.0, 0.0, 300.0, 300.0))}")
+        let now = anchor.capture.layout(anchor.fakes.setup())?
+        assert ["${w.app_name}:${w.title}" for w in now.windows] == ["Slack:general", "Device Hub:Reservations:8081"]
+        assert now.windows[1].id == "67346-Reservations:8081" && now.windows[1].height == 1083.0
+
+        let saved = anchor.model.Window { x: 120.0, y: 40.0, width: 500.0, height: 800.0, ..now.windows[1].clone() }
+        let a = anchor.model.Anchor { name: "Desk", timestamp: 0, monitors: [anchor.fakes.laptop()], windows: [saved] }
+        anchor.fakes.say(anchor.fakes.MOVE, "error,0,-1728,Device Hub has no registered PID.")
+        let _ = anchor.restore.run(anchor.fakes.setup(), a, a.windows, .None)?
+        assert anchor.fakes.moves()[0].contains("bundle identifier is \"com.apple.dt.Devices\" and unix id is not 0")
+        assert anchor.fakes.logged("window.moved")?[0].contains("\"actual\":{\"x\":120,\"y\":40,\"width\":500,\"height\":800}")
+        assert HubControl.left_open() == 0
+    } }
+}

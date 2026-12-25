@@ -1,0 +1,58 @@
+/// The Accessibility permission, without which other apps' windows can't be read or moved.
+namespace anchor.permissions
+
+/// Whether an error is macOS refusing access, rather than something else going wrong.
+pub fn refused(message: str) -> bool { message.contains("assistive access") || message.contains("not allowed") }
+
+priv fn ask(script: str) -> bool needs { std.sys.Process } fails { anchor.Problem } {
+    let out = anchor.host.run(anchor.host.osascript(.JavaScript, script, []))
+    let said = anchor.host.answer(out) catch { anchor.Problem { message } => {
+        if refused(message) { return false }
+        fail anchor.Problem { message }
+    } }
+    said == "true"
+}
+
+pub fn granted() -> bool needs { std.sys.Process } fails { anchor.Problem } { ask(anchor.script.TRUSTED)? }
+
+/// Has macOS ask the user, if this app doesn't have the permission.
+pub fn prompt() -> bool needs { std.sys.Process } fails { anchor.Problem } { ask(anchor.script.PROMPT)? }
+
+/// Opens the Accessibility page of System Settings, or as close to it as this macOS gets.
+pub fn open_settings() needs { std.sys.Process } fails { anchor.Problem } {
+    let tries: [Vec<str>; 4] = [
+        ["x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility"]
+        ["x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"]
+        ["-a", "System Settings"]
+        ["-a", "System Preferences"]
+    ]
+    let last: str = ""
+    for args in tries {
+        let cmd = std.sys.command("open")
+        for a in args { std.sys.arg(mut cmd, a) }
+        let out = anchor.host.run(cmd)
+        if anchor.host.ok(out) { return }
+        last = anchor.host.why(out)
+    }
+    fail anchor.Problem { message: move last }
+}
+
+/// How to grant the permission to `app`.
+pub fn instructions(app: str) -> str {
+    r#"Anchor needs accessibility permissions to manage window positions.
+
+To grant permissions:
+1. Open System Preferences > Privacy & Security > Accessibility
+2. Click the lock icon to make changes (if locked)
+3. Find "@" in the list
+4. Check the checkbox next to "@"
+5. You may need to restart @ after granting permissions
+
+Note: If you don't see "@" in the list:
+- Click the "+" button
+- Navigate to Applications and select @
+- Or navigate to /usr/bin and select the terminal executable
+
+For VS Code integrated terminal users:
+- You may need to grant permissions to "Visual Studio Code" or "Code Helper""#.replace("@", app)
+}

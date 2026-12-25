@@ -1,0 +1,15 @@
+/// Where an anchor was saved.
+namespace anchor.location
+
+priv const LIMIT_NS: u64 = 12_000_000_000
+
+/// Where the Mac is now. Saving goes on without a place if the user said no, if finding it takes too
+/// long, or if anything else goes wrong.
+pub fn current() -> Option<anchor.model.Location> needs { std.sys.Clock, std.sys.Process } {
+    let cmd = anchor.host.osascript(.JavaScript, anchor.script.LOCATION, [])
+    cmd.timeout_ns = LIMIT_NS
+    let said = anchor.host.answer(anchor.host.run(cmd)) catch { anchor.Problem { .. } => return .None }
+    let value = std.json.Value.parse(said) catch { std.json.Bad { .. } => return .None }
+    let found = anchor.json.location(value) catch { anchor.Problem { .. } => return .None }
+    .Some(found)
+}

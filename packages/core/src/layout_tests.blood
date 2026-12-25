@@ -1,0 +1,82 @@
+namespace anchor.layout.tests
+
+fn saved() -> anchor.model.Window {
+    anchor.model.Window {
+        id: "old-process"
+        app_name: "Example App"
+        title: "Saved"
+        monitor_id: "1"
+        x: 100.0
+        y: 50.0
+        width: 800.0
+        height: 600.0
+        is_visible: true
+        is_minimized: false
+        is_maximized: false
+    }
+}
+
+fn monitor(id: str) -> anchor.model.Monitor {
+    anchor.model.Monitor { id: id.clone(), name: "Laptop", x: 0.0, y: 0.0, width: 1728.0, height: 1117.0, scale_factor: 2.0, is_primary: true }
+}
+
+test "pairs exact app and title across changed process IDs and positions" {
+    let current = anchor.model.Window { id: "new-process", x: 300.0, ..saved() }
+    let rows = anchor.layout.compare([saved()], [current.clone()])
+    assert rows.len() == 1
+    assert rows[0].saved == .Some(saved())
+    assert rows[0].current == .Some(current.clone())
+    assert !anchor.layout.same_window(saved(), current)
+    assert anchor.layout.same_window(saved(), anchor.model.Window { id: "new-process", ..saved() })
+}
+
+test "retains closed saved windows and adds unlisted current windows" {
+    let current = anchor.model.Window { id: "new", title: "New title", ..saved() }
+    let rows = anchor.layout.compare([saved()], [current.clone()])
+    assert rows.len() == 2
+    assert rows[0].current is .None
+    assert rows[1].saved is .None
+    assert rows[1].current == .Some(current)
+}
+
+test "does not pair equal titles from different apps" {
+    let other = anchor.model.Window { app_name: "Other App", ..saved() }
+    assert anchor.layout.compare([saved()], [other]).len() == 2
+}
+
+test "pairs same-title windows by existing bounds without reusing a current window" {
+    let second = anchor.model.Window { id: "other", x: 500.0, ..saved() }
+    let current = [
+        anchor.model.Window { id: "new-second", ..second.clone() }
+        anchor.model.Window { id: "new-first", ..saved() }
+    ]
+    let rows = anchor.layout.compare([saved(), second], current)
+    assert rows.len() == 2
+    assert rows[0].current is .Some(w) && w.x == 100.0
+    assert rows[1].current is .Some(w) && w.x == 500.0
+}
+
+test "groups windows by app in name order" {
+    let rows = anchor.layout.compare([
+        anchor.model.Window { app_name: "zed", ..saved() }
+        anchor.model.Window { app_name: "Arc", ..saved() }
+        anchor.model.Window { app_name: "zed", title: "Second", ..saved() }
+        anchor.model.Window { app_name: "Mail", ..saved() }
+    ], [])
+    let groups = anchor.layout.by_app(rows)
+    assert groups.len() == 3
+    assert groups[0].app == "Arc" && groups[1].app == "Mail" && groups[2].app == "zed"
+    assert groups[2].rows.len() == 2 && groups[2].rows[1].window.title == "Second"
+}
+
+test "a window is changed when it moves, its monitor changes, or it isn't saved" {
+    let same = anchor.layout.compare([saved()], [saved()])
+    assert !anchor.layout.changed(same[0], [monitor("1")], [monitor("1")])
+    let moved = anchor.layout.compare([saved()], [anchor.model.Window { y: 51.0, ..saved() }])
+    assert anchor.layout.changed(moved[0], [monitor("1")], [monitor("1")])
+    let rescaled = anchor.model.Monitor { scale_factor: 1.0, ..monitor("1") }
+    assert anchor.layout.changed(same[0], [monitor("1")], [rescaled])
+    assert anchor.layout.changed(same[0], [monitor("1")], [])
+    assert anchor.layout.changed(anchor.layout.compare([], [saved()])[0], [], [])
+    assert !anchor.layout.changed(anchor.layout.compare([saved()], [])[0], [], [])
+}

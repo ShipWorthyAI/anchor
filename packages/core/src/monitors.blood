@@ -1,0 +1,118 @@
+/// Which display is which, and which one a window is on.
+namespace anchor.monitors
+
+/// Turns AppKit's screen frames into the coordinates windows use, which start at the primary
+/// display's top left corner.
+pub fn to_window_coordinates(monitors: [anchor.model.Monitor]) -> Vec<anchor.model.Monitor> {
+    if monitors.len() == 0 { return [] }
+    let primary = primary_of(monitors)
+    let top = monitors[primary].y + monitors[primary].height
+    [anchor.model.Monitor { y: top - m.y - m.height, ..m.clone() } for m in monitors]
+}
+
+/// The index of the primary display, or of the first if none says it is.
+pub fn primary_of(monitors: [anchor.model.Monitor]) -> u64 {
+    for i in 0..monitors.len() { if monitors[i].is_primary { return i } }
+    0
+}
+
+/// The display that contains a point, or else the closest one.
+pub fn at_point(x: f64, y: f64, monitors: [anchor.model.Monitor]) -> Option<u64> {
+    for i in 0..monitors.len() {
+        let m = monitors[i]
+        if x >= m.x && x < m.x + m.width && y >= m.y && y < m.y + m.height { return .Some(i) }
+    }
+    let best: Option<u64> = .None
+    let least = std.f64.INFINITY
+    for i in 0..monitors.len() {
+        let m = monitors[i]
+        let dx = std.num.max(std.num.max(m.x - x, 0.0), x - (m.x + m.width - 1.0))
+        let dy = std.num.max(std.num.max(m.y - y, 0.0), y - (m.y + m.height - 1.0))
+        let distance = (dx * dx + dy * dy).sqrt()
+        if distance < least {
+            least = distance
+            best = .Some(i)
+        }
+    }
+    best
+}
+
+/// The display that shows most of `b`, or the closest one if none shows any of it.
+pub fn at_bounds(b: anchor.model.Bounds, monitors: [anchor.model.Monitor]) -> Option<u64> {
+    let best: Option<u64> = .None
+    let largest = 0.0
+    for i in 0..monitors.len() {
+        let m = monitors[i]
+        let width = std.num.max(0.0, std.num.min(b.x + b.width, m.x + m.width) - std.num.max(b.x, m.x))
+        let height = std.num.max(0.0, std.num.min(b.y + b.height, m.y + m.height) - std.num.max(b.y, m.y))
+        if width * height > largest {
+            largest = width * height
+            best = .Some(i)
+        }
+    }
+    if best is .None { at_point(b.x, b.y, monitors) } else { best }
+}
+
+/// Moves and shrinks `b` until it fits the display.
+pub fn clamp(b: anchor.model.Bounds, m: anchor.model.Monitor) -> anchor.model.Bounds {
+    let width = std.num.max(100.0, std.num.min(b.width, m.width))
+    let height = std.num.max(50.0, std.num.min(b.height, m.height))
+    anchor.model.Bounds {
+        x: std.num.max(m.x, std.num.min(b.x, m.x + m.width - width))
+        y: std.num.max(m.y, std.num.min(b.y, m.y + m.height - height))
+        width
+        height
+    }
+}
+
+/// Names a set of displays by their IDs, sizes and places.
+pub fn hash(monitors: [anchor.model.Monitor]) -> str {
+    if monitors.len() == 0 { return "" }
+    let parts: Vec<str> = []
+    for m in monitors {
+        let (x, y) = (anchor.text.num(m.x), anchor.text.num(m.y))
+        parts.push("${m.id}:${anchor.text.num(m.width)}x${anchor.text.num(m.height)}@$x,$y")
+    }
+    parts.sort()
+    anchor.hash.hex(std.text.join(parts, "|"))
+}
+
+priv fn has_uuid(m: anchor.model.Monitor) -> bool {
+    match m.uuid {
+        .Some(uuid) => !uuid.is_empty()
+        .None => false
+    }
+}
+
+/// Whether both are the same physical display, wherever it's arranged.
+pub fn same_display(a: anchor.model.Monitor, b: anchor.model.Monitor) -> bool {
+    if has_uuid(a) && has_uuid(b) { return a.uuid == b.uuid }
+    // Without UUIDs, the best sign is the same model at the same resolution.
+    a.name == b.name && a.width == b.width && a.height == b.height && a.scale_factor == b.scale_factor
+}
+
+/// For each saved display, the current one it is, each used once. Displays with a UUID choose first,
+/// so that one without can't take a display that a UUID identifies.
+pub fn pair(saved: [anchor.model.Monitor], current: [anchor.model.Monitor]) -> Vec<Option<u64>> {
+    let used: Vec<bool> = Vec.filled(current.len(), false)
+    let out: Vec<Option<u64>> = Vec.filled(saved.len(), .None)
+    for with_uuid in [true, false] {
+        for i in 0..saved.len() {
+            if has_uuid(saved[i]) != with_uuid { continue }
+            for j in 0..current.len() {
+                if used[j] || !same_display(saved[i], current[j]) { continue }
+                used[j] = true
+                out[i] = .Some(j)
+                break
+            }
+        }
+    }
+    out
+}
+
+/// Whether the saved displays are exactly the ones connected now.
+pub fn matches(saved: [anchor.model.Monitor], current: [anchor.model.Monitor]) -> bool {
+    if saved.len() != current.len() { return false }
+    for found in pair(saved, current) { if found is .None { return false } }
+    true
+}

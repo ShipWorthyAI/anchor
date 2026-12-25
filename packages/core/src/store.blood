@@ -1,0 +1,106 @@
+/// Anchors on disk: one file each in `~/.anchor/anchors`, readable by the user only.
+namespace anchor.store
+
+priv fn data(home: str) -> str { std.path.join(home, ".anchor") }
+
+pub fn directory(home: str) -> str { std.path.join(data(home), "anchors") }
+
+/// Makes `~/.anchor` and the folder `name` in it.
+pub fn make_folder(home: str, name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let folder = std.path.join(data(home), name)
+    for path in [data(home), folder.clone()] {
+        std.sys.Fs.create_dir_mode(path, 0o700) catch {
+            std.sys.IoError { kind: .Exists, .. } => {}
+            _ => ?
+        }
+    }
+    folder
+}
+
+priv fn problem(e: std.sys.IoError) -> anchor.Problem { anchor.Problem { message: "$e" } }
+
+/// Whether `name` could name something outside the folder.
+priv fn escapes(name: str) -> bool {
+    name == "." || name == ".." || name.contains("/") || name.contains("\\") || name.contains("\0")
+}
+
+/// The file that an anchor called `name` is written to.
+priv fn path_to_write(home: str, name: str) -> str fails { anchor.Problem } {
+    let id = anchor.text.slugify(name)
+    if id.is_empty() { fail anchor.Problem { message: "Invalid anchor id '$id': must contain letters or numbers" } }
+    std.path.join(directory(home), "$id.json")
+}
+
+priv fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    let stat = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) catch { std.sys.IoError { .. } => return false }
+    stat.kind == .File
+}
+
+/// The file of the anchor called `name`, or `.None` if there isn't one.
+pub fn find(home: str, name: str) -> Option<str> needs { std.sys.Fs } fails { anchor.Problem } {
+    if anchor.text.trim(name).is_empty() || escapes(name) { fail anchor.Problem { message: "Invalid anchor id '$name'" } }
+    for id in [anchor.text.slugify(name), name.clone()] {
+        if id.is_empty() { continue }
+        let path = std.path.join(directory(home), "$id.json")
+        if is_file(path) { return .Some(path) }
+    }
+    .None
+}
+
+pub fn path(home: str, name: str) -> str needs { std.sys.Fs } fails { anchor.Problem } {
+    find(home, name)? ?? fail anchor.Problem { message: "Anchor '$name' not found" }
+}
+
+/// Every anchor, newest first. Files that aren't anchors are reported and skipped.
+pub fn list(home: str) -> Vec<anchor.model.Anchor> needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { anchor.Problem } {
+    let folder = make_folder(home, "anchors") catch { e => fail problem(e) }
+    let entries = std.sys.Fs.list(folder) catch { e => fail problem(e) }
+    let out: Vec<anchor.model.Anchor> = []
+    for entry in entries {
+        if entry.kind != .File || entry.name.starts_with(".") || !entry.name.ends_with(".json") { continue }
+        let file = std.path.join(folder, entry.name)
+        try { out.push(anchor.json.decode(std.sys.Fs.read(file)?)?) } catch {
+            anchor.Problem { message } => std.sys.Stdio.eprintln("Skipping invalid anchor file: $file: $message")
+            std.sys.IoError { .. } => std.sys.Stdio.eprintln("Skipping invalid anchor file: $file")
+        }
+    }
+    out.sort_by { (a: anchor.model.Anchor, b: anchor.model.Anchor) -> Ordering => b.timestamp.cmp(a.timestamp) }
+    out
+}
+
+pub fn load(home: str, name: str) -> anchor.model.Anchor needs { std.sys.Clock, std.sys.Fs } fails { anchor.Problem } {
+    let file = path(home, name)?
+    let bytes = std.sys.Fs.read(file) catch { e => fail problem(e) }
+    anchor.json.load(bytes)?
+}
+
+/// Writes `text` over `path` in one step, so that a crash can't leave half an anchor.
+priv fn write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.AtomicFile.create(path, 0o600)?
+    file.write_all(std.bytes.of_str(text)) catch {
+        std.sys.IoError { path: at, kind } => {
+            (move file).abort()
+            fail std.sys.IoError { path: at, kind }
+        }
+    }
+    (move file).commit()?
+}
+
+pub fn save(home: str, a: anchor.model.Anchor) needs { std.sys.Fs } fails { anchor.Problem } {
+    let path = path_to_write(home, a.name)?
+    try {
+        let _ = make_folder(home, "anchors")?
+        write(path, anchor.json.encode(a))?
+    } catch { e => fail problem(e) }
+}
+
+/// Writes `a` to the file it was loaded from.
+pub fn update(home: str, a: anchor.model.Anchor) needs { std.sys.Fs } fails { anchor.Problem } {
+    let file = path(home, a.name)?
+    write(file, anchor.json.encode(a)) catch { e => fail problem(e) }
+}
+
+pub fn remove(home: str, name: str) needs { std.sys.Fs } fails { anchor.Problem } {
+    let file = path(home, name)?
+    std.sys.Fs.remove(file) catch { e => fail problem(e) }
+}

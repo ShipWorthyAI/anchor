@@ -1,0 +1,315 @@
+/// Reading what scripts say about windows, and working out where windows go.
+namespace anchor.windows
+
+/// System Events calls Xcode's Device Hub by its executable's name, and Accessibility by its
+/// display name. Anchor uses the display name.
+pub fn app_name(name: str) -> str { if name == "DeviceHub" { "Device Hub" } else { name.clone() } }
+
+/// Names what a window looks like, apart from its title and ID.
+pub fn hash(w: anchor.model.Window) -> str {
+    let o = anchor.json.Object.new()
+    o.text("appName", w.app_name)
+    o.num("height", w.height)
+    o.flag("isMaximized", w.is_maximized)
+    o.flag("isMinimized", w.is_minimized)
+    o.flag("isVisible", w.is_visible)
+    o.text("monitorId", w.monitor_id)
+    o.num("width", w.width)
+    o.num("x", w.x)
+    o.num("y", w.y)
+    anchor.hash.hex((move o).finish())
+}
+
+/// Splits a line of comma-separated fields. A field can be in quotes, with `\"` and `\\` inside.
+pub fn fields(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let now = std.bytes.Bytes.new()
+    let quoted = false
+    let i: u64 = 0
+    while i < line.len() {
+        let b = line.byte(i)
+        if b == '\\' && i + 1 < line.len() && (line.byte(i + 1) == '"' || line.byte(i + 1) == '\\') {
+            now.push_byte(line.byte(i + 1))
+            i += 1
+        } else if b == '"' {
+            quoted = !quoted
+        } else if b == ',' && !quoted {
+            out.push(anchor.text.trim(std.text.from_utf8_lossy(now.view_of())))
+            now.clear()
+        } else {
+            now.push_byte(b)
+        }
+        i += 1
+    }
+    if now.len() > 0 || quoted { out.push(anchor.text.trim(std.text.from_utf8_lossy(now.view_of()))) }
+    out
+}
+
+/// What the window script found.
+@derive(Eq)
+pub struct Census {
+    pub windows: Vec<anchor.model.Window>
+    /// Apps that System Events lists without a process ID, whose windows need another way.
+    pub unregistered: Vec<str>
+}
+
+priv const UNREGISTERED: str = "UNREGISTERED\t"
+
+priv fn whole(text: str, fallback: f64) -> f64 {
+    let x = (anchor.text.parse_number(text) ?? 0.0).trunc()
+    if x == 0.0 { fallback } else { x }
+}
+
+/// Reads the window script's output. Lines that don't describe a window are skipped.
+pub fn census(raw: str) -> Census {
+    let out = Census { windows: [], unregistered: [] }
+    for line in raw.split("\n") {
+        if line.starts_with(UNREGISTERED) {
+            let name = anchor.text.trim(line[UNREGISTERED.len()..line.len()])
+            if !name.is_empty() { out.unregistered.push(name) }
+            continue
+        }
+        let f = fields(line)
+        // AXUnknown is what Arc calls its internal windows, which aren't on the desktop.
+        if f.len() < 10 || f.len() > 10 && f[10] == "AXUnknown" { continue }
+        out.windows.push(anchor.model.Window {
+            id: "${f[1]}-${f[2]}"
+            app_name: app_name(f[0])
+            title: f[2].clone()
+            monitor_id: "primary"
+            x: whole(f[3], 0.0)
+            y: whole(f[4], 0.0)
+            width: whole(f[5], 100.0)
+            height: whole(f[6], 100.0)
+            is_minimized: f[7] == "true"
+            is_visible: f[8] == "true"
+            is_maximized: f[9] == "true"
+        })
+    }
+    out
+}
+
+/// Says which display each window is on. `monitors` are in window coordinates.
+pub fn place(mut windows: Vec<anchor.model.Window>, monitors: [anchor.model.Monitor]) {
+    for i in 0..windows.len() {
+        if anchor.monitors.at_bounds(windows[i].bounds(), monitors) is .Some(m) {
+            windows[i].monitor_id = monitors[m].id.clone()
+        }
+    }
+}
+
+/// The saved window that an open one is: the first unused one of the same app and exact title.
+pub fn find_saved(open: anchor.model.Window, saved: [anchor.model.Window], used: [bool]) -> Option<u64> {
+    for i in 0..saved.len() {
+        if !used[i] && anchor.layout.same_identity(saved[i], open) { return .Some(i) }
+    }
+    .None
+}
+
+/// Where an app's windows go when they aren't saved: the bounds most of its saved windows have, and
+/// the larger ones if several are as common.
+pub fn usual(app: str, saved: [anchor.model.Window]) -> Option<u64> {
+    let best: Option<u64> = .None
+    let most: u64 = 0
+    let area = 0.0
+    for i in 0..saved.len() {
+        if saved[i].app_name != app { continue }
+        let same: u64 = 0
+        let earlier = false
+        for j in 0..saved.len() {
+            if saved[j].app_name != app || saved[j].bounds() != saved[i].bounds() { continue }
+            same += 1
+            if j < i { earlier = true }
+        }
+        if earlier { continue }
+        let size = saved[i].width * saved[i].height
+        if best is .None || same > most || same == most && size > area {
+            best = .Some(i)
+            most = same
+            area = size
+        }
+    }
+    best
+}
+
+/// Whether `now` is where it should be, give or take 1% of the target's size.
+pub fn near(now: anchor.model.Bounds, target: anchor.model.Bounds) -> bool {
+    let dx = std.num.max(1.0, target.width * 0.01)
+    let dy = std.num.max(1.0, target.height * 0.01)
+    (now.x - target.x).abs() <= dx && (now.width - target.width).abs() <= dx
+        && (now.y - target.y).abs() <= dy && (now.height - target.height).abs() <= dy
+}
+
+/// Moves saved windows along with their displays, for displays that are arranged differently now.
+/// `current` is in window coordinates.
+pub fn remap(
+    windows: [anchor.model.Window]
+    saved: [anchor.model.Monitor]
+    current: [anchor.model.Monitor]
+) -> Vec<anchor.model.Window> {
+    let displays = anchor.monitors.to_window_coordinates(saved)
+    let out: Vec<anchor.model.Window> = []
+    for w in windows {
+        // Where the window is counts, not `monitor_id`, which old anchors can have wrong.
+        let from = anchor.monitors.at_bounds(w.bounds(), displays)
+        let to: Option<u64> = .None
+        if from is .Some(d) {
+            for i in 0..current.len() {
+                if anchor.monitors.same_display(displays[d], current[i]) {
+                    to = .Some(i)
+                    break
+                }
+            }
+        }
+        match (from, to) {
+            (.Some(d), .Some(m)) => out.push(anchor.model.Window {
+                x: current[m].x + w.x - displays[d].x
+                y: current[m].y + w.y - displays[d].y
+                monitor_id: current[m].id.clone()
+                ..w.clone()
+            })
+            _ => out.push(w.clone())
+        }
+    }
+    out
+}
+
+/// One window to move.
+@derive(Eq)
+pub struct Move {
+    /// The open window as it was captured.
+    pub window: anchor.model.Window
+    pub target: anchor.model.Window
+    pub monitor: anchor.model.Monitor
+}
+
+/// What one restore will do.
+pub struct Plan {
+    /// Windows that aren't saved, but whose app is.
+    pub unlisted: Vec<Move>
+    pub listed: Vec<Move>
+    /// For the restore log, in order.
+    pub events: Vec<anchor.log.Event>
+}
+
+/// Plans where each open window goes. `saved` and `monitors` are in current window coordinates.
+pub fn plan(
+    open: [anchor.model.Window]
+    saved: [anchor.model.Window]
+    monitors: [anchor.model.Monitor]
+) -> Plan fails { anchor.Problem } {
+    let out = Plan { unlisted: [], listed: [], events: [] }
+    let seen = Set.new<str>()
+    for w in saved {
+        if !seen.insert(w.app_name.clone()) { continue }
+        let .Some(i) = usual(w.app_name, saved) else { continue }
+        let e = anchor.log.Event.new("app.fallback")
+        e.details.text("appName", w.app_name)
+        e.details.raw("target", anchor.json.of_window(saved[i]))
+        e.details.text("tieBreak", "largest-area")
+        out.events.push(move e)
+    }
+    let used: Vec<bool> = Vec.filled(saved.len(), false)
+    for w in open {
+        let listed = find_saved(w, saved, used)
+        if listed is .Some(i) { used[i] = true }
+        let target: Option<u64> = if listed is .Some(i) { .Some(i) } else { usual(w.app_name, saved) }
+        let .Some(t) = target else {
+            let e = anchor.log.Event.new("window.ignored")
+            e.details.text("appName", w.app_name)
+            e.details.text("title", w.title)
+            e.details.text("reason", "App is not in the anchor")
+            out.events.push(move e)
+            continue
+        }
+        if monitors.len() == 0 { fail anchor.Problem { message: "No connected monitor is available" } }
+        let monitor = monitors[anchor.monitors.at_bounds(saved[t].bounds(), monitors) ?? 0].clone()
+        let to = saved[t].at(anchor.monitors.clamp(saved[t].bounds(), monitor))
+        let skip = near(w.bounds(), to.bounds())
+        let e = anchor.log.Event.new("window.classified")
+        e.details.text("appName", w.app_name)
+        e.details.text("title", w.title)
+        e.details.text("classification", if listed is .Some(_) { "listed" } else { "unlisted" })
+        e.details.raw("before", anchor.json.of_window(w))
+        e.details.raw("configuredTarget", anchor.json.of_window(saved[t]))
+        e.details.raw("target", anchor.json.of_window(to))
+        e.details.flag("withinTolerance", skip)
+        e.details.text("action", if skip { "skip" } else { "move" })
+        out.events.push(move e)
+        if skip { continue }
+        let one = Move { window: w.clone(), target: move to, monitor: move monitor }
+        if listed is .Some(_) { out.listed.push(move one) } else { out.unlisted.push(move one) }
+    }
+    move out
+}
+
+/// The open window that `wanted` was a moment ago. Several can share its app, title and ID, and then
+/// the one that also looks the same counts.
+pub fn select(windows: [anchor.model.Window], wanted: anchor.model.Window) -> u64 fails { anchor.Problem } {
+    let same: Vec<u64> = []
+    for i in 0..windows.len() {
+        if windows[i].id == wanted.id && anchor.layout.same_identity(windows[i], wanted) { same.push(i) }
+    }
+    if same.len() != 1 { same.retain { i => anchor.layout.same_window(windows[i], wanted) } }
+    if same.len() != 1 {
+        fail anchor.Problem {
+            message: "The selected window is no longer available or is ambiguous. Refresh and try again."
+        }
+    }
+    same[0]
+}
+
+/// What became of one window.
+@derive(Eq)
+pub struct Outcome {
+    pub actual: Option<anchor.model.Bounds>
+    /// Where the window should be, given the size its app accepted.
+    pub expected: anchor.model.Window
+    /// The app kept a size of its own.
+    pub constrained: bool
+    /// Why the window isn't where it should be, or empty.
+    pub error: str
+}
+
+/// The last four of a result's six fields: x, y, width and height.
+priv fn bounds_of(f: [str]) -> Option<anchor.model.Bounds> {
+    if f.len() < 6 { return .None }
+    .Some(anchor.model.Bounds {
+        x: anchor.text.parse_number(f[2])?
+        y: anchor.text.parse_number(f[3])?
+        width: anchor.text.parse_number(f[4])?
+        height: anchor.text.parse_number(f[5])?
+    })
+}
+
+/// Checks a line of the restore script's output, as split by commas, or `.None` if there's no line.
+pub fn verify(line: Option<Vec<str>>, move_: Move) -> Outcome {
+    let out = Outcome { actual: .None, expected: move_.target.clone(), constrained: false, error: "" }
+    let .Some(f) = line else {
+        out.error = "No movement result returned"
+        return move out
+    }
+    let kind = f[0]
+    if kind == "error" {
+        out.error = std.text.join(f.view_of()[std.num.min(2, f.len())..f.len()].to_vec(), ",")
+        return move out
+    }
+    if kind != "moved" && kind != "constrained" {
+        out.error = "No movement result returned"
+        return move out
+    }
+    out.constrained = kind == "constrained"
+    if bounds_of(f) is .Some(actual) {
+        out.actual = .Some(actual)
+        if out.constrained {
+            let kept = anchor.monitors.clamp(
+                anchor.model.Bounds { width: actual.width, height: actual.height, ..move_.target.bounds() }
+                move_.monitor
+            )
+            out.expected = move_.target.at(anchor.model.Bounds { x: kept.x, y: kept.y, ..actual })
+        }
+        if actual.width > 0.0 && actual.height > 0.0 && near(actual, out.expected.bounds()) { return move out }
+    }
+    out.error = "Window did not reach its target bounds"
+    move out
+}
