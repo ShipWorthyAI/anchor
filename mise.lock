@@ -291,6 +291,9 @@ version = "1.101.0"
 backend = "core:rust"
 specifiers = ["stable"]
 
+[tools.rust.options]
+components = "clippy,rustfmt"
+
 [[tools.shellcheck]]
 version = "0.12.0"
 backend = "aqua:koalaman/shellcheck"
