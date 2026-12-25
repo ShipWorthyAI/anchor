@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Checks what `mise run build` made: the app and its DMG, that the app starts, lists the saved anchors
-# in its menu, opens its window and quits, and that the `anchor` command works.
+# Checks what `mise run build` made: the app and its DMG, that the app starts, that the `anchor` command
+# works, and that the app lists the saved anchors in its menu, opens its window and quits.
 #
 # Needs a Mac with someone logged in and no other copy of Anchor running. Both run with a temporary
 # home, so your anchors stay as they are.
@@ -26,12 +26,21 @@ trap cleanup EXIT
 
 fail() {
   echo "$1" >&2
-  for file in "$work"/*.out "$work/seen" "$home/.anchor/logs/restore.jsonl"; do
+  for file in "$work"/*.out "$work/seen" "$work"/*/.anchor/logs/restore.jsonl; do
     if [[ -f "$file" ]]; then
       echo "--- $(basename "$file")" >&2
       cat "$file" >&2
     fi
   done
+  echo "--- The displays, as Anchor reads them" >&2
+  local script
+  script="$(sed -n '/^pub const MONITORS: /,/"#$/p' "$repo_root/packages/core/src/script.blood" | sed '1s/^.*r#"//; $s/"#$//')"
+  HOME="$home" osascript -l JavaScript -e "$script" >&2 || echo "osascript failed with status $?." >&2
+  if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+    echo "--- What the app is doing" >&2
+    sample "$pid" 1 -file "$work/sample.txt" >/dev/null 2>&1 || true
+    sed -n '/^Call graph:/,/^Total number/p' "$work/sample.txt" 2>/dev/null | cut -c1-160 | head -150 >&2 || true
+  fi
   exit 1
 }
 
@@ -116,6 +125,57 @@ sleep 5
 kill -0 "$pid" || fail "The app didn't keep running."
 kill "$pid"
 wait "$pid" || true
+pid=""
+
+echo "== The command"
+# It removes an anchor, so it gets its own copy of them.
+cli_home="$work/cli-home"
+cli_saved="$cli_home/.anchor/anchors"
+cp -R "$home" "$cli_home"
+mkdir "$work/cli"
+tar -C "$work/cli" -xzf "$release/anchor-darwin-arm64.tar.gz"
+# Runs `anchor` and checks its exit code, and that it prints a text.
+anchor() {
+  local code="$1" text="$2" status=0
+  shift 2
+  echo "anchor $*"
+  HOME="$cli_home" "$work/cli/anchor" "$@" >"$work/anchor.out" 2>&1 </dev/null || status=$?
+  if [[ "$status" != "$code" ]] || ! grep -qF -- "$text" "$work/anchor.out"; then
+    fail "Expected exit code $code and \"$text\", got $status."
+  fi
+}
+
+anchor 0 "$version" --version
+anchor 0 "Usage: anchor [options] [command]" --help
+anchor 1 "error: unknown command 'nonsense'" nonsense
+anchor 0 "Here" list
+if grep -q "Elsewhere" "$work/anchor.out"; then
+  fail "The list has an anchor for other displays."
+fi
+anchor 0 "Elsewhere" list --all
+anchor 0 "Skipping invalid anchor file: $cli_saved/broken.json" list --all
+anchor 0 "Shopping" list Here
+anchor 1 "Anchor 'Nowhere' not found" list Nowhere
+anchor 0 "✅ Anchor removed: Elsewhere" remove --force Elsewhere
+if [[ -e "$cli_saved/elsewhere.json" ]]; then
+  fail "The removed anchor is still there."
+fi
+
+if HOME="$cli_home" "$work/cli/anchor" permissions --check; then
+  echo "This Mac grants the Accessibility permission, so windows can be read and moved."
+  open "$cli_home"
+  sleep 3
+  anchor 0 "Finder" save Now
+  if [[ "$(stat -f %Lp "$cli_saved/now.json")" != "600" ]]; then
+    fail "Others can read the saved anchor."
+  fi
+  anchor 0 "✅ Anchor restored: Now" restore Now
+else
+  echo "This Mac doesn't grant the Accessibility permission, so no window was read or moved."
+  anchor 1 "Accessibility permissions are NOT granted." permissions --check
+  anchor 1 "Unable to save layout without accessibility permissions." save Now
+  anchor 1 "Cannot restore anchor without accessibility permissions." restore Here
+fi
 
 echo "== The app's menu and window"
 # macOS loads other code only into an app that isn't signed with entitlements or a hardened runtime.
@@ -150,49 +210,4 @@ pick "Quit"
 wait "$pid" || fail "The app quit with status $?."
 pid=""
 
-echo "== The command"
-mkdir "$work/cli"
-tar -C "$work/cli" -xzf "$release/anchor-darwin-arm64.tar.gz"
-# Runs `anchor` and checks its exit code, and that it prints a text.
-anchor() {
-  local code="$1" text="$2" status=0
-  shift 2
-  echo "anchor $*"
-  HOME="$home" "$work/cli/anchor" "$@" >"$work/anchor.out" 2>&1 </dev/null || status=$?
-  if [[ "$status" != "$code" ]] || ! grep -qF -- "$text" "$work/anchor.out"; then
-    fail "Expected exit code $code and \"$text\", got $status."
-  fi
-}
-
-anchor 0 "$version" --version
-anchor 0 "Usage: anchor [options] [command]" --help
-anchor 1 "error: unknown command 'nonsense'" nonsense
-anchor 0 "Here" list
-if grep -q "Elsewhere" "$work/anchor.out"; then
-  fail "The list has an anchor for other displays."
-fi
-anchor 0 "Elsewhere" list --all
-anchor 0 "Skipping invalid anchor file: $saved/broken.json" list --all
-anchor 0 "Shopping" list Here
-anchor 1 "Anchor 'Nowhere' not found" list Nowhere
-anchor 0 "✅ Anchor removed: Elsewhere" remove --force Elsewhere
-if [[ -e "$saved/elsewhere.json" ]]; then
-  fail "The removed anchor is still there."
-fi
-
-if HOME="$home" "$work/cli/anchor" permissions --check; then
-  echo "This Mac grants the Accessibility permission, so windows can be read and moved."
-  open "$home"
-  sleep 3
-  anchor 0 "Finder" save Now
-  if [[ "$(stat -f %Lp "$saved/now.json")" != "600" ]]; then
-    fail "Others can read the saved anchor."
-  fi
-  anchor 0 "✅ Anchor restored: Now" restore Now
-else
-  echo "This Mac doesn't grant the Accessibility permission, so no window was read or moved."
-  anchor 1 "Accessibility permissions are NOT granted." permissions --check
-  anchor 1 "Unable to save layout without accessibility permissions." save Now
-  anchor 1 "Cannot restore anchor without accessibility permissions." restore Here
-fi
 echo "== Everything works"
