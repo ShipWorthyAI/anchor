@@ -20,14 +20,7 @@
 
 ## Overview
 
-Anchor is a **developer-friendly CLI, SDK, and Desktop App** that lets you save, list, and restore window layouts on macOS. Whether you regularly switch between a laptop screen and a multi-monitor desk setup, or you simply want to script your ideal workspace, Anchor keeps your windows exactly where you want them.
-
-## Packages
-
-| Package | Version | Description |
-| --- | --- | --- |
-| `@shipworthy/anchor-cli` | ![NPM Version](https://img.shields.io/npm/v/@shipworthy/anchor-cli?style=flat-square&color=blue) | `anchor` CLI |
-| `@shipworthy/anchor` | ![NPM Version](https://img.shields.io/npm/v/@shipworthy/anchor?style=flat-square&color=blue) | Core SDK for managing anchors |
+Anchor is a **developer-friendly CLI and Desktop App** that lets you save, list, and restore window layouts on macOS. Whether you regularly switch between a laptop screen and a multi-monitor desk setup, or you simply want to script your ideal workspace, Anchor keeps your windows exactly where you want them.
 
 ## Features
 
@@ -84,14 +77,6 @@ brew install --formula shipworthyai/tap/anchor
 brew install --cask shipworthyai/tap/anchor
 ```
 
-### Bun (CLI)
-
-Requires [Bun](https://bun.sh) on macOS:
-
-```bash
-bun install -g @shipworthy/anchor-cli
-```
-
 ### Manual Desktop App Download / Build from Source
 
 Download the latest signed and notarized `.dmg` from the [GitHub Releases](https://github.com/ShipWorthyAI/anchor/releases) page, or build and install `Anchor.app` locally from source:
@@ -126,7 +111,7 @@ anchor remove <name>
 
 ## Requirements
 
-- macOS 13 or later on Apple Silicon
+- macOS 15 or later on Apple Silicon
 - Accessibility permissions (see below)
 
 ### macOS Accessibility Permission

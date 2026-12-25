@@ -1,5 +1,5 @@
 name: Bug Report
-description: Report a bug in the Anchor CLI, Desktop App, or Core SDK
+description: Report a bug in the Anchor CLI or Desktop App
 labels: ["bug"]
 body:
   - type: markdown
@@ -14,10 +14,9 @@ body:
       label: Component
       description: Which part of Anchor is affected?
       options:
-        - CLI (@shipworthy/anchor-cli)
+        - CLI (anchor)
         - Desktop App (Anchor.app)
-        - Core SDK (@shipworthy/anchor)
-        - Installation / Packaging (Homebrew, Packslip, DMG, npm)
+        - Installation / Packaging (Homebrew, Packslip, DMG)
     validations:
       required: true
 
@@ -26,7 +25,7 @@ body:
     attributes:
       label: Anchor Version
       description: Output of `anchor --version` or the Desktop App version.
-      placeholder: e.g. 0.1.1 (Homebrew / Packslip / Bun / DMG)
+      placeholder: e.g. 0.1.1 (Homebrew / Packslip / DMG)
     validations:
       required: true
 
@@ -43,7 +42,7 @@ body:
     id: mac_model
     attributes:
       label: Mac Model & Apple Silicon Chip
-      description: Anchor supports Apple Silicon Macs (macOS 13+).
+      description: Anchor supports Apple Silicon Macs (macOS 15+).
       placeholder: e.g. MacBook Pro 14-inch (M3 Pro)
     validations:
       required: true

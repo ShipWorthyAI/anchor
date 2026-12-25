@@ -1,4 +1,4 @@
-# `@shipworthy/anchor-cli`
+# `anchor`
 
 Command-line interface for the [Anchor](https://github.com/ShipWorthyAI/anchor) macOS window layout manager.
 
@@ -15,8 +15,7 @@ $ anchor <command> [options]
 
 ## Requirements
 
-- **macOS 13 or later on Apple Silicon**
-- **Runtime:** The standalone binary (installed via mise, Packslip, Homebrew, or GitHub Releases) has no runtime dependencies. Installing via npm/Bun (`@shipworthy/anchor-cli`) requires [Bun](https://bun.sh) on macOS.
+- **macOS 15 or later on Apple Silicon**
 - **macOS Accessibility permission** for your terminal application (**System Settings** > **Privacy & Security** > **Accessibility**).
 
 ## Install
@@ -41,12 +40,6 @@ packslip install github.com/ShipWorthyAI/anchor --pin ps1_olamsypkg57ghog7slrrmq
 brew install --formula shipworthyai/tap/anchor
 ```
 
-### Bun
-
-```bash
-bun install -g @shipworthy/anchor-cli
-```
-
 Verify the installation:
 
 ```bash
@@ -59,7 +52,7 @@ anchor --help
 | --- | --- |
 | `anchor save [name] [--dry-run] [--verbose]` | Save window anchors for connected monitors. `--dry-run` previews without saving; `--verbose` prints detailed layout output. |
 | `anchor list [name] [--all]` | List saved anchors matching connected monitors, or inspect a named anchor. `--all` lists all anchors regardless of monitors. |
-| `anchor restore [name] [--dry-run] [--verbose]` | Restore windows to a saved anchor (or pick interactively). `--dry-run` previews without moving windows; `--verbose` shows detailed output. |
+| `anchor restore [name] [--dry-run] [--verbose]` | Restore windows to a saved anchor (or pick one by number). `--dry-run` previews without moving windows; `--verbose` shows detailed output. |
 | `anchor remove [name] [-f, --force]` | Remove a saved anchor from disk. `-f` / `--force` skips the confirmation prompt. |
 | `anchor permissions [--check]` | Check macOS Accessibility permissions and open System Settings if missing. `--check` checks without opening System Settings. |
 
@@ -125,6 +118,15 @@ Remove an anchor without confirmation:
 
 ```bash
 anchor remove my-favorite-layout --force
+```
+
+## Development
+
+The command reads its arguments, prints text and sets the exit code. Everything else is in [`packages/core`](../core). Run it from the repository root:
+
+```bash
+blood run anchor.cli.main -- list --all
+blood test packages/cli
 ```
 
 ## Restore Logs

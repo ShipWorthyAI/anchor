@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-Security updates are applied to the latest minor release of Anchor (`@shipworthy/anchor`, `@shipworthy/anchor-cli`, and the macOS Desktop App) and the `main` branch.
+Security updates are applied to the latest minor release of Anchor (the `anchor` CLI and the macOS Desktop App) and the `main` branch.
 
 | Version                 | Supported |
 | ----------------------- | --------- |
@@ -18,7 +18,7 @@ Instead, report vulnerabilities privately through [GitHub Security Advisories](h
 When submitting a report, please include as much of the following as possible:
 
 - A clear description of the vulnerability and its potential impact.
-- Affected component(s) (Core SDK, CLI, Desktop App, or release/build pipeline) and version(s).
+- Affected component(s) (core, CLI, Desktop App, or release/build pipeline) and version(s).
 - Step-by-step reproduction instructions or a minimal proof of concept.
 - Any suggested mitigations or fixes.
 
