@@ -61,12 +61,13 @@ if [[ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plis
   fail "The app's version isn't $version."
 fi
 codesign --verify --deep --strict --verbose=2 "$app"
+minimum="$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")"
 for program in "$app/Contents/MacOS/anchor-desktop" "$release/anchor"; do
   if [[ "$(lipo -archs "$program")" != "arm64" ]]; then
     fail "Expected arm64: $(lipo -info "$program")"
   fi
-  if ! vtool -show-build "$program" | grep -qw "minos 15.0"; then
-    fail "Expected a program for macOS 15.0 or later: $(vtool -show-build "$program")"
+  if ! vtool -show-build "$program" | grep -qw "minos $minimum"; then
+    fail "Expected a program for macOS $minimum or later: $(vtool -show-build "$program")"
   fi
 done
 hdiutil verify "$release/bundle/dmg/Anchor_${version}_aarch64.dmg"
@@ -162,7 +163,7 @@ if [[ -e "$cli_saved/elsewhere.json" ]]; then
 fi
 
 if HOME="$cli_home" "$work/cli/anchor" permissions --check; then
-  echo "This Mac grants the Accessibility permission, so windows can be read and moved."
+  echo "This Mac lets Anchor control other apps, so windows can be read and moved."
   open "$cli_home"
   sleep 3
   anchor 0 "Finder" save Now
@@ -171,17 +172,17 @@ if HOME="$cli_home" "$work/cli/anchor" permissions --check; then
   fi
   anchor 0 "✅ Anchor restored: Now" restore Now
 else
-  echo "This Mac doesn't grant the Accessibility permission, so no window was read or moved."
-  anchor 1 "Accessibility permissions are NOT granted." permissions --check
-  anchor 1 "Unable to save layout without accessibility permissions." save Now
-  anchor 1 "Cannot restore anchor without accessibility permissions." restore Here
+  echo "This Mac doesn't let Anchor control other apps, so no window was read or moved."
+  anchor 1 "Permissions are NOT granted." permissions --check
+  anchor 1 "Unable to save layout without permissions." save Now
+  anchor 1 "Cannot restore anchor without permissions." restore Here
 fi
 
 echo "== The app's menu and window"
 # macOS loads other code only into an app that isn't signed with entitlements or a hardened runtime.
 ditto "$app" "$work/Anchor.app"
 codesign --force --sign - "$work/Anchor.app"
-xcrun clang -dynamiclib -std=c23 -fobjc-arc -Wall -Werror -mmacosx-version-min=15.0 -framework AppKit \
+xcrun clang -dynamiclib -std=c23 -fobjc-arc -Wall -Werror -mmacosx-version-min="$minimum" -framework AppKit \
   -o "$work/probe.dylib" "$repo_root/scripts/check-desktop-probe.m"
 HOME="$home" PROBE="$work" DYLD_INSERT_LIBRARIES="$work/probe.dylib" \
   "$work/Anchor.app/Contents/MacOS/anchor-desktop" >"$work/probed-app.out" 2>&1 &

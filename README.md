@@ -90,7 +90,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for local build and signing details.
 ## Usage
 
 ```bash
-# Check macOS Accessibility permissions
+# Check the permission to control other apps
 anchor permissions --check
 
 # Save current window anchors (positions & sizes)
@@ -111,18 +111,18 @@ anchor remove <name>
 
 ## Requirements
 
-- macOS 15 or later on Apple Silicon
-- Accessibility permissions (see below)
+- macOS 27 or later on Apple Silicon
+- Permission to control other apps (see below)
 
-### macOS Accessibility Permission
+### Permission to control other apps
 
-Anchor requires Accessibility permission to read and move windows through macOS Accessibility APIs and System Events. If you see an error about "assistive access", follow these steps:
+Anchor reads and moves windows through macOS Accessibility APIs and System Events, which needs your permission:
 
-1. Open **System Settings** > **Privacy & Security** > **Accessibility**
-2. Authenticate if prompted to make changes
-3. Add and enable the application that needs access:
+1. Open **System Settings** > **Privacy & Security** > **System & App Protection Override**. Before macOS 27.3, it was called **Device Control and Data Access**.
+2. Click **+** and add the application that needs access:
    - **Desktop app:** Add `Anchor.app`
    - **CLI:** Add your terminal (Terminal, iTerm2, Ghostty, Warp, etc.)
+3. Allow it to control all apps. With only some of them, Anchor would miss the windows of the others, so it doesn't save or restore.
 4. Restart the app or terminal if changes do not take effect immediately
 
 > **Note:** If using the CLI from VS Code's integrated terminal, grant permission to VS Code itself.

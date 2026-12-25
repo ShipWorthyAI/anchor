@@ -34,7 +34,7 @@ body:
     attributes:
       label: macOS Version
       description: Output of `sw_vers` or from About This Mac.
-      placeholder: e.g. macOS 15.3 (24D60)
+      placeholder: e.g. macOS 27.0.1 (26A434)
     validations:
       required: true
 
@@ -42,7 +42,7 @@ body:
     id: mac_model
     attributes:
       label: Mac Model & Apple Silicon Chip
-      description: Anchor supports Apple Silicon Macs (macOS 15+).
+      description: Anchor supports Apple Silicon Macs (macOS 27+).
       placeholder: e.g. MacBook Pro 14-inch (M3 Pro)
     validations:
       required: true
@@ -101,7 +101,7 @@ body:
     attributes:
       label: Pre-submission Checklist
       options:
-        - label: I have enabled Accessibility permission in System Settings > Privacy & Security > Accessibility (or this bug is specifically about permissions).
+        - label: I have allowed Anchor (or my terminal) to control all apps in System Settings > Privacy & Security > System & App Protection Override (or this bug is specifically about permissions).
           required: false
         - label: I have redacted any sensitive window titles or personal information from logs.
           required: false

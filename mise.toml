@@ -7,8 +7,8 @@ shellcheck = "0.11.0"
 taplo = "0.10.0"
 
 [env]
-# The oldest macOS that Blood builds for.
-MACOSX_DEPLOYMENT_TARGET = "15.0"
+# The oldest macOS that Anchor runs on. `Info.plist` has it too.
+MACOSX_DEPLOYMENT_TARGET = "27.0"
 
 [tasks.setup]
 alias = "bootstrap"

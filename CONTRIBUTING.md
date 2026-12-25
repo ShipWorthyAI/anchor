@@ -6,7 +6,7 @@ Thank you for your interest in contributing to Anchor! This guide will help you 
 
 Install [mise](https://mise.jdx.dev/installing-mise.html) on `PATH`. Mise supplies [Blood](https://blood-lang.org) and the project's lint tools, at the versions and checksums in `mise.lock`.
 
-- Building or running the desktop app requires **macOS 15 or later on Apple Silicon** with Xcode Command Line Tools 16.3 or later.
+- Building or running the desktop app requires **macOS 27 or later on Apple Silicon** with Xcode Command Line Tools 27 or later.
 - Linux with a C compiler can run every check and test, and builds the `anchor` command, which can list and remove anchors there but not read windows.
 
 ## Project Structure
@@ -110,7 +110,7 @@ blood test apps/desktop -k "dialog"
 
 Tests don't need macOS. They replace everything outside Anchor, such as `osascript`, the clock, the disk and the window, with stand-ins: see `packages/core/src/fakes_tests.blood` for the core and the command, and `Bench` in `apps/desktop/src/app/view_tests.blood` for the app's window. [`packages/core/fixtures`](packages/core/fixtures/README.md) holds the expected results that came from Anchor's earlier TypeScript version.
 
-`mise run check-desktop` tests what the others can't: that the built app starts on a real Mac, shows its icon, menu and window, and quits. CI runs it for every pull request. It captures and restores windows only if your terminal has the Accessibility permission.
+`mise run check-desktop` tests what the others can't: that the built app starts on a real Mac, shows its icon, menu and window, and quits. CI runs it for every pull request. It captures and restores windows only if your terminal may control all apps.
 
 ### Writing Tests
 
@@ -166,13 +166,13 @@ The version is `version` in `packages/core/package.blood`, and `VERSION` in `pac
 
 ## macOS Permissions
 
-Anchor requires Accessibility permission to inspect and move windows.
+Anchor needs permission to control other apps to inspect and move their windows. Before macOS 27.3, System Settings called it **Device Control and Data Access**.
 
 ### CLI / Terminal
 
-1. Open **System Settings** > **Privacy & Security** > **Accessibility**
+1. Open **System Settings** > **Privacy & Security** > **System & App Protection Override**
 2. Add your terminal application (Terminal, iTerm2, Ghostty, VS Code, etc.)
-3. Ensure the checkbox is enabled
+3. Allow it to control all apps, not only some
 4. Restart your terminal if needed
 
 If running from VS Code's integrated terminal, grant permission to VS Code itself.
@@ -187,22 +187,22 @@ mise run build-desktop-app
 
 This compiles the app and packages it as `target/release/bundle/macos/Anchor.app`. `mise run build-desktop` makes the DMG too.
 
-If you have an Apple signing certificate in your login Keychain (`security find-identity -v -p codesigning`) and want macOS to preserve your existing Accessibility grant across rebuilds, set `APPLE_SIGNING_IDENTITY` before building:
+If you have an Apple signing certificate in your login Keychain (`security find-identity -v -p codesigning`) and want macOS to preserve your existing permission across rebuilds, set `APPLE_SIGNING_IDENTITY` before building:
 
 ```bash
 APPLE_SIGNING_IDENTITY="Developer ID Application: Your Name (TEAMID)" mise run build-desktop-app
 ```
 
-Keep the signing identity and `ai.shipworthy.anchor` bundle identifier stable across builds so macOS recognizes the existing Accessibility grant. Changing signing identities (including switching between ad-hoc and certificate-signed builds) requires refreshing the Accessibility grant once:
+Keep the signing identity and `ai.shipworthy.anchor` bundle identifier stable across builds so macOS recognizes the existing permission. Changing signing identities (including switching between ad-hoc and certificate-signed builds) requires granting it again once:
 
 1. Quit Anchor and replace `/Applications/Anchor.app` with the new build
-2. Remove the old **Anchor.app** entry from **System Settings** > **Privacy & Security** > **Accessibility**
-3. Add `/Applications/Anchor.app` again and enable it
+2. Remove the old **Anchor.app** entry from **System Settings** > **Privacy & Security** > **System & App Protection Override**
+3. Add `/Applications/Anchor.app` again and allow it to control all apps
 4. Reopen Anchor and save a layout
 
-The old entry can remain visibly enabled while macOS rejects a changed signature; quitting alone does not update it. Certificate signing does not grant Accessibility automatically, and Apple notarization is handled separately in release automation.
+The old entry can remain visibly enabled while macOS rejects a changed signature; quitting alone does not update it. Certificate signing does not grant the permission automatically, and Apple notarization is handled separately in release automation.
 
-`mise run dev` runs the app from `target`, which may require its own Accessibility grant.
+`mise run dev` runs the app from `target`, which may need its own permission.
 
 ## Local Desktop Install
 
