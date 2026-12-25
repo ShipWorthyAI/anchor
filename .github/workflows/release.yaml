@@ -288,12 +288,21 @@ jobs:
           name: release-artifacts
           path: dist
 
+      - name: Describe the release
+        run: |
+          cat <<EOF > release.toml
+          [[artifact]]
+          path = "dist/anchor-darwin-arm64.tar.gz"
+          bin = ["anchor"]
+          requires = { os_min = "27.0" }
+          EOF
+
       - name: Generate Packslip bundle
         id: packslip
         uses: jdx/packslip@9d5b1c469ba90d26b6dbd0a0162e84a95da524d5 # v1.11.5
         with:
+          manifest: release.toml
           artifacts: dist/anchor-darwin-arm64.tar.gz
-          bin: anchor
           tag: ${{ needs.version.outputs.tag }}
           version: ${{ needs.version.outputs.version }}
           upload: false
