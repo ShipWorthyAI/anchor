@@ -167,6 +167,22 @@ test "the menu lies under its button and inside the window" {
     assert panel.y == button.y + 36.0 && panel.x + panel.w == button.x + button.w && panel.h == 72.0
 }
 
+test "text has room to spare in a button and a tooltip" {
+    let b = open("list")
+    let save = "$LIST/Desk/body/header/actions/save"
+    let .Some(button) = b.w.rect_of(at(save)) else { return std.test.fail_msg("no button") }
+    let .Some(label) = b.w.rect_of(at("$save/body/face/label")) else { return std.test.fail_msg("no label") }
+    // The icon and its gap take 22 points, and there are 10 on both sides.
+    assert button.w - label.w >= 42.5
+    let restore = "$LIST/Laptop/body/header/actions/restore"
+    let .Some(r) = b.w.rect_of(at(restore)) else { return std.test.fail_msg("no button") }
+    b.send(.Move { x: r.x + 5.0, y: r.y + 5.0 })
+    b.draw()
+    let .Some(chip) = b.w.rect_of(at("$restore/tip/chip")) else { return std.test.fail_msg("no tooltip") }
+    let .Some(tip) = b.w.rect_of(at("$restore/tip/chip/text")) else { return std.test.fail_msg("no tooltip text") }
+    assert chip.w - tip.w >= 24.5
+}
+
 test "a tooltip shows while the pointer is on its button" {
     let b = open("list")
     let restore = "$LIST/Laptop/body/header/actions/restore"
