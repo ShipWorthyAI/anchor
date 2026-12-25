@@ -1,0 +1,75 @@
+/// Reading the displays and windows that are there now.
+namespace anchor.capture
+
+/// Reads the displays script's output.
+pub fn parse_monitors(out: std.sys.Output) -> Vec<anchor.model.Monitor> fails { anchor.Problem } {
+    let problem = "Failed to get monitor information"
+    if !anchor.host.ok(out) { fail anchor.Problem { message: "$problem: ${anchor.host.why(out)}" } }
+    let list = std.json.Value.parse(out.stdout) catch {
+        std.json.Bad { .. } => fail anchor.Problem { message: "$problem: the answer isn't JSON" }
+    }
+    if !list.is_array() || list.len() == 0 { fail anchor.Problem { message: "$problem: No monitors detected" } }
+    let monitors: Vec<anchor.model.Monitor> = []
+    for i in 0..list.len() {
+        let .Some(item) = list.at_view(i) else { continue }
+        monitors.push(anchor.json.monitor(item, "monitors[$i].") catch {
+            anchor.Problem { message } => fail anchor.Problem { message: "$problem: $message" }
+        })
+    }
+    monitors
+}
+
+/// The displays connected now, in AppKit's coordinates.
+pub fn monitors() -> Vec<anchor.model.Monitor> needs { std.sys.Process } fails { anchor.Problem } {
+    parse_monitors(anchor.host.run(anchor.host.osascript(.JavaScript, anchor.script.MONITORS, [])))?
+}
+
+/// Reads the windows script's output and, for apps the script couldn't look into, asks Accessibility.
+priv fn windows(out: std.sys.Output) -> Vec<anchor.model.Window> needs { anchor.ax.Ax, std.sys.Process } fails { anchor.Problem } {
+    let census = anchor.windows.census(anchor.host.answer(out)?)
+    let found = census.windows.clone()
+    for w in anchor.ax.windows(census.unregistered) { found.push(w.clone()) }
+    // The script skips windows it can't read, so none at all can also mean that it may read none.
+    if found.is_empty() && !anchor.permissions.granted()? {
+        fail anchor.Problem { message: "System Events got an error: osascript is not allowed assistive access" }
+    }
+    found
+}
+
+/// The displays connected and the windows open now. No windows is a valid answer here.
+pub fn layout(setup: anchor.host.Setup) -> anchor.model.Layout needs { anchor.ax.Ax, std.sys.Process } fails { anchor.Problem } {
+    let out = anchor.host.run_all([
+        anchor.host.osascript(.JavaScript, anchor.script.MONITORS, [])
+        anchor.host.osascript(.AppleScript, anchor.script.WINDOWS, [])
+    ])
+    let monitors = parse_monitors(out[0])?
+    let open = windows(out[1]) catch { anchor.Problem { message } => {
+        if anchor.permissions.refused(message) {
+            fail anchor.Problem {
+                message: "Permission denied: Please allow ${setup.app} to control all apps in System Settings > ${anchor.permissions.PAGE}"
+            }
+        }
+        fail anchor.Problem { message: "Failed to list open windows: $message" }
+    } }
+    anchor.windows.place(mut open, anchor.monitors.to_window_coordinates(monitors))
+    anchor.model.Layout { monitors, windows: open }
+}
+
+/// What a save captures. Without the permission, or without any windows, it opens System Settings
+/// and fails, so that nothing overwrites an anchor with an empty layout.
+pub fn to_save(setup: anchor.host.Setup) -> anchor.model.Layout needs { anchor.ax.Ax, std.sys.Process } fails { anchor.Problem } {
+    if !anchor.permissions.granted()? {
+        anchor.permissions.open_settings()?
+        fail anchor.Problem {
+            message: "Permission to control other apps is required to save window layouts. ${anchor.permissions.FIX}, then try again."
+        }
+    }
+    let now = layout(setup)?
+    if now.windows.is_empty() {
+        anchor.permissions.open_settings()?
+        fail anchor.Problem {
+            message: "No windows were captured. ${anchor.permissions.FIX}, then quit and reopen Anchor."
+        }
+    }
+    now
+}

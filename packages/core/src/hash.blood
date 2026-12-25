@@ -1,0 +1,65 @@
+/// XXH32 with seed 0, which names the hashes in anchor names and logs.
+namespace anchor.hash
+
+priv const P1: u32 = 0x9E3779B1
+priv const P2: u32 = 0x85EBCA77
+priv const P3: u32 = 0xC2B2AE3D
+priv const P4: u32 = 0x27D4EB2F
+priv const P5: u32 = 0x165667B1
+
+priv fn rotl(x: u32, n: u32) -> u32 requires n > 0 && n < 32 { (x << n) | (x >> (32 - n)) }
+
+priv fn word(b: [u8], at: u64) -> u32 {
+    b[at].to_u32() | (b[at + 1].to_u32() << 8) | (b[at + 2].to_u32() << 16) | (b[at + 3].to_u32() << 24)
+}
+
+@overflow(wrap)
+priv fn round(acc: u32, input: u32) -> u32 { rotl(acc + input * P2, 13) * P1 }
+
+@overflow(wrap)
+pub fn xxh32(bytes: [u8]) -> u32 {
+    let n = bytes.len()
+    let at: u64 = 0
+    let h: u32 = P5
+    if n >= 16 {
+        let a = P1 + P2
+        let b = P2
+        let c: u32 = 0
+        let d = 0u32 - P1
+        while at + 16 <= n {
+            a = round(a, word(bytes, at))
+            b = round(b, word(bytes, at + 4))
+            c = round(c, word(bytes, at + 8))
+            d = round(d, word(bytes, at + 12))
+            at += 16
+        }
+        h = rotl(a, 1) + rotl(b, 7) + rotl(c, 12) + rotl(d, 18)
+    }
+    h += n.to_u32()
+    while at + 4 <= n {
+        h = rotl(h + word(bytes, at) * P3, 17) * P4
+        at += 4
+    }
+    while at < n {
+        h = rotl(h + bytes[at].to_u32() * P5, 11) * P1
+        at += 1
+    }
+    h = (h ^ (h >> 15)) * P2
+    h = (h ^ (h >> 13)) * P3
+    h ^ (h >> 16)
+}
+
+/// The hash of `text` in hexadecimal, without leading zeros.
+pub fn hex(text: str) -> str {
+    let h = xxh32(std.bytes.of_str(text))
+    if h == 0 { return "0" }
+    let out: str = ""
+    let shift: u32 = 32
+    while shift > 0 {
+        shift -= 4
+        let digit = ((h >> shift) & 15).to_u8()
+        if digit == 0 && out.is_empty() { continue }
+        out.push_byte(if digit < 10 { '0' + digit } else { 'a' + (digit - 10) })
+    }
+    out
+}

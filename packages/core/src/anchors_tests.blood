@@ -1,0 +1,317 @@
+namespace anchor.anchors.tests
+
+fn arc() -> anchor.model.Window { anchor.fakes.window("Arc", "Project", 100.0, 50.0, 800.0, 600.0) }
+
+fn slack() -> anchor.model.Window { anchor.fakes.window("Slack", "General", 0.0, 0.0, 700.0, 500.0) }
+
+fn office() -> anchor.model.Monitor {
+    anchor.model.Monitor { id: "5", name: "Office display", x: 1440.0, width: 2560.0, height: 1440.0, scale_factor: 1.0, is_primary: false, ..anchor.fakes.laptop() }
+}
+
+/// An anchor saved in 2023.
+fn old(name: str, monitors: [anchor.model.Monitor], windows: [anchor.model.Window]) -> anchor.model.Anchor {
+    anchor.model.Anchor {
+        name: name.clone()
+        timestamp: 1_700_000_000_000
+        location: .Some(anchor.model.Location { latitude: 52.5, longitude: -13.25, accuracy: 10.0, timestamp: 1_699_999_999_000 })
+        monitors: monitors.to_vec()
+        windows: windows.to_vec()
+    }
+}
+
+fn put(a: anchor.model.Anchor) needs { std.sys.Fs } fails { anchor.Problem } { anchor.store.save("/", a)? }
+
+/// The file names in the folder of anchors.
+fn files() -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists("/.anchor/anchors")? { return [] }
+    let out = [e.name.clone() for e in std.sys.Fs.list("/.anchor/anchors")?]
+    out.sort()
+    out
+}
+
+fn names(windows: [anchor.model.Window]) -> Vec<str> { ["${w.app_name}:${w.title}" for w in windows] }
+
+test "saving under a new name stores what's open, and where" {
+    provide { anchor.fakes.Fakes } {
+        anchor.fakes.desk([anchor.fakes.laptop()], [arc()])
+        anchor.fakes.say(anchor.fakes.LOCATION, "{\"latitude\":1.5,\"longitude\":2,\"accuracy\":3,\"timestamp\":1000}")
+        let a = anchor.anchors.save(anchor.fakes.setup(), "New Desk")?
+        assert a.name == "New Desk"
+        assert a.windows == [arc()]
+        assert a.location is .Some(at) && at.latitude == 1.5
+        assert files()? == ["new-desk.json"]
+        assert anchor.anchors.get(anchor.fakes.setup(), "New Desk")? == a
+    }
+}
+
+test "saving again looks for the place again, and forgets it if it can't be found" {
+    provide { anchor.fakes.Fakes } {
+        put(old("Desk", [anchor.fakes.laptop()], [arc()]))?
+        anchor.fakes.desk([anchor.fakes.laptop()], [arc()])
+        anchor.fakes.refuse(anchor.fakes.LOCATION, "no")
+        assert anchor.anchors.save(anchor.fakes.setup(), "Desk")?.location is .None
+        assert anchor.anchors.get(anchor.fakes.setup(), "Desk")?.location is .None
+    }
+}
+
+test "saving over an anchor keeps closed apps and replaces open ones" {
+    provide { anchor.fakes.Fakes } {
+        put(old("Work Desk", [anchor.fakes.laptop()], [slack(), anchor.fakes.window("Arc", "Old", 0.0, 0.0, 300.0, 300.0)]))?
+        anchor.fakes.desk([anchor.fakes.laptop()], [anchor.fakes.window("Arc", "New", 1.0, 1.0, 300.0, 300.0), anchor.fakes.window("Cursor", "anchor", 2.0, 2.0, 300.0, 300.0)])
+        std.sys.Clock.Test.advance(std.time.Duration { ns: 1_800_000_000_000_000_000 })
+        let a = anchor.anchors.save(anchor.fakes.setup(), "Work Desk")?
+        assert names(a.windows) == ["Slack:General", "Arc:New", "Cursor:anchor"]
+        assert a.timestamp == 1_800_000_000_000
+        assert files()?.len() == 1
+    }
+}
+
+test "saving without a name makes a new anchor every time" {
+    provide { anchor.fakes.Fakes } {
+        put(old("Work Desk", [anchor.fakes.laptop()], [slack()]))?
+        anchor.fakes.desk([anchor.fakes.laptop()], [arc()])
+        std.sys.Clock.Test.advance(std.time.Duration { ns: 1_704_110_400_000_000_000 })
+        let a = anchor.anchors.save(anchor.fakes.setup(), "")?
+        assert a.windows == [arc()]
+        assert a.name == "20240101T120000000Z_${anchor.monitors.hash(a.monitors)}"
+        // The same moment at another desk is another anchor.
+        anchor.fakes.desk([office()], [arc()])
+        let b = anchor.anchors.save(anchor.fakes.setup(), "")?
+        assert a.name != b.name
+        assert files()?.len() == 3
+    }
+}
+
+test "creating stores the layout that was shown, without looking again" {
+    provide { anchor.fakes.Fakes } {
+        anchor.fakes.say(anchor.fakes.LOCATION, "null")
+        let layout = anchor.model.Layout { monitors: [anchor.fakes.laptop()], windows: [arc()] }
+        let a = anchor.anchors.create(anchor.fakes.setup(), "  Work Desk  ", layout)?
+        assert a.name == "Work Desk" && a.windows == [arc()]
+        assert [line.clone() for line in anchor.fakes.Mac.ran() if line.contains(anchor.fakes.WINDOWS)].is_empty()
+        // Another spelling of the same file name would overwrite it.
+        assert anchor.fakes.problem(try anchor.anchors.create(anchor.fakes.setup(), "work desk!", layout)) == "An anchor named 'work desk!' already exists"
+        for name in ["  ", "!!!"] {
+            assert anchor.fakes.problem(try anchor.anchors.create(anchor.fakes.setup(), name, layout)) == "Anchor name must contain letters or numbers"
+        }
+        assert files()?.len() == 1
+    }
+}
+
+test "without the permission nothing is saved, and System Settings opens" {
+    provide { anchor.fakes.Fakes } {
+        anchor.fakes.desk([anchor.fakes.laptop()], [arc()])
+        anchor.fakes.say(anchor.fakes.TRUSTED, "false")
+        anchor.fakes.say("Privacy_Accessibility", "")
+        let failed = anchor.fakes.problem(try anchor.anchors.save(anchor.fakes.setup(), "Desk"))
+        assert failed.starts_with("Permission to control other apps is required to save window layouts.")
+        assert anchor.fakes.Mac.ran().len() == 2
+        assert files()?.is_empty()
+    }
+}
+
+test "permission for some apps isn't enough, because the windows of the others would be missing" {
+    provide { anchor.fakes.Fakes } {
+        put(old("Desk", [anchor.fakes.laptop()], [arc(), slack()]))?
+        anchor.fakes.desk([anchor.fakes.laptop()], [arc()])
+        anchor.fakes.say("Privacy_Accessibility", "")
+        provide { anchor.fakes.SomeApps } {
+            assert !anchor.permissions.granted()?
+            assert anchor.fakes.problem(try anchor.anchors.save(anchor.fakes.setup(), "Desk")).contains("Allow Anchor to control all apps")
+            assert anchor.fakes.problem(try anchor.anchors.restore(anchor.fakes.setup(), "Desk", .None)).contains("Allow Anchor to control all apps")
+        }
+        assert anchor.fakes.moves().is_empty()
+        assert anchor.anchors.get(anchor.fakes.setup(), "Desk")?.windows == [arc(), slack()]
+    }
+}
+
+test "a layout without windows isn't saved" {
+    provide { anchor.fakes.Fakes } {
+        put(old("Desk", [anchor.fakes.laptop()], [arc()]))?
+        anchor.fakes.desk([anchor.fakes.laptop()], [])
+        anchor.fakes.say("Privacy_Accessibility", "")
+        assert anchor.fakes.problem(try anchor.anchors.save(anchor.fakes.setup(), "Desk")).starts_with("No windows were captured.")
+        assert anchor.anchors.get(anchor.fakes.setup(), "Desk")?.windows == [arc()]
+    }
+}
+
+test "saving one window takes its place from the screen, not from the view" {
+    provide { anchor.fakes.Fakes } {
+        put(old("Selected", [anchor.fakes.laptop()], [slack()]))?
+        anchor.fakes.desk([anchor.fakes.laptop()], [arc()])
+        let stale = anchor.model.Window { x: 0.0, y: 0.0, ..arc() }
+        let a = anchor.anchors.save_window(anchor.fakes.setup(), "Selected", stale, .None)?
+        assert a.windows == [slack(), arc()]
+        assert a.location is .Some(_)
+        assert anchor.anchors.get(anchor.fakes.setup(), "Selected")? == a
+    }
+}
+
+test "saving over one window changes that window and its display only" {
+    provide { anchor.fakes.Fakes } {
+        let before = anchor.model.Window { x: 1.0, y: 2.0, ..arc() }
+        put(old("Selected", [office(), anchor.model.Monitor { name: "Old name", ..anchor.fakes.laptop() }], [before.clone(), slack()]))?
+        anchor.fakes.desk([anchor.fakes.laptop()], [arc(), anchor.model.Window { x: 9.0, ..slack() }])
+        std.sys.Clock.Test.advance(std.time.Duration { ns: 1_800_000_000_000_000_000 })
+        let a = anchor.anchors.save_window(anchor.fakes.setup(), "Selected", arc(), .Some(before))?
+        assert a.windows == [arc(), slack()]
+        assert a.monitors == [office(), anchor.fakes.laptop()]
+        assert a.timestamp == 1_800_000_000_000
+    }
+}
+
+test "a new window's display comes with it" {
+    provide { anchor.fakes.Fakes } {
+        put(old("Selected", [office()], [slack()]))?
+        anchor.fakes.desk([anchor.fakes.laptop()], [arc()])
+        assert anchor.anchors.save_window(anchor.fakes.setup(), "Selected", arc(), .None)?.monitors == [office(), anchor.fakes.laptop()]
+    }
+}
+
+test "a window that closed, or that can't be told apart, isn't saved" {
+    provide { anchor.fakes.Fakes } {
+        put(old("Selected", [anchor.fakes.laptop()], []))?
+        let gone = "The selected window is no longer available or is ambiguous. Refresh and try again."
+        anchor.fakes.desk([anchor.fakes.laptop()], [slack()])
+        assert anchor.fakes.problem(try anchor.anchors.save_window(anchor.fakes.setup(), "Selected", arc(), .None)) == gone
+        anchor.fakes.desk([anchor.fakes.laptop()], [arc(), arc()])
+        assert anchor.fakes.problem(try anchor.anchors.save_window(anchor.fakes.setup(), "Selected", arc(), .None)) == gone
+        assert anchor.anchors.get(anchor.fakes.setup(), "Selected")?.windows.is_empty()
+        // The one that looks like it did in the view is the one that was meant.
+        let right = anchor.model.Window { x: 500.0, ..arc() }
+        anchor.fakes.desk([anchor.fakes.laptop()], [arc(), right.clone()])
+        assert anchor.anchors.save_window(anchor.fakes.setup(), "Selected", right, .None)?.windows == [right]
+    }
+}
+
+test "a window that changed in the file since isn't overwritten" {
+    provide { anchor.fakes.Fakes } {
+        put(old("Selected", [anchor.fakes.laptop()], [arc(), slack()]))?
+        anchor.fakes.desk([anchor.fakes.laptop()], [arc()])
+        let setup = anchor.fakes.setup()
+        let stale = anchor.model.Window { x: 7.0, ..arc() }
+        let changed = "The saved window changed. Refresh the anchor and try again"
+        assert anchor.fakes.problem(try anchor.anchors.save_window(setup, "Selected", arc(), .Some(stale.clone()))) == changed
+        assert anchor.fakes.problem(try anchor.anchors.remove_window(setup, "Selected", stale)) == changed
+        assert anchor.fakes.problem(try anchor.anchors.save_window(setup, "Selected", arc(), .Some(slack()))) == "The selected current window does not match the saved window"
+        assert anchor.anchors.get(setup, "Selected")? == old("Selected", [anchor.fakes.laptop()], [arc(), slack()])
+    }
+}
+
+test "removing a window rewrites the file the anchor came from" {
+    provide { anchor.fakes.Fakes } {
+        put(old("Old", [anchor.fakes.laptop()], [arc(), arc(), slack()]))?
+        std.sys.Fs.rename("/.anchor/anchors/old.json", "/.anchor/anchors/Old_Desk.json")?
+        let text = std.sys.Fs.read_text("/.anchor/anchors/Old_Desk.json")?.replace("\"Old\"", "\"Old_Desk\"")
+        std.sys.write_text("/.anchor/anchors/Old_Desk.json", text)?
+        let a = anchor.anchors.remove_window(anchor.fakes.setup(), "Old_Desk", arc())?
+        assert names(a.windows) == ["Arc:Project", "Slack:General"]
+        assert files()? == ["Old_Desk.json"]
+        assert anchor.anchors.get(anchor.fakes.setup(), "Old_Desk")? == a
+    }
+}
+
+test "renaming moves the file and keeps everything else" {
+    provide { anchor.fakes.Fakes } {
+        let setup = anchor.fakes.setup()
+        put(old("Test Anchor", [anchor.fakes.laptop()], [arc()]))?
+        put(old("Other", [anchor.fakes.laptop()], []))?
+        assert anchor.anchors.rename(setup, "Test Anchor", " Desk Setup ")? == anchor.model.Anchor { name: "Desk Setup", ..old("Test Anchor", [anchor.fakes.laptop()], [arc()]) }
+        assert anchor.anchors.rename(setup, "Desk Setup", "desk setup")?.name == "desk setup"
+        assert anchor.anchors.rename(setup, "Desk Setup", "desk setup")?.name == "desk setup"
+        assert files()? == ["desk-setup.json", "other.json"]
+        assert anchor.fakes.problem(try anchor.anchors.rename(setup, "desk setup", "   ")) == "Anchor name cannot be empty"
+        assert anchor.fakes.problem(try anchor.anchors.rename(setup, "desk setup", "!!!")) == "Anchor name must contain letters or numbers"
+        assert anchor.fakes.problem(try anchor.anchors.rename(setup, "desk setup", "OTHER")) == "An anchor named 'OTHER' already exists"
+        assert files()? == ["desk-setup.json", "other.json"]
+    }
+}
+
+test "archiving and revealing pass the file's path as an argument" {
+    provide { anchor.fakes.Fakes } {
+        let setup = anchor.fakes.setup()
+        put(old("It's \"here\"", [anchor.fakes.laptop()], [arc()]))?
+        anchor.fakes.say(anchor.fakes.TRASH, "")
+        anchor.fakes.say("-R ", "")
+        anchor.fakes.say("maps.apple.com", "")
+        anchor.anchors.archive(setup, "It's \"here\"")?
+        assert anchor.fakes.Mac.ran()[0].ends_with(" /.anchor/anchors/its-here.json")
+        anchor.anchors.reveal(setup, "It's \"here\"")?
+        assert anchor.fakes.Mac.ran()[1] == "open -R /.anchor/anchors/its-here.json"
+        anchor.anchors.open_map(setup, "It's \"here\"")?
+        assert anchor.fakes.Mac.ran()[2] == "open https://maps.apple.com/?ll=52.5,-13.25&q=Saved%20Anchor"
+        // An anchor that isn't there runs nothing.
+        assert anchor.fakes.problem(try anchor.anchors.reveal(setup, "Gone")) == "Anchor 'Gone' not found"
+        assert anchor.fakes.problem(try anchor.anchors.archive(setup, "Gone")) == "Anchor 'Gone' not found"
+        assert anchor.fakes.Mac.ran().len() == 3
+    }
+}
+
+test "an anchor saved without a place opens no map" {
+    provide { anchor.fakes.Fakes } {
+        put(anchor.model.Anchor { location: .None, ..old("Desk", [], []) })?
+        anchor.anchors.open_map(anchor.fakes.setup(), "Desk")?
+        assert anchor.fakes.Mac.ran().is_empty()
+    }
+}
+
+test "restoring needs the permission" {
+    provide { anchor.fakes.Fakes } {
+        put(old("Desk", [anchor.fakes.laptop()], [arc()]))?
+        anchor.fakes.desk([anchor.fakes.laptop()], [slack()])
+        anchor.fakes.say(anchor.fakes.TRUSTED, "false")
+        anchor.fakes.say("Privacy_Accessibility", "")
+        assert anchor.fakes.problem(try anchor.anchors.restore(anchor.fakes.setup(), "Desk", .None)).starts_with("Permission to control other apps is required to restore window layouts.")
+        assert anchor.fakes.moves().is_empty()
+    }
+}
+
+test "one window can be restored on its own" {
+    provide { anchor.fakes.Fakes } {
+        let setup = anchor.fakes.setup()
+        put(old("Desk", [anchor.fakes.laptop()], [arc(), slack()]))?
+        let open = anchor.model.Window { x: 300.0, ..arc() }
+        anchor.fakes.desk([anchor.fakes.laptop()], [open.clone(), anchor.model.Window { x: 300.0, ..slack() }])
+        let _ = anchor.anchors.restore(setup, "Desk", .Some(anchor.anchors.Pair { saved: arc(), open: open.clone() }))?
+        assert anchor.fakes.moves().len() == 1 && anchor.fakes.moves()[0].contains("\"Arc\"")
+        assert anchor.fakes.problem(try anchor.anchors.restore(setup, "Desk", .Some(anchor.anchors.Pair { saved: slack(), open }))) == "The selected current window does not match the saved window"
+        let _ = anchor.anchors.restore(setup, "Desk", .None)?
+        assert anchor.fakes.moves().len() == 3
+    }
+}
+
+test "the windows open now need the permission too" {
+    provide { anchor.fakes.Fakes } {
+        anchor.fakes.desk([anchor.fakes.laptop()], [arc()])
+        assert anchor.anchors.current(anchor.fakes.setup())? == anchor.model.Layout { monitors: [anchor.fakes.laptop()], windows: [arc()] }
+        anchor.fakes.refuse(anchor.fakes.TRUSTED, "osascript is not allowed assistive access")
+        assert anchor.fakes.problem(try anchor.anchors.current(anchor.fakes.setup())) == "Permission to control other apps is required to read current windows."
+        assert files()?.is_empty()
+    }
+}
+
+test "an anchor stays current when its displays move and get new IDs" {
+    provide { anchor.fakes.Fakes } {
+        let setup = anchor.fakes.setup()
+        put(old("Office", [anchor.fakes.laptop(), office()], [arc(), slack()]))?
+        put(anchor.model.Anchor { timestamp: 1_710_000_000_000, ..old("Home", [anchor.fakes.laptop(), anchor.model.Monitor { name: "Home display", ..office() }], []) })?
+        anchor.fakes.desk([anchor.fakes.laptop(), anchor.model.Monitor { id: "2", x: 876.0, y: 1117.0, ..office() }], [])
+        let all = anchor.anchors.summaries(setup, false)?
+        assert ["${a.name} ${a.is_current}" for a in all] == ["Office true", "Home false"]
+        assert all[0].apps_count == 2 && all[0].windows_count == 2 && all[0].monitors_count == 2
+        assert [a.name.clone() for a in anchor.anchors.summaries(setup, true)?] == ["Office"]
+    }
+}
+
+test "displays list their anchors once, and stay apart if their place or ID differ" {
+    provide { anchor.fakes.Fakes } {
+        let setup = anchor.fakes.setup()
+        assert anchor.anchors.monitors(setup)?.is_empty()
+        let laptop = anchor.fakes.laptop()
+        put(anchor.model.Anchor { timestamp: 3, ..old("Office", [laptop.clone(), office()], []) })?
+        put(anchor.model.Anchor { timestamp: 2, ..old("Laptop only", [laptop.clone(), laptop.clone()], []) })?
+        put(anchor.model.Anchor { timestamp: 1, ..old("Moved", [anchor.model.Monitor { x: 100.0, ..laptop.clone() }, anchor.model.Monitor { id: "2", ..laptop.clone() }], []) })?
+        let shown = ["${m.monitor.name}: ${std.text.join(m.anchors, ", ")}" for m in anchor.anchors.monitors(setup)?]
+        assert shown == ["Laptop: Office, Laptop only", "Laptop: Moved", "Laptop: Moved", "Office display: Office"]
+    }
+}

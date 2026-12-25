@@ -1,0 +1,133 @@
+/// Compares and merges saved layouts with the windows open now.
+namespace anchor.layout
+
+/// One window of a comparison: saved, open now, or both.
+@derive(Eq)
+pub struct Row {
+    /// Stable while the layouts are: `anchor-0`, `current-3`.
+    pub key: str
+    /// The saved window if there is one, else the open one.
+    pub window: anchor.model.Window
+    pub saved: Option<anchor.model.Window>
+    pub current: Option<anchor.model.Window>
+}
+
+pub struct Group {
+    pub app: str
+    pub rows: Vec<Row>
+}
+
+pub fn same_identity(a: anchor.model.Window, b: anchor.model.Window) -> bool {
+    a.app_name == b.app_name && a.title == b.title
+}
+
+/// Same place and state. The ID may differ: it changes when an app restarts.
+pub fn same_window(a: anchor.model.Window, b: anchor.model.Window) -> bool {
+    a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height
+        && a.monitor_id == b.monitor_id
+        && a.is_minimized == b.is_minimized && a.is_maximized == b.is_maximized && a.is_visible == b.is_visible
+}
+
+pub fn same_monitor(a: anchor.model.Monitor, b: anchor.model.Monitor) -> bool {
+    a.id == b.id && a.name == b.name
+        && a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height
+        && a.scale_factor == b.scale_factor && a.is_primary == b.is_primary
+}
+
+pub fn find_monitor(monitors: [anchor.model.Monitor], id: str) -> Option<view anchor.model.Monitor> {
+    for m in monitors {
+        if m.id == id { return .Some(m) }
+    }
+    .None
+}
+
+/// Pairs each saved window with an open one of the same app and title, preferring one in the same
+/// place. Saved windows that aren't open stay, and open windows that aren't saved follow.
+pub fn compare(saved: [anchor.model.Window], current: [anchor.model.Window]) -> Vec<Row> {
+    let used: Vec<bool> = Vec.filled(current.len(), false)
+    let rows: Vec<Row> = []
+    for i in 0..saved.len() {
+        let pick: Option<u64> = .None
+        for j in 0..current.len() {
+            if used[j] || !same_identity(saved[i], current[j]) { continue }
+            if same_window(saved[i], current[j]) {
+                pick = .Some(j)
+                break
+            }
+            if pick is .None { pick = .Some(j) }
+        }
+        let open: Option<anchor.model.Window> = match pick {
+            .Some(j) => {
+                used[j] = true
+                .Some(current[j].clone())
+            }
+            .None => .None
+        }
+        rows.push(Row { key: "anchor-$i", window: saved[i].clone(), saved: .Some(saved[i].clone()), current: move open })
+    }
+    for j in 0..current.len() {
+        if !used[j] {
+            rows.push(Row { key: "current-$j", window: current[j].clone(), saved: .None, current: .Some(current[j].clone()) })
+        }
+    }
+    rows
+}
+
+/// `rows` by app, in name order, each app's rows in their own order.
+pub fn by_app(rows: [Row]) -> Vec<Group> {
+    let groups: Vec<Group> = []
+    for row in rows {
+        let app = row.window.app_name.clone()
+        let at: Option<u64> = .None
+        for i in 0..groups.len() {
+            if groups[i].app == app { at = .Some(i) }
+        }
+        match at {
+            .Some(i) => groups[i].rows.push(row.clone())
+            .None => groups.push(Group { app, rows: [row.clone()] })
+        }
+    }
+    groups.sort_by { (a: Group, b: Group) -> Ordering => anchor.text.compare(a.app, b.app) }
+    groups
+}
+
+/// Whether the open window differs from what `row` has saved, or isn't saved at all.
+pub fn changed(row: Row, saved: [anchor.model.Monitor], current: [anchor.model.Monitor]) -> bool {
+    let .Some(now) = row.current else { return false }
+    let .Some(was) = row.saved else { return true }
+    if !same_window(was, now) { return true }
+    match (find_monitor(saved, was.monitor_id), find_monitor(current, now.monitor_id)) {
+        (.Some(a), .Some(b)) => !same_monitor(a, b)
+        (.None, .None) => false
+        _ => true
+    }
+}
+
+/// Merges a layout captured now into a saved one. Apps that are open have all their windows
+/// replaced. Apps that aren't keep theirs, which follow their display if its ID changed. A saved
+/// display that isn't connected stays only while a kept window is on it.
+pub fn merge(saved: anchor.model.Layout, current: anchor.model.Layout) -> anchor.model.Layout {
+    let open = Set.new<str>()
+    for w in current.windows { let _ = open.insert(w.app_name.clone()) }
+    let pairs = anchor.monitors.pair(saved.monitors, current.monitors)
+
+    // A display's ID says which windows are on it. If two saved displays share one, the last wins.
+    let moved = Map.new<str, str>()
+    for i in 0..pairs.len() {
+        if pairs[i] is .Some(j) { moved.insert(saved.monitors[i].id.clone(), current.monitors[j].id.clone()) }
+    }
+    let used = Set.new<str>()
+    let windows: Vec<anchor.model.Window> = []
+    for w in saved.windows {
+        if open.contains(w.app_name) { continue }
+        let _ = used.insert(w.monitor_id.clone())
+        let monitor_id = moved.lookup(w.monitor_id) ?? w.monitor_id.clone()
+        windows.push(anchor.model.Window { monitor_id, ..w.clone() })
+    }
+    let monitors = current.monitors.clone()
+    for m in saved.monitors {
+        if !moved.contains(m.id) && used.contains(m.id) { monitors.push(m.clone()) }
+    }
+    for w in current.windows { windows.push(w.clone()) }
+    anchor.model.Layout { monitors, windows }
+}

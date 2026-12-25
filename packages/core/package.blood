@@ -1,0 +1,26 @@
+/// Captures, saves and restores window layouts. The app and the command line both run on this.
+///
+/// `version` is the version of all of Anchor: a merge that raises it makes a release.
+Package {
+    name: "anchor"
+    version: "0.2.2"
+    src: "src"
+    ffi: Ffi {
+        symbols: [
+            "anchor_ax_all_apps"
+            "anchor_ax_owners"
+            "anchor_ax_open"
+            "anchor_ax_read"
+            "anchor_ax_set"
+            "anchor_ax_can_resize"
+            "anchor_ax_close"
+            "anchor_date_text"
+        ]
+        common: Link {
+            c_sources: ["src/native/ax.c", "src/native/date.c"]
+            include_dirs: ["src/native"]
+            c_flags: ["-std=c23"]
+        }
+        macos: Link { frameworks: ["ApplicationServices", "CoreFoundation", "CoreGraphics"] }
+    }
+}

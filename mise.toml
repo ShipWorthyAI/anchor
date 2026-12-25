@@ -1,78 +1,67 @@
-[settings]
-experimental = true # Required for mise deps.
-
 [tools]
-bun = "latest"
+"github:anomalyco/blood" = { version = "0.0.23", os = ["linux", "macos/arm64"] }
 hk = "2.14.0"
 jactionlint = "2.6.0"
-node = "24"
 pkl = "0.33.1"
-rust = "stable"
 shellcheck = "0.11.0"
 taplo = "0.10.0"
 
-[deps.bun]
-auto = true
-sources = [
-  "bun.lock",
-  "bunfig.toml",
-  "hk.pkl",
-  "mise.lock",
-  "package.json",
-  "apps/*/package.json",
-  "packages/*/package.json",
-]
-outputs = [
-  "node_modules/.bin/turbo",
-  "apps/*/node_modules",
-  "packages/*/node_modules",
-]
-run = "bun install --frozen-lockfile"
-
-[deps.cargo]
-sources = [
-  "Cargo.lock",
-  "Cargo.toml",
-  "apps/desktop/crates/*/Cargo.toml",
-  "mise.lock",
-]
-run = 'cargo fetch --locked --target "$(rustc --print host-tuple)"'
-
-[deps.sidecar]
-auto = true
-depends = ["bun"]
-dir = "apps/desktop"
-sources = [
-  "../../bun.lock",
-  "../../bunfig.toml",
-  "../../mise.lock",
-  "../../tsconfig.json",
-  "../../packages/core/package.json",
-  "../../packages/core/src/**/*.ts",
-  "bunfig.toml",
-  "package.json",
-  "tsconfig.json",
-  "scripts/build-backend.ts",
-  "src/backend/**/*.ts",
-  "src/shared/**/*.ts",
-]
-outputs = ["crates/tauri/binaries/anchor-server-*"]
-run = "bun run build.backend"
-
 [env]
-_.path = ["node_modules/.bin"]
+# The oldest macOS that Anchor runs on. `Info.plist` has it too.
+MACOSX_DEPLOYMENT_TARGET = "27.0"
 
-[tasks.bootstrap]
-alias = "setup"
-description = "Prepare workspace dependencies and build the desktop crate"
-run = ["mise deps", "cargo build --workspace --locked"]
+[tasks.setup]
+alias = "bootstrap"
+description = "Fetch the packages and install the pre-commit hook"
+run = ["blood pkg fetch", "hk install --mise"]
+
+[tasks.dev]
+description = "Build Anchor.app and run it with its output in the terminal"
+depends = ["build-desktop-app"]
+run = "target/release/bundle/macos/Anchor.app/Contents/MacOS/anchor-desktop"
+
+[tasks.build]
+description = "Build the desktop app, its DMG and the command line archive"
+# One after the other: Blood stops a build when another one starts in the same workspace.
+run = [{ task = "build-cli" }, { task = "build-desktop" }]
+
+[tasks.build-cli]
+description = "Build the anchor command and pack it for a release"
+run = [
+  "mkdir -p target/release",
+  "blood build anchor.cli.main --release -o target/release/anchor",
+  "bash scripts/archive-cli.sh",
+]
+
+[tasks.build-desktop]
+description = "Bundle Anchor.app and its DMG, signed and notarized if APPLE_* are set"
+depends = ["compile-desktop"]
+run = "bash scripts/bundle-desktop.sh"
+
+[tasks.build-desktop-app]
+description = "Bundle Anchor.app without a DMG"
+depends = ["compile-desktop"]
+run = "bash scripts/bundle-desktop.sh --app-only"
+
+[tasks.compile-desktop]
+hide = true
+description = "Compile the desktop app without bundling it"
+run = [
+  "mkdir -p target/release",
+  "blood build anchor.desktop.main --release -o target/release/anchor-desktop",
+]
+
+[tasks.check-desktop]
+description = "Run the built app and command on this Mac, with a temporary home"
+run = "bash scripts/check-desktop.sh"
+
+[tasks.preview-desktop]
+description = "Draw the app's screens to target/previews"
+run = "bash scripts/preview-desktop.sh"
 
 [tasks]
-dev = { description = "Start development servers", run = "bun run dev" }
-build = { description = "Build all packages", run = "bun run build" }
-install-desktop = { description = "Build and install the desktop app, then remove the Rust build cache", run = "bash scripts/install-desktop.sh" }
-check = { description = "Check linting and formatting", run = "bun run check" }
-fix = { description = "Fix linting and formatting", run = "bun run fix" }
-test = { description = "Run workspace tests", run = "bun run test" }
-clean = { description = "Remove build artifacts", run = "bun run clean" }
-clean-release = { description = "Remove Rust release artifacts while keeping the development cache", run = "cargo clean --release" }
+install-desktop = { description = "Build and install the desktop app, then remove the build output", run = "bash scripts/install-desktop.sh" }
+check = { description = "Check types, linting and formatting", run = "hk check --all" }
+fix = { description = "Fix linting and formatting", run = "hk fix --all" }
+test = { description = "Run all tests", run = "blood test" }
+clean = { description = "Remove the build output", run = "rm -rf target" }

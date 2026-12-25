@@ -1,0 +1,470 @@
+namespace anchor.desktop.view.tests
+
+/// The app with a window that nobody sees.
+struct Bench {
+    s: anchor.desktop.state.State
+    w: ui.Scene<anchor.desktop.state.Msg>
+    sh: ui.FakeShell
+}
+
+fn open(scene: str) -> Bench {
+    let b = Bench { s: anchor.desktop.preview.state(scene), w: ui.Scene.open<anchor.desktop.state.Msg>(1024, 1100.0, 1500.0), sh: ui.FakeShell {} }
+    b.s.effects.clear()
+    b.s.pending.clear()
+    b.s.toasts.dismiss_all()
+    b.draw()
+    b
+}
+
+fn Bench.draw(mut b: Bench) { let _ = b.w.step_with(b.s, mut b.sh, ui.OutlineText {}, anchor.desktop.view.draw) }
+
+/// Draws after the test itself changed something.
+fn Bench.redraw(mut b: Bench) {
+    b.w.invalidate()
+    b.draw()
+}
+
+fn Bench.send(mut b: Bench, e: ui.Input) {
+    b.w.input_with(mut b.s, e, anchor.desktop.view.draw) { mut s, move msg, move cmds =>
+        s.update(move msg, mut cmds)
+        move cmds
+    }
+    b.draw()
+}
+
+/// Brings in a message that comes from outside the window, and then what it leads to.
+fn Bench.message(mut b: Bench, move m: anchor.desktop.state.Msg) {
+    let cmds = ui.Cmds.new<anchor.desktop.state.Msg>()
+    b.s.update(move m, mut cmds)
+    let focus = ui.Id.none()
+    let later: Vec<anchor.desktop.state.Msg> = []
+    cmds.drain { move e =>
+        match move e {
+            .Focus { key } => focus = key
+            .After { msg, .. } => later.push(move msg)
+            _ => {}
+        }
+    }
+    b.redraw()
+    if !focus.is_none() { b.send(.Focus { id: focus }) }
+    for next in later { b.message(next.clone()) }
+}
+
+fn at(path: str) -> ui.Id {
+    let id = ui.key("root")
+    for part in path.split("/") { id = id.child(part) }
+    id
+}
+
+fn Bench.press(mut b: Bench, path: str) { b.send(.Activate { id: at(path) }) }
+
+/// Everything the window says, in order.
+fn Bench.text(b: Bench) -> str {
+    let d = b.w.slab.v.decl
+    let out: Vec<str> = []
+    for i in 0..d.id.len() {
+        let from = d.text_at[i].to_u64()
+        let n = d.text_len[i].to_u64()
+        if n > 0 { out.push(std.text.from_utf8_lossy(d.bytes[from..from + n])) }
+    }
+    std.text.join(out, "|")
+}
+
+fn Bench.says(b: Bench, what: str) -> bool { b.text().contains(what) }
+
+fn Bench.shows(b: Bench, path: str) -> bool { b.w.rect_of(at(path)) is .Some(_) }
+
+/// Clicks in the middle of `path` with the pointer.
+fn Bench.click(mut b: Bench, path: str) needs { std.test.Asserts } {
+    let .Some(r) = b.w.rect_of(at(path)) else { return std.test.fail_msg("not there: $path") }
+    let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    b.send(.Move { x, y })
+    b.send(.Down { x, y })
+    b.send(.Up { x, y })
+}
+
+/// What the window asked the core to do since `open`, without reads.
+fn Bench.did(b: Bench) -> str {
+    let out: Vec<str> = []
+    for e in b.s.effects {
+        if e is .Ask { ask, .. } {
+            match ask {
+                .Anchors { .. } | .Permission | .Anchor { .. } | .CurrentWindows | .Apps | .Monitors | .Windows => {}
+                _ => out.push(anchor.desktop.state.tests.word(ask))
+            }
+        }
+    }
+    std.text.join(out, "|")
+}
+
+const LIST: str = "app/content/list"
+
+test "the list shows each anchor, which one is current, and when it was saved" {
+    let b = open("list")
+    assert b.says("Manage your saved window layouts.")
+    assert b.says("Desk|Current|Saved at 47.6205, -122.3493 · View map|")
+    assert b.says("2 monitors|3 apps|4 windows|Last saved 12/24/2026, 9:41:07 AM")
+    let text = b.text()
+    let desk = text.find("Desk") catch { std.NotFound { .. } => return std.test.fail_msg("no Desk") }
+    let laptop = text.find("Laptop") catch { std.NotFound { .. } => return std.test.fail_msg("no Laptop") }
+    assert desk < laptop
+    // Laptop has no place, and isn't for these displays.
+    assert !b.shows("$LIST/Laptop/body/header/about/place")
+    assert b.shows("$LIST/Desk/body/header/actions/save") && !b.shows("$LIST/Laptop/body/header/actions/save")
+}
+
+test "every anchor can be saved when none is for these displays" {
+    let b = open("list")
+    let rows = std.mem.replace(mut b.s.anchors.data, .None) ?? []
+    for i in 0..rows.len() { rows[i].anchor.is_current = false }
+    b.s.anchors.data = .Some(move rows)
+    b.redraw()
+    assert !b.says("Current|")
+    assert b.shows("$LIST/Desk/body/header/actions/save") && b.shows("$LIST/Laptop/body/header/actions/save")
+}
+
+test "the buttons of an anchor do what they say, and the rest of its card opens it" {
+    let b = open("list")
+    b.click("$LIST/Desk/body/header/actions/save/body/press")
+    assert b.did() == "save Desk" && b.s.open_anchor == ""
+    assert b.says("Saving…")
+    // Nothing else can be done with an anchor until that's done.
+    b.press("$LIST/Laptop/body/header/actions/restore/body/press")
+    assert b.did() == "save Desk"
+    let c = open("list")
+    c.click("$LIST/Laptop/body/header/actions/restore/body/press")
+    assert c.did() == "restore Laptop"
+    let d = open("list")
+    d.click("$LIST/Desk/body/header/about/place/map/body/press")
+    assert d.did() == "map Desk"
+    let e = open("list")
+    e.click("$LIST/Laptop/body/footer/windows")
+    assert e.did() == "" && e.s.open_anchor == "Laptop"
+}
+
+test "the menu closes with Escape, with a click anywhere else, and with a choice" {
+    let b = open("list")
+    let more = "$LIST/Desk/body/header/actions/more"
+    b.click("$more/button/body/press")
+    assert b.says("Reveal in Finder|") && b.says("Archive")
+    b.send(.Key { key: .Escape })
+    assert !b.says("Archive")
+    b.click("$more/button/body/press")
+    b.click("app/sidebar/items/monitors/press")
+    assert !b.says("Archive") && b.s.section == .Anchors
+    b.click("$more/button/body/press")
+    b.click("$more/menu/panel/Reveal in Finder/press")
+    assert !b.says("Archive") && b.did() == "reveal Desk"
+    b.click("$more/button/body/press")
+    b.click("$more/menu/panel/Archive/press")
+    assert b.did() == "reveal Desk|archive Desk"
+}
+
+test "the menu lies under its button and inside the window" {
+    let b = open("anchors")
+    let .Some(button) = b.w.rect_of(at("$LIST/Desk/body/header/actions/more/button")) else { return std.test.fail_msg("no button") }
+    let .Some(panel) = b.w.rect_of(at("$LIST/Desk/body/header/actions/more/menu/panel")) else { return std.test.fail_msg("no menu") }
+    assert panel.y == button.y + 36.0 && panel.x + panel.w == button.x + button.w && panel.h == 72.0
+}
+
+test "the window's own buttons have a strip to themselves" {
+    let b = open("list")
+    let .Some(strip) = b.w.rect_of(at("titlebar")) else { return std.test.fail_msg("no strip") }
+    assert strip.y == 0.0 && strip.h == 28.0 && strip.w == 1100.0
+    for path in ["app/sidebar", "app/content"] {
+        let .Some(r) = b.w.rect_of(at(path)) else { return std.test.fail_msg(path) }
+        assert r.y >= strip.h
+    }
+}
+
+test "text has room to spare in a button and a tooltip" {
+    let b = open("list")
+    let save = "$LIST/Desk/body/header/actions/save"
+    let .Some(button) = b.w.rect_of(at(save)) else { return std.test.fail_msg("no button") }
+    let .Some(label) = b.w.rect_of(at("$save/body/face/label")) else { return std.test.fail_msg("no label") }
+    // The icon and its gap take 22 points, and there are 10 on both sides.
+    assert button.w - label.w >= 42.5
+    let restore = "$LIST/Laptop/body/header/actions/restore"
+    let .Some(r) = b.w.rect_of(at(restore)) else { return std.test.fail_msg("no button") }
+    b.send(.Move { x: r.x + 5.0, y: r.y + 5.0 })
+    b.draw()
+    let .Some(chip) = b.w.rect_of(at("$restore/tip/chip")) else { return std.test.fail_msg("no tooltip") }
+    let .Some(tip) = b.w.rect_of(at("$restore/tip/chip/text")) else { return std.test.fail_msg("no tooltip text") }
+    assert chip.w - tip.w >= 24.5
+}
+
+test "a tooltip shows while the pointer is on its button" {
+    let b = open("list")
+    let restore = "$LIST/Laptop/body/header/actions/restore"
+    let .Some(r) = b.w.rect_of(at(restore)) else { return std.test.fail_msg("no button") }
+    assert !b.says("Restore layout")
+    b.send(.Move { x: r.x + 5.0, y: r.y + 5.0 })
+    b.draw()
+    assert b.says("Restore layout")
+    let .Some(chip) = b.w.rect_of(at("$restore/tip/chip")) else { return std.test.fail_msg("no tooltip") }
+    assert chip.h == 28.0 && chip.w > 90.0 && chip.y == r.y + 36.0
+    b.send(.Move { x: 5.0, y: 5.0 })
+    b.draw()
+    assert !b.says("Restore layout")
+}
+
+const NAME: str = "app/content/list/Laptop/body/header/about/title/name/field"
+
+test "a name is changed with Enter" {
+    let b = open("list")
+    b.send(.Focus { id: at(NAME) })
+    b.send(.Commit { text: "s" })
+    assert b.s.shown_name("Laptop") == "Laptops" && b.did() == ""
+    b.send(.Key { key: .Enter })
+    assert b.did() == "rename Laptop to Laptops" && b.s.open_anchor == ""
+}
+
+test "a name is changed by leaving its field" {
+    let b = open("list")
+    b.send(.Focus { id: at(NAME) })
+    b.send(.Commit { text: "s" })
+    b.send(.Focus { id: at("app/sidebar/items/monitors/press") })
+    assert b.did() == "rename Laptop to Laptops"
+}
+
+test "a name is changed before the click that leaves its field takes effect" {
+    let b = open("list")
+    b.click(NAME)
+    b.send(.Commit { text: "s" })
+    b.click("app/sidebar/items/monitors/press")
+    assert b.did() == "rename Laptop to Laptops" && b.s.section == .Monitors
+}
+
+test "Escape leaves a name as it was" {
+    let b = open("list")
+    b.send(.Focus { id: at(NAME) })
+    b.send(.Commit { text: "s" })
+    b.send(.Key { key: .Escape })
+    assert b.did() == "" && b.s.shown_name("Laptop") == "Laptop"
+    b.send(.Focus { id: at("app/sidebar/items/monitors/press") })
+    assert b.did() == ""
+}
+
+test "without permission the window says how to get it" {
+    let b = open("permission")
+    assert b.says("Permission needed|Allow Anchor to control all apps in System Settings > Privacy & Security > System & App Protection Override to save or restore windows.|")
+    assert b.says("Unable to complete action|Unable to read anchors")
+    assert b.says("No anchors saved yet. Use the tray menu to save your first anchor.")
+    b.click("app/content/permission/actions/open/body/press")
+    b.press("app/content/permission/actions/open/body/press")
+    assert b.did() == "request permission"
+}
+
+const APPS: str = "app/content/apps"
+
+test "a layout shows saved and open windows side by side" {
+    let b = open("layout")
+    assert b.says("Back to anchors") && !b.says("Laptop|") && !b.shows("app/content/anchor/open")
+    assert b.says("Monitors|Built-in Retina Display|Primary|1728 × 1117 · 2x scale|Position: (0, 0)|2 apps|2 windows|Studio Display|")
+    // Safari is open: a window that's as it was saved, one that's closed now, and a new one.
+    assert b.says("Blood: a programming language|Safari|")
+    assert b.says("Anchor Monitor|Studio Display|Position|(-2560, 38)|Size|1280 × 1040|Current Monitor|Studio Display|Position|(-2560, 38)|Size|1280 × 1040")
+    assert b.says("Current Monitor|Not open|Position|—|Size|—")
+    assert b.says("New tab|Safari|Save Safari: New tab|Save|Restore Safari: New tab|")
+    assert b.says("Anchor Monitor|Not saved|Position|—|Size|—|Current Monitor|Built-in Retina Display")
+    assert !b.says("Minimized")
+    b.press("$APPS/app:Music/header/toggle")
+    assert b.says("Minimized")
+    b.press("$APPS/app:Safari/header/toggle")
+    assert !b.says("New tab")
+    b.click("app/content/back/button/body/press")
+    assert b.s.open_anchor == "" && b.says("Laptop|")
+}
+
+/// The part `path` of the card of the open anchor's Safari window `ix`.
+fn window(ix: u64, path: str) -> ui.Id {
+    let id = at("$APPS/app:Safari/body").index(ix).child("header").child("actions")
+    for part in path.split("/") { id = id.child(part) }
+    id
+}
+
+test "a window's buttons are for what can be done with it" {
+    let b = open("layout")
+    // Window 0 hasn't changed, window 1 is closed, and window 2 is new.
+    for (ix, can_save) in [(0u64, false), (1, false), (2, true)] { assert (b.w.rect_of(window(ix, "save")) is .Some(_)) == can_save }
+    b.send(.Activate { id: window(1, "restore/body/press") })
+    b.send(.Activate { id: window(2, "restore/body/press") })
+    assert b.did() == ""
+    b.send(.Activate { id: window(0, "restore/body/press") })
+    assert b.did() == "restore Safari Blood: a programming language in Desk"
+
+    let c = open("layout")
+    c.send(.Activate { id: window(2, "save/body/press") })
+    assert c.did() == "save Safari New tab to Desk" && c.says("Saving…")
+
+    let d = open("layout")
+    d.send(.Activate { id: window(2, "more/button/body/press") })
+    d.send(.Activate { id: window(2, "more/menu/panel/Remove/press") })
+    assert d.did() == ""
+    d.send(.Key { key: .Escape })
+    d.send(.Activate { id: window(1, "more/button/body/press") })
+    d.send(.Activate { id: window(1, "more/menu/panel/Remove/press") })
+    assert d.did() == "remove Safari Inbox from Desk"
+}
+
+test "a window that moved can be saved" {
+    let b = open("layout")
+    b.press("$APPS/app:Terminal/header/toggle")
+    assert b.says("anchor|Terminal|Save Terminal: anchor|Save|")
+}
+
+test "a layout says what it's waiting for and what went wrong" {
+    let b = open("layout")
+    let layout = b.s.current.data.clone()
+    b.s.current.data = .None
+    b.s.current.request = 99
+    b.redraw()
+    assert b.shows("app/content/loading") && !b.says("Built-in Retina Display")
+    b.s.current.request = 0
+    b.s.current.error = "No access"
+    b.redraw()
+    assert b.says("Unable to load current windows|No access") && b.says("Built-in Retina Display") && !b.says("Current Monitor")
+    b.s.current.error = ""
+    b.s.current.data = layout
+    b.s.detail.error = "Gone"
+    b.redraw()
+    assert b.says("Unable to load layout|Gone") && !b.says("Built-in Retina Display")
+}
+
+test "an empty layout says so" {
+    let b = open("layout")
+    b.s.detail.data = .Some(anchor.model.Anchor { name: "Desk", timestamp: 0, monitors: [], windows: [] })
+    b.s.current.data = .Some(anchor.model.Layout { monitors: [], windows: [] })
+    b.redraw()
+    assert b.says("No monitors saved in this layout.") && b.says("No apps saved in this layout.")
+}
+
+test "Monitors shows each display with the anchors that use it" {
+    let b = open("monitors")
+    assert b.says("Displays saved in your anchors")
+    assert b.says("Built-in Retina Display|1728 × 1117 @ 2x|Position:|(0, 0)|Size:|1728 × 1117|Scale Factor:|2x|2 anchors|")
+    assert b.says("Studio Display|2560 × 1440 @ 2x|") && b.says("1 anchor")
+    assert b.says("Desk|Current|") && b.says("Laptop|")
+    b.press("app/content/monitor:1/header/toggle")
+    assert !b.says("Desk|")
+    b.press("app/content/monitor:2/header/toggle")
+    assert b.says("Desk|") && !b.says("Laptop|")
+    b.s.monitors.error = "Disk error"
+    b.redraw()
+    assert b.says("Unable to load monitors|Disk error") && !b.says("Studio Display")
+    b.s.monitors.error = ""
+    b.s.monitors.data = .Some([])
+    b.redraw()
+    assert b.says("No monitors saved in your anchors.")
+    b.s.monitors.data = .None
+    b.redraw()
+    assert b.shows("app/content/loading/box 1") && !b.shows("app/content/loading/box 2")
+}
+
+test "Windows shows the windows of one app or all" {
+    let b = open("windows")
+    assert b.says("Application windows for Safari|")
+    assert b.says("Blood: a programming language|Safari|Position:|(-2560, 38)|Size:|1280 × 1040|")
+    assert !b.s.is_unfolded("x") && !b.shows("app/content/list/window 2")
+    b.press("app/sidebar/items/windows/press")
+    assert b.says("Application windows for all saved anchors") && b.s.app == ""
+    b.press("app/sidebar/items/apps/names/Music/press")
+    assert b.s.app == "Music"
+    b.s.windows.data = .Some([])
+    b.redraw()
+    assert b.says("No windows detected.")
+    b.s.windows.data = .None
+    b.redraw()
+    assert b.shows("app/content/loading/box 2")
+    b.s.windows.error = "Disk error"
+    b.redraw()
+    assert b.says("Unable to load windows|Disk error")
+}
+
+test "the dialog shows the captured layout and saves it under a name" {
+    let b = open("dialog")
+    assert b.says("Save a new anchor|Name this window layout to save it for later.|")
+    assert b.says("2 monitors|3 apps|4 windows|Monitors|Built-in Retina Display|")
+    b.press("dialog/middle/panel/actions/save/body/press")
+    assert b.did() == ""
+    b.send(.Focus { id: anchor.desktop.view.dialog_field() })
+    b.send(.Commit { text: "Studio" })
+    assert b.s.dialog is .Some(d) && d.name == "Studio"
+    b.click("dialog/middle/panel/actions/save/body/press")
+    assert b.did() == "create Studio with 4 windows"
+    // It can't be closed until that's done.
+    b.send(.Key { key: .Escape })
+    assert b.s.dialog is .Some(_) && b.says("Saving…") && !b.shows("dialog/middle/panel/title/close")
+}
+
+test "the name can be typed as soon as the dialog opens" {
+    let b = open("list")
+    b.s.pending.push(anchor.desktop.state.Pending { id: 7, call: .TrayPreview })
+    b.message(.Answered { id: 7, answer: .Layout { layout: anchor.model.Layout { monitors: [], windows: [] } } })
+    b.send(.Commit { text: "Studio" })
+    assert b.s.dialog is .Some(d) && d.name == "Studio"
+}
+
+test "Enter saves the dialog, and Escape, a click outside, the cross and Cancel close it" {
+    let b = open("dialog")
+    b.send(.Focus { id: anchor.desktop.view.dialog_field() })
+    b.send(.Commit { text: "Studio" })
+    b.send(.Key { key: .Enter })
+    assert b.did() == "create Studio with 4 windows"
+    let c = open("dialog")
+    c.send(.Key { key: .Escape })
+    assert c.s.dialog is .None
+    let d = open("dialog")
+    d.send(.Move { x: 20.0, y: 20.0 })
+    d.send(.Down { x: 20.0, y: 20.0 })
+    d.send(.Up { x: 20.0, y: 20.0 })
+    assert d.s.dialog is .None
+    let e = open("dialog")
+    e.click("dialog/middle/panel/title/close/body/press")
+    assert e.s.dialog is .None
+    let f = open("dialog")
+    f.click("dialog/middle/panel/actions/cancel/body/press")
+    assert f.s.dialog is .None && f.did() == ""
+}
+
+test "the dialog's own windows unfold and have no buttons" {
+    let b = open("dialog")
+    b.press("dialog/middle/panel/layout/apps/app:Safari/header/toggle")
+    assert b.says("Blood: a programming language|Safari|Anchor Monitor|") && !b.says("Current Monitor")
+}
+
+test "a toast goes away when it's clicked" {
+    let b = open("list")
+    let _ = b.s.toasts.push(.Error, "Unable to restore anchor", "", 4000, true)
+    b.redraw()
+    assert b.says("Unable to restore anchor")
+    let id = b.s.toasts.items()[0].id
+    b.click("toasts/toast $id")
+    assert !b.says("Unable to restore anchor") && b.did() == ""
+}
+
+test "long names are cut to fit" {
+    let v = ui.View.new<anchor.desktop.state.Msg>(16, 100.0, 100.0)
+    let short = anchor.desktop.look.fit(mut v, "Mail", 13.0, ui.FACE_REGULAR, 100.0)
+    let long = anchor.desktop.look.fit(mut v, "Überlanger Name einer App", 13.0, ui.FACE_REGULAR, 100.0)
+    assert short == "Mail"
+    assert long.ends_with("…") && long.starts_with("Über") && v.measure_text(long, ui.Font.sized(13.0, ui.FACE_REGULAR)) <= 100.0
+    assert anchor.desktop.look.fit(mut v, "Mail", 13.0, ui.FACE_REGULAR, 1.0).ends_with("…")
+}
+
+test "everything in the window fits where it is" {
+    let found: Vec<str> = []
+    for scene in ["list", "anchors", "permission", "layout", "monitors", "windows", "loading", "dialog"] {
+        for dark in [false, true] {
+            let b = open(scene)
+            b.s.dark = dark
+            b.redraw()
+            for f in ui.lint_layout(b.w, ui.LayoutLintConfig { theme: if dark { .Dark } else { .Light } }) {
+                // Anchors have buttons on a card that is a button, and what a button says lies on it.
+                if f.rule is .SiblingOverlap | .PillPadAsymmetry { continue }
+                found.push("$scene ${if dark { "dark" } else { "light" }}: ${f.rule.slug()} ${f.detail} at ${f.rect.x}, ${f.rect.y}, ${f.rect.w}, ${f.rect.h}")
+            }
+        }
+    }
+    if !found.is_empty() { std.test.fail_msg(std.text.join(found, "\n")) }
+}

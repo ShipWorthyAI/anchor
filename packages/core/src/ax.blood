@@ -1,0 +1,214 @@
+/// Windows of apps that System Events lists without a process ID, read and moved through the
+/// Accessibility API. macOS loses the ID of an app that's inside another one, such as Xcode's
+/// Device Hub, and then "windows of process" is empty although the windows are there.
+namespace anchor.ax
+
+/// One window as `src/native/ax.c` reads it.
+@repr(C)
+@derive(Copy)
+pub struct Seen {
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub width: f64 = 0.0
+    pub height: f64 = 0.0
+    pub has_bounds: i32 = 0
+    pub internal: i32 = 0
+    pub minimized: i32 = 0
+    pub fullscreen: i32 = 0
+}
+
+priv shareable extern service AxSys {
+    fn all_apps() -> i32 = "anchor_ax_all_apps"
+    fn owners(app: [u8], mut pids: [i32]) -> i32 = "anchor_ax_owners"
+    fn open(pid: i32, mut count: i32) -> u64 = "anchor_ax_open"
+    fn read(app: u64, index: i32, mut window: Seen, mut title: [u8]) -> i32 = "anchor_ax_read"
+    fn set(app: u64, index: i32, what: i32, first: f64, second: f64) -> i32 = "anchor_ax_set"
+    fn can_resize(app: u64, index: i32) -> i32 = "anchor_ax_can_resize"
+    fn close(app: u64) = "anchor_ax_close"
+}
+
+/// `src/native/ax.h` says what each of these does. Tests answer with a layer of their own.
+pub shareable service Ax default Ax.Live {
+    fn all_apps() -> i32
+    fn owners(app: [u8], mut pids: [i32]) -> i32
+    fn open(pid: i32, mut count: i32) -> u64
+    fn read(app: u64, index: i32, mut window: Seen, mut title: [u8]) -> i32
+    fn set(app: u64, index: i32, what: i32, first: f64, second: f64) -> i32
+    fn can_resize(app: u64, index: i32) -> i32
+    fn close(app: u64)
+}
+
+pub layer Ax.Live: Ax needs { AxSys } {
+    fn all_apps() -> i32 { AxSys.all_apps() }
+    fn owners(app: [u8], mut pids: [i32]) -> i32 { AxSys.owners(app, mut pids) }
+    fn open(pid: i32, mut count: i32) -> u64 { AxSys.open(pid, mut count) }
+    fn read(app: u64, index: i32, mut window: Seen, mut title: [u8]) -> i32 { AxSys.read(app, index, mut window, mut title) }
+    fn set(app: u64, index: i32, what: i32, first: f64, second: f64) -> i32 { AxSys.set(app, index, what, first, second) }
+    fn can_resize(app: u64, index: i32) -> i32 { AxSys.can_resize(app, index) }
+    fn close(app: u64) { AxSys.close(app) }
+}
+
+priv const POSITION: i32 = 0
+priv const SIZE: i32 = 1
+
+/// A window that's open now, and where to reach it.
+priv struct Live {
+    pid: i32
+    app: u64
+    index: i32
+    title: str
+    bounds: anchor.model.Bounds
+    internal: bool
+    minimized: bool
+    fullscreen: bool
+    used: bool = false
+}
+
+priv fn bounds_of(s: Seen) -> anchor.model.Bounds { anchor.model.Bounds { x: s.x, y: s.y, width: s.width, height: s.height } }
+
+priv fn pids(app: str) -> Vec<i32> needs { Ax } {
+    let found: Vec<i32> = Vec.filled(64, 0)
+    let n = Ax.owners(std.bytes.of_str(app), mut found)
+    found.truncate(std.num.clamp(n, 0, 64).to_u64())
+    found
+}
+
+/// The windows of every process called `app`. The caller closes `opened`.
+priv fn snapshot(app: str, mut opened: Vec<u64>) -> Vec<Live> needs { Ax } {
+    let out: Vec<Live> = []
+    for pid in pids(app) {
+        let count: i32 = 0
+        let handle = Ax.open(pid, mut count)
+        if handle == 0 { continue }
+        opened.push(handle)
+        for index in 0..std.num.max(count, 0) {
+            let seen = Seen {}
+            let title: Vec<u8> = Vec.filled(4096, 0)
+            let length = Ax.read(handle, index, mut seen, mut title)
+            if length < 0 || seen.has_bounds == 0 { continue }
+            out.push(Live {
+                pid
+                app: handle
+                index
+                title: std.text.from_utf8_lossy(title.view_of()[0..std.num.min(length.to_u64(), 4096)])
+                bounds: bounds_of(seen)
+                internal: seen.internal != 0
+                minimized: seen.minimized != 0
+                fullscreen: seen.fullscreen != 0
+            })
+        }
+    }
+    out
+}
+
+/// The windows of `apps`, as `anchor.windows.census` would have listed them.
+pub fn windows(apps: [str]) -> Vec<anchor.model.Window> needs { Ax } {
+    let out: Vec<anchor.model.Window> = []
+    let seen = Set.new<str>()
+    for app in apps {
+        if !seen.insert(app.clone()) { continue }
+        let opened: Vec<u64> = []
+        for w in snapshot(app, mut opened) {
+            if w.internal { continue }
+            out.push(anchor.model.Window {
+                id: "${w.pid}-${w.title}"
+                app_name: anchor.windows.app_name(app)
+                title: w.title.clone()
+                monitor_id: "primary"
+                x: w.bounds.x
+                y: w.bounds.y
+                width: w.bounds.width
+                height: w.bounds.height
+                is_visible: true
+                is_minimized: w.minimized
+                is_maximized: w.fullscreen
+            })
+        }
+        for handle in opened { Ax.close(handle) }
+    }
+    out
+}
+
+/// The window `m` means: the one with its title and bounds, or else the only one with its bounds.
+priv fn find(windows: [Live], m: anchor.windows.Move) -> Option<u64> {
+    let only: Option<u64> = .None
+    let same: u64 = 0
+    for i in 0..windows.len() {
+        let w = windows[i]
+        if w.used || w.internal || w.bounds != m.window.bounds() { continue }
+        if w.title == m.window.title { return .Some(i) }
+        same += 1
+        only = .Some(i)
+    }
+    if same == 1 { only } else { .None }
+}
+
+/// Where a window of an app that insists on `width` and `height` goes, so that it stays on `m`.
+priv fn keep_on(target: anchor.model.Bounds, m: anchor.model.Monitor, width: f64, height: f64) -> anchor.model.Bounds {
+    anchor.model.Bounds {
+        x: std.num.max(m.x, std.num.min(target.x, m.x + m.width - width))
+        y: std.num.max(m.y, std.num.min(target.y, m.y + m.height - height))
+        width
+        height
+    }
+}
+
+priv fn failed(sequence: u64, code: i32, why: str) -> str { "error,$sequence,$code,$why" }
+
+priv fn result(kind: str, sequence: u64, b: anchor.model.Bounds) -> str {
+    let (x, y) = (anchor.text.num(b.x), anchor.text.num(b.y))
+    "$kind,$sequence,$x,$y,${anchor.text.num(b.width)},${anchor.text.num(b.height)}"
+}
+
+priv fn now(w: Live) -> Option<anchor.model.Bounds> needs { Ax } {
+    let seen = Seen {}
+    let title: Vec<u8> = Vec.filled(4096, 0)
+    if Ax.read(w.app, w.index, mut seen, mut title) < 0 || seen.has_bounds == 0 { return .None }
+    .Some(bounds_of(seen))
+}
+
+priv fn move_one(w: Live, step: anchor.script.Step) -> str needs { Ax } {
+    let n = step.sequence
+    let to = step.move_.target.bounds()
+    if w.bounds == to { return result("moved", n, w.bounds) }
+    if w.bounds.x != to.x || w.bounds.y != to.y {
+        let code = Ax.set(w.app, w.index, POSITION, to.x, to.y)
+        if code != 0 { return failed(n, code, "Failed to set window position") }
+    }
+    if (w.bounds.width != to.width || w.bounds.height != to.height) && Ax.can_resize(w.app, w.index) != 0 {
+        let code = Ax.set(w.app, w.index, SIZE, to.width, to.height)
+        if code != 0 { return failed(n, code, "Failed to set window size") }
+    }
+    let .Some(accepted) = now(w) else { return failed(n, -1, "Failed to read window size") }
+    let constrained = accepted.width != to.width || accepted.height != to.height
+    if constrained {
+        let kept = keep_on(to, step.move_.monitor, accepted.width, accepted.height)
+        if kept.x != to.x || kept.y != to.y {
+            let code = Ax.set(w.app, w.index, POSITION, kept.x, kept.y)
+            if code != 0 { return failed(n, code, "Failed to set window position") }
+        }
+    }
+    let .Some(actual) = now(w) else { return failed(n, -1, "Failed to read window bounds") }
+    result(if constrained { "constrained" } else { "moved" }, n, actual)
+}
+
+/// Moves windows of `app` and answers as `anchor.script.restore` does, or `.None` if no window
+/// server window belongs to an app of that name.
+pub fn move_app(app: str, steps: [anchor.script.Step]) -> Option<str> needs { Ax } {
+    let opened: Vec<u64> = []
+    let windows = snapshot(app, mut opened)
+    let lines: Vec<str> = []
+    if windows.len() > 0 {
+        for step in steps {
+            match find(windows, step.move_) {
+                .Some(i) => {
+                    windows[i].used = true
+                    lines.push(move_one(windows[i], step))
+                }
+                .None => lines.push(failed(step.sequence, -1, "Captured window was not found"))
+            }
+        }
+    }
+    for handle in opened { Ax.close(handle) }
+    if windows.len() == 0 { .None } else { .Some(std.text.join(lines, "\n")) }
+}

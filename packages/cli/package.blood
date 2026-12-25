@@ -1,0 +1,7 @@
+/// The `anchor` command: a thin front over the core.
+Package {
+    name: "anchor.cli"
+    src: "src"
+    entry: "anchor.cli.main"
+    deps: [Dep { name: "anchor", allow_ffi: true }]
+}

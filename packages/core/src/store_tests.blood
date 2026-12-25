@@ -1,0 +1,89 @@
+namespace anchor.store.tests
+
+fn desk(name: str, timestamp: i64) -> anchor.model.Anchor {
+    anchor.model.Anchor {
+        name: name.clone()
+        timestamp
+        monitors: [anchor.fakes.laptop()]
+        windows: [anchor.fakes.window("Code", "main.js — ünïcode \"quoted\"", -10.5, 0.0, 800.0, 600.0)]
+    }
+}
+
+fn write(name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let folder = anchor.store.make_folder("/", "anchors")?
+    std.sys.write_text(std.path.join(folder, name), text)?
+}
+
+test "anchors come back as they were, newest first" {
+    provide { anchor.fakes.Fakes } {
+        assert anchor.store.list("/")?.is_empty()
+        anchor.store.save("/", desk("One", 1000))?
+        anchor.store.save("/", desk("Two", 2000))?
+        assert anchor.store.list("/")? == [desk("Two", 2000), desk("One", 1000)]
+        assert anchor.store.load("/", "one")? == desk("One", 1000)
+    }
+}
+
+test "files that aren't anchors are reported and skipped" {
+    provide { anchor.fakes.Fakes } {
+        anchor.store.save("/", desk("One", 1000))?
+        write("broken.json", "{")?
+        write("wrong.json", "{\"name\":\"Wrong\",\"monitors\":[{\"id\":\"1\",\"width\":\"wide\"}],\"windows\":[]}")?
+        write(".hidden.json", anchor.json.encode(desk("Hidden", 1)))?
+        write("notes.txt", "hello")?
+        assert anchor.store.list("/")? == [desk("One", 1000)]
+        let said = std.sys.Stdio.Capture.stderr_text()?
+        assert said.contains("Skipping invalid anchor file: /.anchor/anchors/broken.json")
+        assert said.contains("Skipping invalid anchor file: /.anchor/anchors/wrong.json")
+        assert !said.contains("hidden") && !said.contains("notes")
+    }
+}
+
+test "older files keep names that aren't normalized" {
+    provide { anchor.fakes.Fakes } {
+        write("20260202_35199559.json", anchor.json.encode(desk("20260202_35199559", 1)))?
+        assert anchor.store.path("/", "20260202_35199559")? == "/.anchor/anchors/20260202_35199559.json"
+        // The normalized name wins if both are there.
+        anchor.store.save("/", desk("20260202_35199559", 2))?
+        assert anchor.store.path("/", "20260202_35199559")? == "/.anchor/anchors/${anchor.text.slugify("20260202_35199559")}.json"
+        anchor.store.remove("/", "20260202_35199559")?
+        assert anchor.store.load("/", "20260202_35199559")?.timestamp == 1
+        anchor.store.remove("/", "20260202_35199559")?
+        assert anchor.fakes.problem(try anchor.store.remove("/", "20260202_35199559")) == "Anchor '20260202_35199559' not found"
+    }
+}
+
+test "names can't point outside the folder" {
+    provide { anchor.fakes.Fakes } {
+        std.sys.write_text("/secret.json", anchor.json.encode(desk("secret", 1)))?
+        for name in ["../../secret", "/secret", "..", ".", "a\\b", "a\0b", "", "  "] {
+            assert anchor.fakes.problem(try anchor.store.load("/", name)) == "Invalid anchor id '$name'"
+            assert anchor.fakes.problem(try anchor.store.remove("/", name)) == "Invalid anchor id '$name'"
+        }
+        assert anchor.fakes.problem(try anchor.store.save("/", desk("!!!", 1))).starts_with("Invalid anchor id")
+        assert std.sys.Fs.exists("/secret.json")?
+        assert !std.sys.Fs.exists("/.anchor")?
+    }
+}
+
+fn mode(path: str) -> u16 needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.stat(path)?.mode & 0o777 }
+
+test "folders and files are the user's own" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.Clock.Test, std.sys.Random.Fixed, std.sys.Stdio.Capture } {
+        let temp = std.r#test.TempDir.new()?
+        defer temp.close_quiet()
+        let home = temp.path().clone()
+        anchor.store.save(home, desk("Desk", 1))?
+        assert mode("$home/.anchor")? == 0o700 && mode("$home/.anchor/anchors")? == 0o700
+        assert mode("$home/.anchor/anchors/desk.json")? == 0o600
+        // A file that others could read is the user's own once it's saved again.
+        std.sys.write_text("$home/.anchor/anchors/desk.json", "{}")?
+        anchor.store.save(home, desk("Desk", 2))?
+        assert mode("$home/.anchor/anchors/desk.json")? == 0o600
+        assert anchor.store.load(home, "Desk")? == desk("Desk", 2)
+
+        let log = anchor.log.Log.new(anchor.host.Setup { home: home.clone() })
+        log.record(anchor.log.Event.new("restore.start"))
+        assert mode("$home/.anchor/logs")? == 0o700 && mode("$home/.anchor/logs/restore.jsonl")? == 0o600
+    }
+}

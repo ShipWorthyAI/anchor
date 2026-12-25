@@ -1,0 +1,52 @@
+/// The restore log, `~/.anchor/logs/restore.jsonl`: one JSON object per line, so that a restore that
+/// went wrong can be looked into later.
+namespace anchor.log
+
+/// The log starts over at this size; one older file stays as `restore.jsonl.1`.
+priv const LIMIT: u64 = 5_242_880
+
+/// Something that happened, with its details.
+pub struct Event { pub name: str, pub details: anchor.json.Object }
+
+pub fn Event.new(name: str) -> Event { Event { name: name.clone(), details: anchor.json.Object.new() } }
+
+/// The log of one restore, whose lines share an ID.
+pub struct Log {
+    priv setup: anchor.host.Setup
+    pub id: str
+    priv lines: u64 = 0
+}
+
+pub fn Log.new(setup: anchor.host.Setup) -> Log needs { std.sys.Random } {
+    let id = try { std.Uuid.v4()?.text() } catch { std.os.Errno { .. } => "no-id" }
+    Log { setup: setup.clone(), id }
+}
+
+/// Writes a line. A log that can't be written doesn't stop the restore.
+pub fn Log.record(mut l: Log, e: Event) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    l.lines += 1
+    if !l.setup.log { return }
+    let o = anchor.json.Object.new()
+    o.text("timestamp", anchor.time.iso(anchor.time.now()))
+    o.text("restoreId", l.id)
+    o.num("eventIndex", l.lines.to_f64())
+    o.text("event", e.name)
+    o.join(e.details)
+    let line = (move o).finish()
+    if l.setup.trace {
+        std.sys.Stdio.write_out(std.bytes.of_str("[anchor:restore] $line\n")) catch { std.sys.IoError { .. } => {} }
+    }
+    append(l.setup.home, line) catch {
+        std.sys.IoError { path, kind } => {
+            std.sys.Stdio.eprintln("[anchor:restore] Unable to write restore log: $path: ${kind.message()}")
+        }
+    }
+}
+
+priv fn append(home: str, line: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = std.path.join(anchor.store.make_folder(home, "logs")?, "restore.jsonl")
+    if std.sys.Fs.exists(path)? && std.sys.Fs.stat(path)?.len >= LIMIT { std.sys.Fs.rename(path, "$path.1")? }
+    let file = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Append, 0o600)?
+    defer std.sys.Fs.close_quiet(move file)
+    std.sys.Fs.write_all(file, std.bytes.of_str("$line\n"))?
+}

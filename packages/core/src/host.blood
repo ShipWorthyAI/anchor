@@ -1,0 +1,103 @@
+/// What the core asks of the Mac: running programs, and the parts of the environment it reads.
+namespace anchor.host
+
+/// Runs all of `commands` at once, waits for all of them, and answers in the same order. One that
+/// couldn't start has status `Unknown`.
+pub fn run_all(commands: Vec<std.sys.Command>) -> Vec<std.sys.Output> needs { std.sys.Process } {
+    let out: Vec<std.sys.Output> = []
+    if std.sys.allows_native_spawn() {
+        let progress = std.sys.batch_progress()
+        let _ = std.sys.run_batch_each(commands, std.num.max(commands.len(), 1), mut out, mut progress) { _progress, _output => true }
+        return move out
+    }
+    // A test answers for these programs, one after another.
+    for c in commands { out.push(run(c)) }
+    out
+}
+
+pub fn run(command: std.sys.Command) -> std.sys.Output needs { std.sys.Process } {
+    std.sys.Process.run_status(command) catch {
+        std.sys.IoError { .. } => std.sys.Output { status: .Unknown, stdout: "", stderr: "" }
+    }
+}
+
+/// Everything the core needs from outside.
+pub bundle Needs = { anchor.ax.Ax, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio }
+
+/// The parts of the environment that matter, read once at the start.
+@derive(Eq)
+pub struct Setup {
+    /// The user's home directory.
+    pub home: str
+    /// The app that needs the permission to control others: Anchor, or the terminal the command runs in.
+    pub app: str = "Anchor"
+    /// Whether restores write to `~/.anchor/logs/restore.jsonl`.
+    pub log: bool = true
+    /// Whether restores also print what they log.
+    pub trace: bool = false
+}
+
+priv fn enabled(name: str) -> bool needs { std.sys.Env } {
+    let value = std.sys.Env.var(name) ?? ""
+    value == "1" || value == "true"
+}
+
+/// `app` is the program that needs the permission.
+pub fn setup(app: str) -> Setup needs { std.sys.Env } {
+    Setup {
+        home: std.sys.Env.var("HOME") ?? "/"
+        app: app.clone()
+        log: !enabled("ANCHOR_DISABLE_RESTORE_LOG")
+        trace: enabled("ANCHOR_DEBUG_RESTORE")
+    }
+}
+
+/// The terminal this runs in, by the name that System Settings shows.
+pub fn terminal() -> str needs { std.sys.Env } {
+    let program = std.sys.Env.var("TERM_PROGRAM") ?? ""
+    match program {
+        "" | "Apple_Terminal" => "Terminal"
+        "alacritty" => "Alacritty"
+        "hyper" => "Hyper"
+        "iTerm.app" => "iTerm"
+        "vscode" => "Visual Studio Code"
+        "wezterm" => "WezTerm"
+        _ => program
+    }
+}
+
+@derive(Copy, Eq)
+pub enum Language { AppleScript, JavaScript }
+
+/// `osascript` with a script and the arguments its `run` handler gets.
+pub fn osascript(language: Language, script: str, args: [str]) -> std.sys.Command {
+    let cmd = std.sys.command("osascript")
+    if language == .JavaScript {
+        std.sys.arg(mut cmd, "-l")
+        std.sys.arg(mut cmd, "JavaScript")
+    }
+    std.sys.arg(mut cmd, "-e")
+    std.sys.arg(mut cmd, script)
+    for a in args { std.sys.arg(mut cmd, a) }
+    cmd
+}
+
+pub fn ok(out: std.sys.Output) -> bool { out.status is .Code { code: 0 } }
+
+/// Why a program failed: what it printed, or how it ended.
+pub fn why(out: std.sys.Output) -> str {
+    let said = anchor.text.trim(out.stderr)
+    if !said.is_empty() { return said }
+    if out.timed_out { return "Timed out" }
+    match out.status {
+        .Code { code } => "Failed with exit code $code"
+        .Signal { number } => "Stopped by signal $number"
+        .Unknown => "Unable to start the program"
+    }
+}
+
+/// What a script printed, without the white space around it.
+pub fn answer(out: std.sys.Output) -> str fails { anchor.Problem } {
+    if !ok(out) { fail anchor.Problem { message: "AppleScript execution failed: ${why(out)}" } }
+    anchor.text.trim(out.stdout)
+}

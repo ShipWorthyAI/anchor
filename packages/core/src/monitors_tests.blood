@@ -1,0 +1,51 @@
+namespace anchor.monitors.tests
+
+fn uhd() -> anchor.model.Monitor {
+    anchor.model.Monitor { id: "5", uuid: .Some("A"), name: "LG UltraFine", x: 1440.0, y: 0.0, width: 2560.0, height: 1440.0, scale_factor: 2.0, is_primary: false }
+}
+
+test "a UUID tells displays apart whatever else changes" {
+    let moved = anchor.model.Monitor { id: "9", x: -2560.0, width: 3840.0, height: 2160.0, scale_factor: 1.0, ..uhd() }
+    assert anchor.monitors.same_display(uhd(), moved)
+    assert !anchor.monitors.same_display(uhd(), anchor.model.Monitor { uuid: .Some("B"), ..uhd() })
+}
+
+test "without a UUID the model and resolution do" {
+    let old = anchor.model.Monitor { uuid: .None, ..uhd() }
+    assert anchor.monitors.same_display(old, uhd())
+    assert !anchor.monitors.same_display(old, anchor.model.Monitor { name: "LG QHD", ..uhd() })
+    assert !anchor.monitors.same_display(old, anchor.model.Monitor { scale_factor: 1.0, ..uhd() })
+}
+
+test "a display matches one other, and UUIDs choose first" {
+    let old = anchor.model.Monitor { uuid: .None, ..uhd() }
+    assert !anchor.monitors.matches([old.clone(), old.clone()], [uhd(), anchor.fakes.laptop()])
+    assert anchor.monitors.matches([old.clone(), uhd()], [uhd(), anchor.model.Monitor { uuid: .Some("B"), ..uhd() }])
+    assert anchor.monitors.pair([old.clone(), uhd()], [uhd()]) == [.None, .Some(0)]
+}
+
+test "the hash of displays ignores their order" {
+    let laptop = anchor.fakes.laptop()
+    assert anchor.monitors.hash([laptop.clone(), uhd()]) == anchor.monitors.hash([uhd(), laptop.clone()])
+    assert anchor.monitors.hash([laptop.clone()]) != anchor.monitors.hash([uhd()])
+    assert anchor.monitors.hash([]) == ""
+}
+
+test "a window off every display belongs to the closest one" {
+    let both = [anchor.fakes.laptop(), uhd()]
+    assert anchor.monitors.at_point(1439.0, 899.0, both) == .Some(0)
+    assert anchor.monitors.at_point(1440.0, 0.0, both) == .Some(1)
+    assert anchor.monitors.at_point(-500.0, 100.0, both) == .Some(0)
+    assert anchor.monitors.at_point(9000.0, 100.0, both) == .Some(1)
+    assert anchor.monitors.at_point(0.0, 0.0, []) is .None
+    // A window across two displays is on the one that shows more of it.
+    assert anchor.monitors.at_bounds(anchor.model.Bounds { x: 1340.0, y: 0.0, width: 800.0, height: 600.0 }, both) == .Some(1)
+}
+
+test "clamping keeps a window on its display and no smaller than 100 by 50" {
+    let m = anchor.model.Monitor { x: 1440.0, y: -200.0, width: 1000.0, height: 800.0, ..uhd() }
+    let far = anchor.model.Bounds { x: 0.0, y: 5000.0, width: 5000.0, height: 10.0 }
+    assert anchor.monitors.clamp(far, m) == anchor.model.Bounds { x: 1440.0, y: 550.0, width: 1000.0, height: 50.0 }
+    let inside = anchor.model.Bounds { x: 1500.0, y: 0.0, width: 400.0, height: 300.0 }
+    assert anchor.monitors.clamp(inside, m) == inside
+}

@@ -8,9 +8,8 @@ body:
       label: Area
       description: Which part of Anchor does this request apply to?
       options:
-        - CLI (@shipworthy/anchor-cli)
+        - CLI (anchor)
         - Desktop App (Anchor.app)
-        - Core SDK (@shipworthy/anchor)
         - Packaging / Distribution
         - Documentation
     validations:
@@ -29,7 +28,7 @@ body:
     id: proposal
     attributes:
       label: Proposed Solution
-      description: Describe the feature, CLI flag, SDK API, or UI behavior you have in mind.
+      description: Describe the feature, CLI flag, or UI behavior you have in mind.
     validations:
       required: true
 

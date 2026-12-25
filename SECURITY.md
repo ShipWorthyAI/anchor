@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-Security updates are applied to the latest minor release of Anchor (`@shipworthy/anchor`, `@shipworthy/anchor-cli`, and the macOS Desktop App) and the `main` branch.
+Security updates are applied to the latest minor release of Anchor (the `anchor` CLI and the macOS Desktop App) and the `main` branch.
 
 | Version                 | Supported |
 | ----------------------- | --------- |
@@ -18,7 +18,7 @@ Instead, report vulnerabilities privately through [GitHub Security Advisories](h
 When submitting a report, please include as much of the following as possible:
 
 - A clear description of the vulnerability and its potential impact.
-- Affected component(s) (Core SDK, CLI, Desktop App, or release/build pipeline) and version(s).
+- Affected component(s) (core, CLI, Desktop App, or release/build pipeline) and version(s).
 - Step-by-step reproduction instructions or a minimal proof of concept.
 - Any suggested mitigations or fixes.
 
@@ -37,10 +37,10 @@ Anchor is designed to operate entirely locally on your Mac with no telemetry, an
 - Saved window layouts ("anchors") are stored locally as JSON files in `~/.anchor/anchors`.
 - Anchor never transmits layouts, window titles, application names, monitor metadata, or diagnostic logs to ShipWorthyAI or any third-party service.
 
-### macOS Accessibility Permission
+### Permission to control other apps
 
 - Anchor uses macOS Accessibility APIs and System Events (AppleScript) solely to inspect open windows (application name, window title, position, size, and display association) and move or resize windows when you save, list, or restore an anchor.
-- Accessibility access is managed by macOS under **System Settings > Privacy & Security > Accessibility** and can be revoked at any time.
+- That access is managed by macOS under **System Settings > Privacy & Security > System & App Protection Override** and can be revoked at any time.
 
 ### Optional Location Services
 

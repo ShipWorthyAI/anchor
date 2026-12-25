@@ -1,0 +1,273 @@
+/// What the app and the command line do with anchors. Each function does one whole thing, and its
+/// failures are worded for the user.
+namespace anchor.anchors
+
+/// Every anchor, newest first.
+pub fn all(setup: anchor.host.Setup) -> Vec<anchor.model.Anchor> needs { anchor.host.Needs } fails { anchor.Problem } {
+    anchor.store.list(setup.home)?
+}
+
+pub fn get(setup: anchor.host.Setup, name: str) -> anchor.model.Anchor needs { anchor.host.Needs } fails { anchor.Problem } {
+    anchor.store.load(setup.home, name)?
+}
+
+/// Describes every anchor, or only those for the displays connected now. Those come first in either
+/// case, and newer ones before older ones.
+pub fn summaries(setup: anchor.host.Setup, only_current: bool) -> Vec<anchor.model.Summary> needs { anchor.host.Needs } fails { anchor.Problem } {
+    let saved = all(setup)?
+    let monitors = anchor.capture.monitors()?
+    let current: Vec<anchor.model.Summary> = []
+    let others: Vec<anchor.model.Summary> = []
+    for a in saved {
+        let is_current = anchor.monitors.matches(a.monitors, monitors)
+        if only_current && !is_current { continue }
+        let row = anchor.model.Summary {
+            name: a.name.clone()
+            is_current
+            location: a.location
+            timestamp: a.timestamp
+            monitors_count: a.monitors.len()
+            apps_count: anchor.model.apps_in(a.windows)
+            windows_count: a.windows.len()
+        }
+        if is_current { current.push(move row) } else { others.push(move row) }
+    }
+    for row in move others { current.push(move row) }
+    current
+}
+
+/// Every display in the saved anchors, once, with the anchors it's in.
+pub fn monitors(setup: anchor.host.Setup) -> Vec<anchor.model.SavedMonitor> needs { anchor.host.Needs } fails { anchor.Problem } {
+    let out: Vec<anchor.model.SavedMonitor> = []
+    let place = Map.new<str, u64>()
+    for a in all(setup)? {
+        for m in a.monitors {
+            let key = anchor.monitors.hash([m.clone()])
+            match place.lookup(key) {
+                .Some(i) => if !out[i].anchors.contains(a.name) { out[i].anchors.push(a.name.clone()) }
+                .None => {
+                    place.insert(key, out.len())
+                    out.push(anchor.model.SavedMonitor { monitor: m.clone(), anchors: [a.name.clone()] })
+                }
+            }
+        }
+    }
+    out.sort_by { (a: anchor.model.SavedMonitor, b: anchor.model.SavedMonitor) -> Ordering =>
+        anchor.text.compare(a.monitor.name, b.monitor.name)
+    }
+    out
+}
+
+/// Every window in the saved anchors, by app. Windows that look the same count once.
+pub fn windows(setup: anchor.host.Setup) -> Vec<anchor.model.Window> needs { anchor.host.Needs } fails { anchor.Problem } {
+    let out: Vec<anchor.model.Window> = []
+    let seen = Set.new<str>()
+    for a in all(setup)? {
+        for w in a.windows { if seen.insert(anchor.windows.hash(w)) { out.push(w.clone()) } }
+    }
+    out.sort_by { (a: anchor.model.Window, b: anchor.model.Window) -> Ordering => anchor.text.compare(a.app_name, b.app_name) }
+    out
+}
+
+/// The names of all apps with windows in the saved anchors.
+pub fn apps(setup: anchor.host.Setup) -> Vec<str> needs { anchor.host.Needs } fails { anchor.Problem } {
+    let out: Vec<str> = []
+    let seen = Set.new<str>()
+    for a in all(setup)? {
+        for w in a.windows { if seen.insert(w.app_name.clone()) { out.push(w.app_name.clone()) } }
+    }
+    out.sort_by { (a: str, b: str) -> Ordering => anchor.text.compare(a, b) }
+    out
+}
+
+/// The displays connected and the windows open now.
+pub fn current(setup: anchor.host.Setup) -> anchor.model.Layout needs { anchor.host.Needs } fails { anchor.Problem } {
+    if !anchor.permissions.granted()? {
+        fail anchor.Problem { message: "Permission to control other apps is required to read current windows." }
+    }
+    anchor.capture.layout(setup)?
+}
+
+/// Saves `a` with the place where the Mac is now.
+pub fn write(setup: anchor.host.Setup, move a: anchor.model.Anchor) -> anchor.model.Anchor needs { anchor.host.Needs } fails { anchor.Problem } {
+    a.location = anchor.location.current()
+    anchor.store.save(setup.home, a)?
+    move a
+}
+
+/// An anchor called `name`, or one named after the time and the displays if it's empty.
+pub fn from_layout(name: str, layout: anchor.model.Layout) -> anchor.model.Anchor needs { std.sys.Clock } {
+    anchor.json.named(anchor.model.Anchor {
+        name: name.clone()
+        timestamp: anchor.time.now()
+        monitors: layout.monitors.clone()
+        windows: layout.windows.clone()
+    })
+}
+
+/// Merges `layout` into the anchor called `name`, if there is one, or else into a new one. Says
+/// whether there was one.
+pub fn merge(setup: anchor.host.Setup, name: str, layout: anchor.model.Layout) -> (anchor.model.Anchor, bool) needs { anchor.host.Needs } fails { anchor.Problem } {
+    if !name.is_empty() {
+        for a in all(setup)? {
+            if a.name != name { continue }
+            let merged = anchor.layout.merge(anchor.model.Layout { monitors: a.monitors.clone(), windows: a.windows.clone() }, layout)
+            return (anchor.model.Anchor {
+                timestamp: anchor.time.now()
+                monitors: merged.monitors.clone()
+                windows: merged.windows.clone()
+                ..a.clone()
+            }, true)
+        }
+    }
+    (from_layout(name, layout), false)
+}
+
+/// Saves the windows open now to the anchor called `name`, which can exist already.
+pub fn save(setup: anchor.host.Setup, name: str) -> anchor.model.Anchor needs { anchor.host.Needs } fails { anchor.Problem } {
+    let layout = anchor.capture.to_save(setup)?
+    let (a, _) = merge(setup, name, layout)?
+    write(setup, move a)?
+}
+
+/// Saves `layout` as a new anchor.
+pub fn create(setup: anchor.host.Setup, name: str, layout: anchor.model.Layout) -> anchor.model.Anchor needs { anchor.host.Needs } fails { anchor.Problem } {
+    let trimmed = anchor.text.trim(name)
+    if !anchor.text.has_letter_or_digit(trimmed) { fail anchor.Problem { message: "Anchor name must contain letters or numbers" } }
+    if layout.windows.is_empty() { fail anchor.Problem { message: "There are no windows to save" } }
+    let id = anchor.text.slugify(trimmed)
+    for a in all(setup)? {
+        if anchor.text.slugify(a.name) == id { fail anchor.Problem { message: "An anchor named '$trimmed' already exists" } }
+    }
+    write(setup, from_layout(trimmed, layout))?
+}
+
+pub fn rename(setup: anchor.host.Setup, name: str, to: str) -> anchor.model.Anchor needs { anchor.host.Needs } fails { anchor.Problem } {
+    let a = get(setup, name)?
+    let new = anchor.text.trim(to)
+    if new.is_empty() { fail anchor.Problem { message: "Anchor name cannot be empty" } }
+    let id = anchor.text.slugify(new)
+    if id.is_empty() { fail anchor.Problem { message: "Anchor name must contain letters or numbers" } }
+    let old = anchor.text.slugify(a.name)
+    if id != old && anchor.store.find(setup.home, id)? is .Some(_) {
+        fail anchor.Problem { message: "An anchor named '$new' already exists" }
+    }
+    a.name = new
+    anchor.store.save(setup.home, a)?
+    if id != old { anchor.store.remove(setup.home, old)? }
+    a
+}
+
+priv fn run(program: str, args: [str]) needs { std.sys.Process } fails { anchor.Problem } {
+    let cmd = std.sys.command(program)
+    for a in args { std.sys.arg(mut cmd, a) }
+    let out = anchor.host.run(cmd)
+    if !anchor.host.ok(out) { fail anchor.Problem { message: anchor.host.why(out) } }
+}
+
+/// Moves the anchor's file to the Trash.
+pub fn archive(setup: anchor.host.Setup, name: str) needs { anchor.host.Needs } fails { anchor.Problem } {
+    let path = anchor.store.path(setup.home, name)?
+    let _ = anchor.host.answer(anchor.host.run(anchor.host.osascript(.JavaScript, anchor.script.TRASH, [path])))?
+}
+
+/// Deletes the anchor's file.
+pub fn remove(setup: anchor.host.Setup, name: str) needs { anchor.host.Needs } fails { anchor.Problem } {
+    anchor.store.remove(setup.home, name)?
+}
+
+pub fn reveal(setup: anchor.host.Setup, name: str) needs { anchor.host.Needs } fails { anchor.Problem } {
+    run("open", ["-R", anchor.store.path(setup.home, name)?])?
+}
+
+/// Shows where the anchor was saved, if that's known.
+pub fn open_map(setup: anchor.host.Setup, name: str) needs { anchor.host.Needs } fails { anchor.Problem } {
+    let .Some(at) = get(setup, name)?.location else { return }
+    let place = "${anchor.text.num(at.latitude)},${anchor.text.num(at.longitude)}"
+    run("open", ["https://maps.apple.com/?ll=$place&q=Saved%20Anchor"])?
+}
+
+/// The saved window that `wanted` was when the anchor was last read.
+priv fn find_window(a: anchor.model.Anchor, wanted: anchor.model.Window) -> u64 fails { anchor.Problem } {
+    for i in 0..a.windows.len() {
+        let w = a.windows[i]
+        if w.id == wanted.id && anchor.layout.same_identity(w, wanted) && anchor.layout.same_window(w, wanted) { return i }
+    }
+    fail anchor.Problem { message: "The saved window changed. Refresh the anchor and try again" }
+}
+
+/// Saves one window that's open now, over `saved` or as a new one.
+pub fn save_window(
+    setup: anchor.host.Setup
+    name: str
+    open: anchor.model.Window
+    saved: Option<anchor.model.Window>
+) -> anchor.model.Anchor needs { anchor.host.Needs } fails { anchor.Problem } {
+    let now = anchor.capture.to_save(setup)?
+    let window = now.windows[anchor.windows.select(now.windows, open)?].clone()
+    let .Some(monitor) = anchor.layout.find_monitor(now.monitors, window.monitor_id) else {
+        fail anchor.Problem { message: "The selected window's monitor is no longer available." }
+    }
+    let a = get(setup, name)?
+    match saved {
+        .Some(old) => {
+            if !anchor.layout.same_identity(old, window) {
+                fail anchor.Problem { message: "The selected current window does not match the saved window" }
+            }
+            let i = find_window(a, old)?
+            a.windows[i] = window.clone()
+        }
+        .None => a.windows.push(window.clone())
+    }
+    let known = false
+    for i in 0..a.monitors.len() {
+        if known || a.monitors[i].id != monitor.id { continue }
+        a.monitors[i] = monitor.to_owned()
+        known = true
+    }
+    if !known { a.monitors.push(monitor.to_owned()) }
+    a.timestamp = anchor.time.now()
+    anchor.store.save(setup.home, a)?
+    a
+}
+
+pub fn remove_window(setup: anchor.host.Setup, name: str, saved: anchor.model.Window) -> anchor.model.Anchor needs { anchor.host.Needs } fails { anchor.Problem } {
+    let a = get(setup, name)?
+    let gone = find_window(a, saved)?
+    a.windows = [a.windows[i].clone() for i in 0..a.windows.len() if i != gone]
+    a.timestamp = anchor.time.now()
+    anchor.store.update(setup.home, a)?
+    a
+}
+
+/// A saved window and the open one that it is.
+pub struct Pair { pub saved: anchor.model.Window, pub open: anchor.model.Window }
+
+/// Restores an anchor, or one of its windows. Gives back the anchor and the windows whose apps
+/// kept a size of their own.
+pub fn restore(setup: anchor.host.Setup, name: str, only: Option<Pair>) -> (anchor.model.Anchor, Vec<anchor.model.Window>) needs { anchor.host.Needs } fails { anchor.Problem } {
+    if !anchor.permissions.granted()? {
+        anchor.permissions.open_settings()?
+        fail anchor.Problem {
+            message: "Permission to control other apps is required to restore window layouts. ${anchor.permissions.FIX}, then try again."
+        }
+    }
+    let a = get(setup, name)?
+    let .Some(pair) = only else {
+        let adjusted = anchor.restore.run(setup, a, a.windows, .None)?
+        return (a, adjusted)
+    }
+    let window = a.windows[find_window(a, pair.saved)?].clone()
+    if !anchor.layout.same_identity(window, pair.open) {
+        fail anchor.Problem { message: "The selected current window does not match the saved window" }
+    }
+    let adjusted = anchor.restore.run(setup, a, [window], .Some(pair.open.clone()))?
+    (a, adjusted)
+}
+
+/// Whether the permission is there. If it isn't, opens the place to grant it.
+pub fn request_permission() -> bool needs { anchor.host.Needs } fails { anchor.Problem } {
+    let granted = anchor.permissions.granted()?
+    if !granted { anchor.permissions.open_settings()? }
+    granted
+}

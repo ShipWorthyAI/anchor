@@ -20,14 +20,7 @@
 
 ## Overview
 
-Anchor is a **developer-friendly CLI, SDK, and Desktop App** that lets you save, list, and restore window layouts on macOS. Whether you regularly switch between a laptop screen and a multi-monitor desk setup, or you simply want to script your ideal workspace, Anchor keeps your windows exactly where you want them.
-
-## Packages
-
-| Package | Version | Description |
-| --- | --- | --- |
-| `@shipworthy/anchor-cli` | ![NPM Version](https://img.shields.io/npm/v/@shipworthy/anchor-cli?style=flat-square&color=blue) | `anchor` CLI |
-| `@shipworthy/anchor` | ![NPM Version](https://img.shields.io/npm/v/@shipworthy/anchor?style=flat-square&color=blue) | Core SDK for managing anchors |
+Anchor is a **developer-friendly CLI and Desktop App** that lets you save, list, and restore window layouts on macOS. Whether you regularly switch between a laptop screen and a multi-monitor desk setup, or you simply want to script your ideal workspace, Anchor keeps your windows exactly where you want them.
 
 ## Features
 
@@ -66,7 +59,13 @@ Or declare them in `~/.config/mise/config.toml` and run `mise bootstrap packages
 
 ### Packslip (CLI)
 
-Install the CLI with a signed keyless Sigstore bundle and GitHub build provenance via [Packslip](https://packslip.dev):
+Releases of the CLI carry a signed keyless Sigstore bundle and GitHub build provenance via [Packslip](https://packslip.dev). Install it with [mise](https://mise.jdx.dev/dev-tools/backends/packslip.html), which verifies the signature and the download:
+
+```bash
+mise use -g packslip:ShipWorthyAI/anchor
+```
+
+Or with the `packslip` command:
 
 ```bash
 packslip install github.com/ShipWorthyAI/anchor --pin ps1_olamsypkg57ghog7slrrmqou3y
@@ -84,14 +83,6 @@ brew install --formula shipworthyai/tap/anchor
 brew install --cask shipworthyai/tap/anchor
 ```
 
-### Bun (CLI)
-
-Requires [Bun](https://bun.sh) on macOS:
-
-```bash
-bun install -g @shipworthy/anchor-cli
-```
-
 ### Manual Desktop App Download / Build from Source
 
 Download the latest signed and notarized `.dmg` from the [GitHub Releases](https://github.com/ShipWorthyAI/anchor/releases) page, or build and install `Anchor.app` locally from source:
@@ -105,7 +96,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for local build and signing details.
 ## Usage
 
 ```bash
-# Check macOS Accessibility permissions
+# Check the permission to control other apps
 anchor permissions --check
 
 # Save current window anchors (positions & sizes)
@@ -126,18 +117,18 @@ anchor remove <name>
 
 ## Requirements
 
-- macOS 13 or later on Apple Silicon
-- Accessibility permissions (see below)
+- macOS 27 or later on Apple Silicon
+- Permission to control other apps (see below)
 
-### macOS Accessibility Permission
+### Permission to control other apps
 
-Anchor requires Accessibility permission to read and move windows through macOS Accessibility APIs and System Events. If you see an error about "assistive access", follow these steps:
+Anchor reads and moves windows through macOS Accessibility APIs and System Events, which needs your permission:
 
-1. Open **System Settings** > **Privacy & Security** > **Accessibility**
-2. Authenticate if prompted to make changes
-3. Add and enable the application that needs access:
+1. Open **System Settings** > **Privacy & Security** > **System & App Protection Override**. Before macOS 27.3, it was called **Device Control and Data Access**.
+2. Click **+** and add the application that needs access:
    - **Desktop app:** Add `Anchor.app`
    - **CLI:** Add your terminal (Terminal, iTerm2, Ghostty, Warp, etc.)
+3. Allow it to control all apps. With only some of them, Anchor would miss the windows of the others, so it doesn't save or restore.
 4. Restart the app or terminal if changes do not take effect immediately
 
 > **Note:** If using the CLI from VS Code's integrated terminal, grant permission to VS Code itself.

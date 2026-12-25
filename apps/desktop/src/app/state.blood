@@ -1,0 +1,609 @@
+/// Everything the app knows, and what each event does to it. `update` is pure: work for the
+/// outside world (asking the core, the tray, the window) goes to `State.effects`, and
+/// `anchor.desktop.main` carries it out.
+namespace anchor.desktop.state
+
+pub const REFETCH_SECONDS: i64 = 10
+/// macOS reports a change of displays in several steps; wait until they stop.
+pub const DISPLAY_SETTLE_MS: i64 = 500
+pub const TOAST_TICK_MS: u32 = 250
+priv const TOAST_MS: u32 = 4000
+
+@derive(Copy, Eq, Show)
+pub enum Section { Anchors, Monitors, Windows }
+
+/// Something read through the core. Old data stays while a new read is on its way or has failed.
+pub struct Query<T> {
+    pub data: Option<T> = .None
+    pub error: str = ""
+    /// The request that's on its way, or 0. An answer to any other request is out of date.
+    pub request: u64 = 0
+}
+
+priv fn Query.new<T>() -> Query<T> { Query { data: .None } }
+
+/// Nothing to show yet.
+pub fn Query.loading<T>(q: Query<T>) -> bool { q.data is .None && q.request != 0 }
+
+priv fn Query.settle<T>(mut q: Query<T>, id: u64, move data: T) {
+    if q.request != id { return }
+    q.request = 0
+    q.error = ""
+    q.data = .Some(move data)
+}
+
+priv fn Query.fail<T>(mut q: Query<T>, id: u64, message: str) {
+    if q.request != id { return }
+    q.request = 0
+    q.error = message.clone()
+}
+
+/// The dialog that names a captured layout.
+pub struct Dialog {
+    pub layout: anchor.model.Layout
+    pub name: str = ""
+}
+
+/// The anchor name being edited.
+@derive(Eq)
+pub struct Draft { pub anchor: str, pub text: str }
+
+/// What a request is for.
+@derive(Eq)
+pub enum Call {
+    ListAnchors
+    CheckPermission
+    GetAnchor
+    CurrentWindows
+    ListApps
+    ListMonitors
+    ListWindows
+    TrayAnchors
+    RequestPermission
+    OpenLocation
+    Reveal
+    /// `window` names the only window to restore; `.None` restores all of them.
+    Restore { name: str, window: Option<str> }
+    Save { name: str }
+    Archive { name: str }
+    Rename { name: str, to: str }
+    /// `id` is the open window's ID.
+    SaveWindow { title: str, id: str }
+    RemoveWindow { title: str }
+    Create
+    TrayRestore
+    /// Tray Save: which anchors match now, then either save to the one or capture a preview.
+    TrayMatches
+    TraySave
+    TrayPreview
+}
+
+@derive(Eq)
+pub struct Pending { pub id: u64, pub call: Call }
+
+pub enum Effect {
+    /// The answer comes back as `Msg.Answered` with the same `id`.
+    Ask { id: u64, ask: anchor.desktop.work.Ask }
+    SetMenu { items: Vec<anchor.desktop.tray.Item> }
+    /// Center the window on the display with the pointer and bring it forward.
+    ShowWindow
+    HideWindow
+    Quit
+}
+
+pub enum Msg {
+    /// `anchor.desktop.native` has events; `anchor.desktop.main` reads them after the turn.
+    Woken
+    Answered { id: u64, answer: anchor.desktop.work.Answer }
+    TrayPicked { id: str }
+    DisplaysChanged
+    DisplaysSettled { change: u64 }
+    ThemeChanged { dark: bool }
+    CloseWindow
+    Refetch
+    ToastTick
+    DismissToast { id: u64 }
+
+    Go { section: Section }
+    ShowApp { name: str }
+    OpenAnchor { name: str }
+    CloseAnchor
+    ToggleGroup { key: str }
+    ToggleMenu { key: str }
+
+    OpenPermissions
+    OpenLocation { anchor: str }
+    Reveal { anchor: str }
+    Restore { anchor: str }
+    Save { anchor: str }
+    Archive { anchor: str }
+    EditName { anchor: str, text: str }
+    /// Enter in the name's field.
+    CommitName
+    /// Escape in the name's field.
+    CancelName
+    /// The focus went elsewhere, which also accepts the name.
+    LeaveName
+    RestoreWindow { saved: anchor.model.Window, current: anchor.model.Window }
+    SaveWindow { saved: Option<anchor.model.Window>, current: anchor.model.Window }
+    RemoveWindow { saved: anchor.model.Window }
+
+    FocusDialog
+    DialogName { text: str }
+    DialogSave
+    DialogCancel
+}
+
+pub struct State {
+    pub section: Section = .Anchors
+    /// The anchor whose layout is open, or empty for the list.
+    pub open_anchor: str = ""
+    /// The app the Windows section shows, or empty for all.
+    pub app: str = ""
+
+    pub anchors: Query<Vec<anchor.desktop.work.Row>>
+    pub permission: Query<bool>
+    pub detail: Query<anchor.model.Anchor>
+    pub current: Query<anchor.model.Layout>
+    pub apps: Query<Vec<str>>
+    pub monitors: Query<Vec<anchor.model.SavedMonitor>>
+    pub windows: Query<Vec<anchor.model.Window>>
+
+    pub dialog: Option<Dialog> = .None
+    pub draft: Option<Draft> = .None
+    /// The key of the open menu, or empty.
+    pub menu: str = ""
+    /// The keys of the groups that are unfolded.
+    pub unfolded: Vec<str> = []
+    pub toasts: ui.kit.ToastQueue = ui.kit.ToastQueue.new()
+
+    pub visible: bool = false
+    pub dark: bool = false
+    pub pending: Vec<Pending> = []
+    pub effects: Vec<Effect> = []
+    priv next_id: u64 = 1
+    priv display_change: u64 = 0
+}
+
+/// The state at launch, before anything has been read.
+pub fn State.new() -> State {
+    let s = State {
+        anchors: Query.new()
+        permission: Query.new()
+        detail: Query.new()
+        current: Query.new()
+        apps: Query.new()
+        monitors: Query.new()
+        windows: Query.new()
+    }
+    s.effects.push(.SetMenu { items: anchor.desktop.tray.menu([]) })
+    s.refresh_all()
+    s
+}
+
+/// Whether an action that changes an anchor or its windows is on its way.
+pub fn State.busy(s: State) -> bool {
+    for p in s.pending {
+        if p.call is .Restore { .. } | .Save { .. } | .Archive { .. } | .Rename { .. } | .SaveWindow { .. } | .RemoveWindow { .. } {
+            return true
+        }
+    }
+    false
+}
+
+pub fn State.waits_for(s: State, call: Call) -> bool {
+    for p in s.pending { if p.call == call { return true } }
+    false
+}
+
+/// Whether the open window `id` is being saved.
+pub fn State.saving_window(s: State, id: str) -> bool {
+    for p in s.pending {
+        if p.call is .SaveWindow { id: saving, .. } && saving == id { return true }
+    }
+    false
+}
+
+/// The text of `name`'s field: what the user typed, or the new name while it's being saved.
+pub fn State.shown_name(s: State, name: str) -> str {
+    if s.draft is .Some(d) && d.anchor == name { return d.text.clone() }
+    for p in s.pending {
+        if p.call is .Rename { name: from, to } && from == name { return to.clone() }
+    }
+    name.clone()
+}
+
+pub fn State.is_unfolded(s: State, key: str) -> bool { s.unfolded.contains(key) }
+
+/// Asks the core, and returns the request's ID.
+priv fn State.ask(mut s: State, move call: Call, move ask: anchor.desktop.work.Ask) -> u64 {
+    let id = s.next_id
+    s.next_id += 1
+    s.pending.push(Pending { id, call: move call })
+    s.effects.push(.Ask { id, ask: move ask })
+    id
+}
+
+/// Like `ask`, for something the user asked for: nothing waits for the ID.
+priv fn State.act(mut s: State, move call: Call, move ask: anchor.desktop.work.Ask) { let _ = s.ask(move call, move ask) }
+
+priv fn State.toast(mut s: State, tone: ui.kit.ToastTone, move text: str) {
+    let _ = s.toasts.push(tone, move text, "", TOAST_MS, true)
+}
+
+priv fn State.load_anchors(mut s: State) { s.anchors.request = s.ask(.ListAnchors, .Anchors { only_current: false }) }
+
+priv fn State.load_permission(mut s: State) { s.permission.request = s.ask(.CheckPermission, .Permission) }
+
+priv fn State.load_detail(mut s: State) { s.detail.request = s.ask(.GetAnchor, .Anchor { name: s.open_anchor.clone() }) }
+
+priv fn State.load_current(mut s: State) { s.current.request = s.ask(.CurrentWindows, .CurrentWindows) }
+
+priv fn State.load_monitors(mut s: State) { s.monitors.request = s.ask(.ListMonitors, .Monitors) }
+
+/// Reads again everything on screen. Answers to earlier reads no longer count.
+priv fn State.refresh(mut s: State) {
+    s.apps.request = s.ask(.ListApps, .Apps)
+    match s.section {
+        .Anchors => {
+            s.load_anchors()
+            s.load_permission()
+            if !s.open_anchor.is_empty() {
+                s.load_detail()
+                s.load_current()
+            }
+        }
+        .Monitors => {
+            s.load_monitors()
+            s.load_anchors()
+        }
+        .Windows => s.windows.request = s.ask(.ListWindows, .Windows)
+    }
+}
+
+/// Reads again what can change behind the app's back, unless that's already on its way.
+priv fn State.refetch(mut s: State) {
+    if !s.visible { return }
+    match s.section {
+        .Anchors => {
+            if s.anchors.request == 0 { s.load_anchors() }
+            // The user grants this in System Settings while the window waits.
+            if s.permission.data == .Some(false) && s.permission.request == 0 { s.load_permission() }
+            if !s.open_anchor.is_empty() {
+                if s.detail.request == 0 { s.load_detail() }
+                if s.current.request == 0 { s.load_current() }
+            }
+        }
+        .Monitors => {
+            if s.monitors.request == 0 { s.load_monitors() }
+            if s.anchors.request == 0 { s.load_anchors() }
+        }
+        .Windows => {}
+    }
+}
+
+priv fn State.refresh_tray(mut s: State) {
+    let _ = s.ask(.TrayAnchors, .Anchors { only_current: true })
+}
+
+priv fn State.refresh_all(mut s: State) {
+    s.refresh()
+    s.refresh_tray()
+}
+
+priv fn State.show(mut s: State) {
+    s.visible = true
+    s.effects.push(.ShowWindow)
+}
+
+/// Goes to a place in the window. Menus, unfolded groups and the dialog belong to the old one.
+priv fn State.go(mut s: State, section: Section, move open_anchor: str, move app: str) {
+    s.section = section
+    if s.open_anchor != open_anchor {
+        s.detail = Query.new()
+        s.open_anchor = move open_anchor
+    }
+    s.app = move app
+    s.dialog = .None
+    s.draft = .None
+    s.menu = ""
+    s.unfolded = []
+}
+
+priv fn State.show_anchors(mut s: State, move dialog: Option<Dialog>) {
+    s.go(.Anchors, "", "")
+    s.dialog = move dialog
+    s.refresh()
+}
+
+/// Carries on after an answer to `call`.
+priv fn State.answered(mut s: State, id: u64, move call: Call, move answer: anchor.desktop.work.Answer) {
+    match move answer {
+        .Anchors { rows } => {
+            if call == .ListAnchors {
+                s.anchors.settle(id, move rows)
+            } else if call == .TrayAnchors {
+                s.effects.push(.SetMenu { items: anchor.desktop.tray.menu([row.anchor.name.clone() for row in rows]) })
+            } else {
+                s.tray_matches(rows)
+            }
+        }
+        .Permission { granted } => {
+            if call == .CheckPermission { s.permission.settle(id, granted) } else { s.load_permission() }
+        }
+        .Layout { layout } => {
+            if call == .CurrentWindows {
+                s.current.settle(id, move layout)
+                return
+            }
+            s.show_anchors(.Some(Dialog { layout: move layout }))
+            s.show()
+        }
+        .Apps { names } => s.apps.settle(id, move names)
+        .Monitors { rows } => s.monitors.settle(id, move rows)
+        .Windows { windows } => s.windows.settle(id, move windows)
+        .Anchor { anchor } => s.changed(id, move call, move anchor)
+        .Restored { name, adjusted } => {
+            let (tone, text) = match call {
+                .Restore { window: .Some(title), .. } => {
+                    if adjusted > 0 { (ui.kit.ToastTone.Warning, "Restored $title at a size allowed by its app.") } else { (ui.kit.ToastTone.Success, "Restored $title.") }
+                }
+                _ => {
+                    if adjusted > 0 {
+                        (ui.kit.ToastTone.Warning, "Restored $name. $adjusted window(s) kept sizes allowed by their apps.")
+                    } else {
+                        (ui.kit.ToastTone.Success, "Restored $name.")
+                    }
+                }
+            }
+            s.toast(tone, move text)
+            s.refresh_all()
+        }
+        .Done => {
+            if move call is .Archive { name } {
+                if s.open_anchor == name { s.go(.Anchors, "", "") }
+                s.toast(.Success, "Moved $name to Trash.")
+                s.refresh_all()
+            }
+        }
+        .Failed { message } => {
+            s.fail_reads(id, message)
+            s.failed(move call, message)
+        }
+    }
+}
+
+/// Tray Save, once it's known which anchors are for the displays connected now.
+priv fn State.tray_matches(mut s: State, rows: [anchor.desktop.work.Row]) {
+    if rows.len() == 1 {
+        s.act(.TraySave, .Save { name: rows[0].anchor.name.clone() })
+    } else if rows.len() == 0 {
+        s.act(.TrayPreview, .Preview)
+    } else {
+        s.show_anchors(.None)
+        s.show()
+    }
+}
+
+/// Carries on after an answer that is an anchor, read or just written.
+priv fn State.changed(mut s: State, id: u64, move call: Call, move a: anchor.model.Anchor) {
+    match move call {
+        .GetAnchor => {
+            s.detail.settle(id, move a)
+            return
+        }
+        .Create => {
+            s.toast(.Success, "Saved ${a.name}.")
+            s.show_anchors(.None)
+            s.refresh_tray()
+            return
+        }
+        .Rename { name, .. } => {
+            let to = a.name.clone()
+            // Show the new name now rather than the old one until the list is back.
+            let rows = std.mem.replace(mut s.anchors.data, .None)
+            if move rows is .Some(list) {
+                for i in 0..list.len() { if list[i].anchor.name == name { list[i].anchor.name = to.clone() } }
+                s.anchors.data = .Some(move list)
+            }
+            if s.open_anchor == name {
+                s.open_anchor = to.clone()
+                s.detail = Query { data: .Some(move a) }
+            }
+            s.toast(.Success, "Renamed $name to $to.")
+        }
+        .SaveWindow { title, .. } => s.toast(.Success, "Saved $title to ${a.name}.")
+        .RemoveWindow { title } => s.toast(.Success, "Removed $title from ${a.name}.")
+        _ => s.toast(.Success, "Saved current layout to ${a.name}.")
+    }
+    s.refresh_all()
+}
+
+/// Carries on after a request that failed. Reads keep the error for the place that shows them;
+/// anything the user asked for says so in a toast.
+priv fn State.failed(mut s: State, move call: Call, message: str) {
+    match move call {
+        .ListAnchors | .CheckPermission | .GetAnchor | .CurrentWindows | .ListApps | .ListMonitors | .ListWindows => {}
+        .TrayAnchors => s.toast(.Error, anchor.model.or(message, "Unable to refresh the menu"))
+        .RequestPermission => {
+            s.toast(.Error, message.clone())
+            s.load_permission()
+        }
+        .OpenLocation => s.toast(.Error, anchor.model.or(message, "Unable to open the map"))
+        .Reveal => s.toast(.Error, anchor.model.or(message, "Unable to reveal anchor in Finder."))
+        .Restore { .. } => {
+            s.toast(.Error, message.clone())
+            s.refresh_all()
+        }
+        .Save { .. } | .Archive { .. } | .Rename { .. } | .SaveWindow { .. } | .RemoveWindow { .. } | .Create => {
+            s.toast(.Error, message.clone())
+        }
+        .TrayRestore => {
+            s.show()
+            s.toast(.Error, anchor.model.or(message, "Unable to restore anchor"))
+            s.refresh_all()
+        }
+        .TrayMatches | .TraySave | .TrayPreview => {
+            s.show_anchors(.None)
+            s.show()
+            s.toast(.Error, anchor.model.or(message, "Unable to save anchor"))
+        }
+    }
+}
+
+priv fn State.fail_reads(mut s: State, id: u64, message: str) {
+    s.anchors.fail(id, message)
+    s.permission.fail(id, message)
+    s.detail.fail(id, message)
+    s.current.fail(id, message)
+    s.apps.fail(id, message)
+    s.monitors.fail(id, message)
+    s.windows.fail(id, message)
+}
+
+priv fn State.take_pending(mut s: State, id: u64) -> Option<Call> {
+    for i in 0..s.pending.len() {
+        if s.pending[i].id != id { continue }
+        let done = s.pending.remove(i) catch { std.NotFound { .. } => return .None }
+        return .Some(move done.call)
+    }
+    .None
+}
+
+/// Sends the edited name, if it's a new one. The field shows it until the answer is there.
+priv fn State.commit_name(mut s: State) {
+    let .Some(draft) = std.mem.replace(mut s.draft, .None) else { return }
+    let to = draft.text.trim()
+    if to.is_empty() || to == draft.anchor || s.busy() { return }
+    s.act(.Rename { name: draft.anchor.clone(), to: to.clone() }, .Rename { name: draft.anchor.clone(), to: to.clone() })
+}
+
+priv fn State.tray_picked(mut s: State, id: str) {
+    if id == anchor.desktop.tray.QUIT {
+        s.effects.push(.Quit)
+    } else if id == anchor.desktop.tray.SETTINGS {
+        s.show()
+        s.refresh()
+    } else if id == anchor.desktop.tray.SAVE {
+        if s.waits_for(.TrayMatches) || s.waits_for(.TraySave) || s.waits_for(.TrayPreview) { return }
+        s.act(.TrayMatches, .Anchors { only_current: true })
+    } else if anchor.desktop.tray.anchor_of(id) is .Some(name) {
+        s.act(.TrayRestore, .Restore { name: move name, only: .None })
+    }
+}
+
+pub fn State.update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Answered { id, answer } => {
+            let .Some(call) = s.take_pending(id) else { return }
+            let asks = s.dialog is .Some(_)
+            s.answered(id, call.clone(), move answer)
+            // The field can only take the focus once it has been drawn.
+            if !asks && s.dialog is .Some(_) { cmds.after(std.time.millis(1), .FocusDialog) }
+        }
+        .Woken => {}
+        .TrayPicked { id } => s.tray_picked(id)
+        .DisplaysChanged => {
+            s.display_change += 1
+            cmds.after(std.time.millis(DISPLAY_SETTLE_MS), .DisplaysSettled { change: s.display_change })
+        }
+        .DisplaysSettled { change } => if change == s.display_change { s.refresh_all() }
+        .ThemeChanged { dark } => s.dark = dark
+        .CloseWindow => {
+            s.commit_name()
+            s.menu = ""
+            s.visible = false
+            s.effects.push(.HideWindow)
+        }
+        .Refetch => s.refetch()
+        .ToastTick => { let _ = s.toasts.tick(TOAST_TICK_MS) }
+        .DismissToast { id } => { let _ = s.toasts.dismiss(id) }
+
+        .Go { section } => {
+            s.go(section, "", "")
+            s.refresh()
+        }
+        .ShowApp { name } => {
+            s.go(.Windows, "", move name)
+            s.refresh()
+        }
+        .OpenAnchor { name } => {
+            s.go(.Anchors, move name, "")
+            s.refresh()
+        }
+        .CloseAnchor => {
+            s.go(.Anchors, "", "")
+            s.refresh()
+        }
+        .ToggleGroup { key } => {
+            let had = s.unfolded.len()
+            s.unfolded.retain { other => other != key }
+            if s.unfolded.len() == had { s.unfolded.push(move key) }
+        }
+        .ToggleMenu { key } => s.menu = if s.menu == key { "" } else { move key }
+
+        .OpenPermissions => {
+            if !s.waits_for(.RequestPermission) { s.act(.RequestPermission, .RequestPermission) }
+        }
+        .OpenLocation { anchor } => s.act(.OpenLocation, .OpenMap { name: move anchor })
+        .Reveal { anchor } => {
+            s.menu = ""
+            s.act(.Reveal, .Reveal { name: move anchor })
+        }
+        .Restore { anchor } => {
+            if s.busy() { return }
+            s.act(.Restore { name: anchor.clone(), window: .None }, .Restore { name: move anchor, only: .None })
+        }
+        .Save { anchor } => {
+            if s.busy() { return }
+            s.act(.Save { name: anchor.clone() }, .Save { name: move anchor })
+        }
+        .Archive { anchor } => {
+            s.menu = ""
+            if s.busy() { return }
+            s.act(.Archive { name: anchor.clone() }, .Archive { name: move anchor })
+        }
+        .EditName { anchor, text } => if !s.busy() { s.draft = .Some(Draft { anchor: move anchor, text: move text }) }
+        .CommitName => {
+            s.commit_name()
+            cmds.focus(ui.Id.none())
+        }
+        .CancelName => {
+            s.draft = .None
+            cmds.focus(ui.Id.none())
+        }
+        .LeaveName => s.commit_name()
+        .RestoreWindow { saved, current } => {
+            if s.busy() { return }
+            let title = anchor.model.or(saved.title, "window")
+            let only = anchor.anchors.Pair { saved: move saved, open: move current }
+            s.act(.Restore { name: s.open_anchor.clone(), window: .Some(title) }, .Restore { name: s.open_anchor.clone(), only: .Some(move only) })
+        }
+        .SaveWindow { saved, current } => {
+            if s.busy() { return }
+            let title = anchor.model.or(current.title, "window")
+            let id = current.id.clone()
+            s.act(.SaveWindow { title, id }, .SaveWindow { name: s.open_anchor.clone(), open: move current, saved: move saved })
+        }
+        .RemoveWindow { saved } => {
+            s.menu = ""
+            if s.busy() { return }
+            let title = anchor.model.or(saved.title, "window")
+            s.act(.RemoveWindow { title }, .RemoveWindow { name: s.open_anchor.clone(), saved: move saved })
+        }
+
+        .FocusDialog => if s.dialog is .Some(_) { cmds.focus(anchor.desktop.view.dialog_field()) }
+        .DialogName { text } => {
+            let open = std.mem.replace(mut s.dialog, .None)
+            if move open is .Some(d) { s.dialog = .Some(Dialog { layout: move d.layout, name: move text }) }
+        }
+        .DialogSave => {
+            if s.waits_for(.Create) { return }
+            let .Some(d) = s.dialog else { return }
+            let name = d.name.trim()
+            if name.is_empty() { return }
+            s.act(.Create, .Create { name: name.clone(), layout: d.layout.clone() })
+        }
+        .DialogCancel => if !s.waits_for(.Create) { s.dialog = .None }
+    }
+}

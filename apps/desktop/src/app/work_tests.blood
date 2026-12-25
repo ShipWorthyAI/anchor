@@ -1,0 +1,36 @@
+namespace anchor.desktop.work.tests
+
+/// Dates that don't depend on the machine.
+layer Dates: anchor.dates.Dates {
+    fn text(ms: i64, fields: str) -> str { anchor.time.american(ms, fields) }
+}
+
+fn arc() -> anchor.model.Window { anchor.fakes.window("Arc", "Project", 0.0, 0.0, 800.0, 600.0) }
+
+test "every question gets its answer from the core" {
+    provide { anchor.fakes.Fakes, Dates } {
+        let setup = anchor.fakes.setup()
+        anchor.fakes.desk([anchor.fakes.laptop()], [arc()])
+        anchor.fakes.say("open ", "")
+        anchor.fakes.say(anchor.fakes.TRASH, "")
+        assert anchor.desktop.work.run(setup, .Preview) is .Layout { layout } && layout.windows == [arc()]
+        assert anchor.desktop.work.run(setup, .Create { name: "Desk", layout: anchor.model.Layout { monitors: [anchor.fakes.laptop()], windows: [arc()] } }) is .Anchor { anchor: a } && a.name == "Desk"
+        assert anchor.desktop.work.run(setup, .Anchors { only_current: true }) is .Anchors { rows } && rows.len() == 1 && rows[0].saved_at == "1/1/1970, 12:00:00 AM" && rows[0].anchor.is_current
+        assert anchor.desktop.work.run(setup, .Permission) is .Permission { granted } && granted
+        assert anchor.desktop.work.run(setup, .RequestPermission) is .Permission { granted } && granted
+        assert anchor.desktop.work.run(setup, .CurrentWindows) is .Layout { layout } && layout.windows == [arc()]
+        assert anchor.desktop.work.run(setup, .Apps) is .Apps { names } && names == ["Arc"]
+        assert anchor.desktop.work.run(setup, .Monitors) is .Monitors { rows } && rows[0].anchors == ["Desk"]
+        assert anchor.desktop.work.run(setup, .Windows) is .Windows { windows } && windows == [arc()]
+        assert anchor.desktop.work.run(setup, .Rename { name: "Desk", to: "Office" }) is .Anchor { anchor: a } && a.name == "Office"
+        assert anchor.desktop.work.run(setup, .Save { name: "Office" }) is .Anchor { anchor: a } && a.windows == [arc()]
+        assert anchor.desktop.work.run(setup, .SaveWindow { name: "Office", open: arc(), saved: .Some(arc()) }) is .Anchor { anchor: a } && a.windows == [arc()]
+        assert anchor.desktop.work.run(setup, .Restore { name: "Office", only: .None }) is .Restored { name, adjusted } && name == "Office" && adjusted == 0
+        assert anchor.desktop.work.run(setup, .RemoveWindow { name: "Office", saved: arc() }) is .Anchor { anchor: a } && a.windows.is_empty()
+        assert anchor.desktop.work.run(setup, .Anchor { name: "office" }) is .Anchor { anchor: a } && a.name == "Office"
+        assert anchor.desktop.work.run(setup, .Reveal { name: "Office" }) is .Done
+        assert anchor.desktop.work.run(setup, .OpenMap { name: "Office" }) is .Done
+        assert anchor.desktop.work.run(setup, .Archive { name: "Office" }) is .Done
+        assert anchor.desktop.work.run(setup, .Anchor { name: "Gone" }) is .Failed { message } && message == "Anchor 'Gone' not found"
+    }
+}

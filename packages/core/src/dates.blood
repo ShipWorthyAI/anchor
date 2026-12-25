@@ -1,0 +1,31 @@
+/// Dates as the user reads them, in the language and time zone of the system.
+namespace anchor.dates
+
+/// `1/31/2026` in the United States.
+pub const DATE: str = "yMd"
+/// `1:05:09 PM` in the United States.
+pub const TIME: str = "jmmss"
+/// Both, as one text.
+pub const BOTH: str = "yMdjmmss"
+
+priv shareable extern service DateSys {
+    fn text(seconds: f64, fields: [u8], mut out: [u8]) -> u64 = "anchor_date_text"
+}
+
+pub shareable service Dates default Dates.Live {
+    /// The time `ms` milliseconds after 1970, with the `fields` of one of the constants above.
+    fn text(ms: i64, fields: str) -> str
+}
+
+pub layer Dates.Live: Dates needs { DateSys, std.sys.Clock } {
+    fn text(ms: i64, fields: str) -> str {
+        let out: Vec<u8> = Vec.filled(256, 0)
+        let len = DateSys.text(ms.to_f64() / 1000.0, std.bytes.of_str(fields), mut out)
+        if len > 0 {
+            // macOS puts a narrow space before AM and PM, which many terminals can't show.
+            try { return std.text.from_utf8_slice(out[0..len])?.replace("\u{202F}", " ") } catch { std.Malformed { .. } => {} }
+        }
+        let offset = std.sys.Clock.zone_offset(std.time.Timestamp { ns: ms * 1_000_000 }) catch { std.sys.IoError { .. } => 0 }
+        anchor.time.american(ms + offset * 1000, fields)
+    }
+}

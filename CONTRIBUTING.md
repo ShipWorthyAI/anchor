@@ -4,28 +4,31 @@ Thank you for your interest in contributing to Anchor! This guide will help you 
 
 ## Prerequisites
 
-Install [mise](https://mise.jdx.dev/installing-mise.html) on `PATH`. Mise supplies Bun, Node.js, Rust, and the project's lint and formatting tools.
+Install [mise](https://mise.jdx.dev/installing-mise.html) on `PATH`. Mise supplies [Blood](https://blood-lang.org) and the project's lint tools, at the versions and checksums in `mise.lock`.
 
-- Live window management and macOS app bundles require **macOS 13 or later on Apple Silicon** with Xcode Command Line Tools installed.
-- Debian and Ubuntu can build the desktop crate and run the test and lint suites.
+- Building or running the desktop app requires **macOS 27 or later on Apple Silicon** with Xcode Command Line Tools 27 or later.
+- Linux with a C compiler can run every check and test, and builds the `anchor` command, which can list and remove anchors there but not read windows.
 
 ## Project Structure
 
-Anchor is a monorepo managed with Turborepo:
+Anchor is a Blood workspace:
 
 ```text
 anchor/
 ├── apps/
-│   └── desktop/          # Tauri desktop app (React + Rust)
+│   └── desktop/          # Anchor.app: the window and the menu bar icon
+│       ├── src/app/      # Blood
+│       ├── src/native/   # The Objective-C for what Blood's `ui` package doesn't have
+│       ├── macos/        # Info.plist and entitlements
+│       └── assets/       # Icons
 ├── packages/
-│   ├── cli/              # @shipworthy/anchor-cli - CLI tool
-│   └── core/             # @shipworthy/anchor - Core SDK
+│   ├── cli/              # The `anchor` command
+│   └── core/             # Everything both of them do with windows and anchors
+├── scripts/              # Bundling, installing and checking the app
 ├── hk.pkl                # Git hooks and shared checks
 ├── mise.toml             # Toolchain versions and tasks
-├── oxlint.config.ts      # Ultracite lint rules and TypeScript checking
-├── oxfmt.config.ts       # Ultracite formatting rules
-├── turbo.json            # Turborepo config
-└── package.json          # Root workspace config
+├── package.lock          # Blood packages, pinned by hash
+└── workspace.blood       # Workspace members and the Blood version
 ```
 
 ## Getting Started
@@ -42,154 +45,89 @@ cd anchor
 From the repository root, run:
 
 ```bash
+mise install
 mise run setup
 ```
 
-This installs the locked toolchain from `mise.toml`, runs a frozen Bun install, fetches Cargo dependencies, builds the desktop sidecar, and compiles the Rust workspace. Run `mise deps` to refresh dependencies after a lockfile change, or `mise deps install --dry-run` to preview what would run.
-
-`bun install` also installs the repository's [hk](https://hk.jdx.dev) pre-commit hook through mise. The hook checks staged files, applies fixes, and stages the results while preserving unstaged changes. It runs Oxlint (with type-aware TypeScript checking), Oxfmt, Cargo formatting and Clippy, Taplo TOML validation, GitHub Actions linting with JActionlint and ShellCheck, Pkl validation and formatting, and file hygiene checks (merge markers, case conflicts, private keys, trailing whitespace, and final newlines).
-
-> **Cloud containers (`mise.cloud.toml`):** On Codex Cloud or minimal Debian/Ubuntu images, use `mise -E cloud trust && mise -E cloud bootstrap --yes --only packages,tools,task` to install required Linux system packages alongside the `mise.toml` toolchain.
-
-### 3. Build All Packages
-
-```bash
-bun run build
-```
+This installs the locked toolchain, fetches the Blood packages in `package.lock`, and installs the repository's [hk](https://hk.jdx.dev) pre-commit hook. The hook checks staged files, applies fixes, and stages the results while preserving unstaged changes. It runs `blood check`, ShellCheck, Taplo TOML validation, GitHub Actions linting with JActionlint, Pkl validation and formatting, and file hygiene checks (merge markers, case conflicts, private keys, trailing whitespace, and final newlines).
 
 ## Development
 
 ### Running the CLI
 
-You can run the CLI directly from the repo root without building:
+You can run the CLI directly from the repo root without building it first:
 
 ```bash
-bun run anchor save <name>
-bun run anchor list
-bun run anchor restore <name>
-bun run anchor remove <name>
+blood run anchor.cli.main -- save <name>
+blood run anchor.cli.main -- list
 ```
 
 ### Running the Desktop App
-
-The full desktop app runs on macOS. Start it from the repository root:
 
 ```bash
 mise run dev
 ```
 
-To serve the frontend on its own:
+This builds `Anchor.app` and runs it with its output in the terminal. Quit it from its menu, change the code, and run it again.
+
+To see the app's screens without a Mac or without clicking through them, draw them to `target/previews`:
 
 ```bash
-mise exec -- bun run --cwd apps/desktop dev.frontend
+mise run preview-desktop
 ```
 
-## Available Scripts
+On Linux, first set up `wgpu-native` the way Blood's [`ui` README](https://github.com/anomalyco/blood/blob/v0.0.23/pkg/ui/README.md) describes.
 
-Run all commands from the repository root:
+## Available Tasks
 
-| Script | Description |
+Run all of them from the repository root:
+
+| Task | Description |
 | --- | --- |
-| `bun run setup` | Install dependencies and build the desktop workspace (`mise run setup`) |
-| `bun run dev` | Start development servers (`turbo run dev`) |
-| `bun run build` | Build all packages (`turbo run build`) |
-| `bun run check` | Run all lint, format, type, and hygiene checks (`hk check --all`) |
-| `bun run fix` | Auto-fix linting and formatting issues (`hk fix --all`) |
-| `bun run test` | Run all workspace tests (`turbo run test`) |
-| `bun run clean` | Remove all build artifacts (`turbo run clean`) |
-| `bun run changeset` | Create a changeset for published packages |
-| `bun run anchor <cmd>` | Run the CLI directly from source |
-
-Equivalent mise tasks (`mise run check`, `mise run fix`, `mise run test`, `mise run build`, `mise run dev`, `mise run clean`, `mise run install-desktop`) are also defined in `mise.toml`.
-
-### Package-Specific Scripts
-
-You can also target individual packages with Turborepo filters:
-
-```bash
-# Build publishable packages
-bun run build --filter="@shipworthy/*"
-
-# Build a specific package
-bun run build --filter=@shipworthy/anchor
-bun run build --filter=@shipworthy/anchor-cli
-
-# Test only the core package
-bun run test --filter=@shipworthy/anchor
-
-# Check specific files with hk
-mise exec -- hk check path/to/file
-```
+| `mise run setup` | Fetch the packages and install the pre-commit hook |
+| `mise run dev` | Build `Anchor.app` and run it |
+| `mise run build` | Build `Anchor.app`, its DMG and the CLI archive in `target/release` |
+| `mise run check` | Run all type, lint, format, and hygiene checks (`hk check --all`) |
+| `mise run fix` | Auto-fix linting and formatting issues (`hk fix --all`) |
+| `mise run test` | Run all tests (`blood test`) |
+| `mise run check-desktop` | Run the built app and command with a temporary home folder |
+| `mise run preview-desktop` | Draw the app's screens to `target/previews` |
+| `mise run install-desktop` | Build the app and install it in `/Applications` |
+| `mise run clean` | Remove the build output |
 
 ## Testing
 
-Tests use Bun's built-in test runner:
-
 ```bash
-# Run all workspace tests
-bun run test
+# Run all tests
+mise run test
 
-# Run tests in watch mode inside a package
-cd packages/core
-bun test --watch
+# Test one package
+blood test packages/core
 
-# Run a specific test file
-bun test packages/core/src/__tests__/anchors.test.ts
+# Run the tests whose names contain a text
+blood test apps/desktop -k "dialog"
 ```
+
+Tests don't need macOS. They replace everything outside Anchor, such as `osascript`, the clock, the disk and the window, with stand-ins: see `packages/core/src/fakes_tests.blood` for the core and the command, and `Bench` in `apps/desktop/src/app/view_tests.blood` for the app's window. [`packages/core/fixtures`](packages/core/fixtures/README.md) holds the expected results that came from Anchor's earlier TypeScript version.
+
+`mise run check-desktop` tests what the others can't: that the built app starts on a real Mac, shows its icon, menu and window, and quits. CI runs it for every pull request. It captures and restores windows only if your terminal may control all apps.
 
 ### Writing Tests
 
-Place unit tests in `__tests__` directories alongside source files using `bun:test`:
+Put tests in a `*_tests.blood` file next to the code:
 
-```typescript
-import { describe, expect, test } from "bun:test";
+```blood
+/// What this file checks.
+namespace anchor.feature_tests
 
-describe("MyFeature", () => {
-  test("should do something", () => {
-    expect(true).toBe(true);
-  });
-});
+test "a slug has only letters, digits and dashes" {
+    assert anchor.text.slugify("Home Office!") == "home-office"
+}
 ```
 
-## Linting, Formatting & Type Checking
+## Releases
 
-Anchor uses [hk](https://hk.jdx.dev) with [Oxlint](https://oxc.rs) (type-aware linting and TypeScript type checking via `oxlint-tsgolint`) and [Oxfmt](https://oxc.rs) configured through Ultracite presets:
-
-```bash
-# Check the entire repository (lint, format, TypeScript type checking, Cargo, workflows, hygiene)
-bun run check
-
-# Auto-fix formatting and lint issues
-bun run fix
-
-# Preview what the pre-commit hook will run
-mise exec -- hk run pre-commit --plan
-```
-
-### Code Style
-
-- 2 spaces for indentation
-- Double quotes for strings
-- Semicolons required
-- Trailing commas where valid
-- No unused variables or imports
-- Proper TypeScript typing (avoid `any`)
-
-## Creating a Changeset
-
-We use [Changesets](https://github.com/changesets/changesets) to manage versioning and changelogs for `@shipworthy/anchor` and `@shipworthy/anchor-cli`:
-
-```bash
-bun run changeset
-```
-
-This prompts you to:
-
-1. Select which packages have changed
-2. Choose a bump type (`major`, `minor`, or `patch`)
-3. Write a summary of the changes
-
-Changesets are required for any change that affects published packages.
+The version is `version` in `packages/core/package.blood`, and `VERSION` in `packages/core/src/anchor.blood` has to be the same. When a change on `main` raises it to a version that has no tag or release yet, the release workflow builds the CLI archive and the signed app, publishes a GitHub Release, and updates the Homebrew tap. Other changes on `main` release nothing.
 
 ## Pull Request Process
 
@@ -203,44 +141,38 @@ Changesets are required for any change that affects published packages.
 
 3. **Make Changes** – Write your code and add or update tests as appropriate.
 
-4. **Check** – Ensure linting, formatting, and type checks pass:
+4. **Check** – Ensure all checks pass:
 
    ```bash
-   bun run check
+   mise run check
    ```
 
 5. **Test** – Ensure all tests pass:
 
    ```bash
-   bun run test
+   mise run test
    ```
 
-6. **Build** – Verify packages and desktop frontend/backend build cleanly:
+6. **Build** – On a Mac, make sure the app and the command build and run:
 
    ```bash
-   bun run build --filter="@shipworthy/*"
-   bun run --cwd apps/desktop build.frontend && bun run --cwd apps/desktop build.backend
+   mise run build
+   mise run check-desktop
    ```
 
-7. **Changeset** – If your changes affect published packages, create a changeset:
+7. **Commit** – Write clear, descriptive commit messages. Keep Git history linear (rebase rather than merge commits).
 
-   ```bash
-   bun run changeset
-   ```
-
-8. **Commit** – Write clear, descriptive commit messages. Keep Git history linear (rebase rather than merge commits).
-
-9. **Push & PR** – Push your branch and open a pull request. CI must pass before merging.
+8. **Push & PR** – Push your branch and open a pull request. CI must pass before merging.
 
 ## macOS Permissions
 
-Anchor requires Accessibility permission to inspect and move windows.
+Anchor needs permission to control other apps to inspect and move their windows. Before macOS 27.3, System Settings called it **Device Control and Data Access**.
 
 ### CLI / Terminal
 
-1. Open **System Settings** > **Privacy & Security** > **Accessibility**
+1. Open **System Settings** > **Privacy & Security** > **System & App Protection Override**
 2. Add your terminal application (Terminal, iTerm2, Ghostty, VS Code, etc.)
-3. Ensure the checkbox is enabled
+3. Allow it to control all apps, not only some
 4. Restart your terminal if needed
 
 If running from VS Code's integrated terminal, grant permission to VS Code itself.
@@ -250,31 +182,29 @@ If running from VS Code's integrated terminal, grant permission to VS Code itsel
 Local development and local release builds work out of the box without a signing certificate (ad-hoc signed). Build from the repo root with:
 
 ```bash
-bun run build --filter=anchor-desktop
+mise run build-desktop-app
 ```
 
-This builds the core package, regenerates the frontend and sidecar helper, and packages `Anchor.app`.
+This compiles the app and packages it as `target/release/bundle/macos/Anchor.app`. `mise run build-desktop` makes the DMG too.
 
-If you have an Apple signing certificate in your login Keychain (`security find-identity -v -p codesigning`) and want macOS to preserve your existing Accessibility grant across rebuilds, set `APPLE_SIGNING_IDENTITY` before building:
+If you have an Apple signing certificate in your login Keychain (`security find-identity -v -p codesigning`) and want macOS to preserve your existing permission across rebuilds, set `APPLE_SIGNING_IDENTITY` before building:
 
 ```bash
-APPLE_SIGNING_IDENTITY="Developer ID Application: Your Name (TEAMID)" bun run build --filter=anchor-desktop
+APPLE_SIGNING_IDENTITY="Developer ID Application: Your Name (TEAMID)" mise run build-desktop-app
 ```
 
-Keep the signing identity and `ai.shipworthy.anchor` bundle identifier stable across builds so macOS recognizes the existing Accessibility grant. Changing signing identities (including switching between ad-hoc and certificate-signed builds) requires refreshing the Accessibility grant once:
+Keep the signing identity and `ai.shipworthy.anchor` bundle identifier stable across builds so macOS recognizes the existing permission. Changing signing identities (including switching between ad-hoc and certificate-signed builds) requires granting it again once:
 
 1. Quit Anchor and replace `/Applications/Anchor.app` with the new build
-2. Remove the old **Anchor.app** entry from **System Settings** > **Privacy & Security** > **Accessibility**
-3. Add `/Applications/Anchor.app` again and enable it
+2. Remove the old **Anchor.app** entry from **System Settings** > **Privacy & Security** > **System & App Protection Override**
+3. Add `/Applications/Anchor.app` again and allow it to control all apps
 4. Reopen Anchor and save a layout
 
-The old entry can remain visibly enabled while macOS rejects a changed signature; quitting alone does not update it. Certificate signing does not grant Accessibility automatically, and Apple notarization is handled separately in release automation.
+The old entry can remain visibly enabled while macOS rejects a changed signature; quitting alone does not update it. Certificate signing does not grant the permission automatically, and Apple notarization is handled separately in release automation.
 
-`bun run dev` runs a separate development executable and may require its own Accessibility grant.
+`mise run dev` runs the app from `target`, which may need its own permission.
 
-## Rust Build Cache & Local Desktop Install
-
-Development builds keep incremental compilation enabled for fast rebuilds and use `line-tables-only` debug information to reduce disk usage. Backtraces retain file names and line numbers, while full Rust debugger inspection of types and variables requires `CARGO_PROFILE_DEV_DEBUG=2 cargo build`.
+## Local Desktop Install
 
 For local build-and-install updates, quit Anchor and run from the repo root:
 
@@ -282,11 +212,11 @@ For local build-and-install updates, quit Anchor and run from the repo root:
 mise run install-desktop
 ```
 
-This builds the desktop app and installs it into `/Applications/Anchor.app`, then removes the checkout's `target` directory (debug/release caches and packaged apps/DMGs). Use `ANCHOR_INSTALL_DIR="$HOME/Applications" mise run install-desktop` to install into your user Applications folder instead (the destination directory must already exist).
+This builds the desktop app and installs it into `/Applications/Anchor.app`, then removes the checkout's `target` directory. Use `ANCHOR_INSTALL_DIR="$HOME/Applications" mise run install-desktop` to install into your user Applications folder instead (the destination directory must already exist).
 
-The installer refuses to replace a running Anchor instance, stages and verifies the bundle before replacing it, and restores the previous app if final verification fails. Build or installation failures keep the Rust artifacts for troubleshooting. Avoid running development builds or checks concurrently with installation.
+The installer refuses to replace a running Anchor instance, stages and verifies the bundle before replacing it, and restores the previous app if final verification fails. Build or installation failures keep the build output for troubleshooting. Avoid running development builds or checks concurrently with installation.
 
-Ordinary `bun run build` keeps its output so it can be packaged, copied, or inspected. After manually copying a release build out of `target`, use `mise run clean-release` to remove only release artifacts while keeping the development cache, or `cargo clean` to remove both caches.
+Blood keeps its packages and build cache outside the checkout, in `~/.cache/blood`. All your Blood projects share that folder, so `mise run clean` leaves it alone.
 
 ## Troubleshooting
 
@@ -296,15 +226,11 @@ See [macOS Permissions](#macos-permissions) above.
 
 ### Build failures in the desktop app
 
-Run `mise run setup` to rebuild the workspace locally. On minimal Linux/cloud environments, rerun `mise -E cloud bootstrap --yes --only packages,tools,task`.
+Make sure Xcode Command Line Tools 27 or later are selected (`xcrun clang --version`), then run `mise run clean` and build again.
 
-### Bun version mismatch
+### Blood version mismatch
 
-The required Bun version is configured in `mise.toml`. Install it with:
-
-```bash
-mise install bun
-```
+`workspace.blood` and `mise.toml` name the same version of Blood. Install it with `mise install`.
 
 ## Questions?
 

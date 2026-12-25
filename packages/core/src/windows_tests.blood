@@ -1,0 +1,60 @@
+namespace anchor.windows.tests
+
+fn w(title: str, x: f64, y: f64, width: f64, height: f64) -> anchor.model.Window { anchor.fakes.window("Cursor", title, x, y, width, height) }
+
+fn at(title: str) -> anchor.model.Window { w(title, 100.0, 50.0, 800.0, 600.0) }
+
+test "an open window is a saved one only if app and title are the same" {
+    let saved = [at("saved.ts - Special - Cursor"), at("file.ts - A - Cursor"), at("Cursor")]
+    let free = [false, false, false]
+    assert anchor.windows.find_saved(at("file.ts - A - Cursor"), saved, free) == .Some(1)
+    assert anchor.windows.find_saved(at("Cursor"), saved, free) == .Some(2)
+    // Neither shared parts of a title nor another case count.
+    assert anchor.windows.find_saved(at("other.ts - Special - Cursor"), saved, free) is .None
+    assert anchor.windows.find_saved(at("file.ts - a - Cursor"), saved, free) is .None
+    assert anchor.windows.find_saved(anchor.fakes.window("cursor", "Cursor", 0.0, 0.0, 1.0, 1.0), saved, free) is .None
+}
+
+test "a saved window is used once" {
+    let saved = [at("Same"), at("Same")]
+    assert anchor.windows.find_saved(at("Same"), saved, [false, false]) == .Some(0)
+    assert anchor.windows.find_saved(at("Same"), saved, [true, false]) == .Some(1)
+    assert anchor.windows.find_saved(at("Same"), saved, [true, true]) is .None
+}
+
+test "an app's usual place is the most common one, then the largest, then the first" {
+    assert anchor.windows.usual("Cursor", []) is .None
+    assert anchor.windows.usual("Other", [at("a")]) is .None
+    assert anchor.windows.usual("Cursor", [at("a")]) == .Some(0)
+    let small = w("small", 0.0, 0.0, 800.0, 600.0)
+    let large = w("large", 900.0, 0.0, 1000.0, 600.0)
+    assert anchor.windows.usual("Cursor", [small.clone(), large.clone()]) == .Some(1)
+    assert anchor.windows.usual("Cursor", [large.clone(), small.clone(), small.clone()]) == .Some(1)
+    assert anchor.windows.usual("Cursor", [small.clone(), w("moved", 5.0, 5.0, 800.0, 600.0)]) == .Some(0)
+    // Another size at the same place is another place.
+    let wide = w("wide", 0.0, 0.0, 820.0, 600.0)
+    assert anchor.windows.usual("Cursor", [small.clone(), wide.clone(), small.clone()]) == .Some(0)
+}
+
+test "one percent of the target's size is close enough" {
+    let target = at("a").bounds()
+    assert anchor.windows.near(anchor.model.Bounds { x: 108.0, y: 56.0, width: 792.0, height: 594.0 }, target)
+    assert !anchor.windows.near(anchor.model.Bounds { x: 109.0, ..target }, target)
+    assert !anchor.windows.near(anchor.model.Bounds { height: 607.0, ..target }, target)
+    let tiny = anchor.model.Bounds { x: -5.0, y: 0.0, width: 40.0, height: 20.0 }
+    assert anchor.windows.near(anchor.model.Bounds { x: -4.0, ..tiny }, tiny)
+}
+
+test "fields can hold quotes, backslashes and commas" {
+    assert anchor.windows.fields(r#""He said \"hi\", twice", 12, "C:\\dir\\", ok"#) == ["He said \"hi\", twice", "12", "C:\\dir\\", "ok"]
+}
+
+test "Device Hub is one app under both of its names" {
+    let found = anchor.windows.census("\"DeviceHub\", 9, \"iOS 26.5\", 1, 2, 3, 4, false, true, false, ")
+    assert found.windows[0].app_name == "Device Hub"
+}
+
+test "a plan needs a display" {
+    let failed = try anchor.windows.plan([at("a")], [at("a")], [])
+    assert failed.is_err()
+}

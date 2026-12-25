@@ -1,0 +1,256 @@
+/// Anchor files: one JSON object each. Fields that Anchor doesn't know are dropped on the next
+/// write, and a field of the wrong type makes the whole file invalid.
+namespace anchor.json
+
+priv fn bad(where: str, want: str) -> anchor.Problem {
+    anchor.Problem { message: "Invalid anchor: $where must be $want" }
+}
+
+priv fn number(v: std.json.Value, key: str, where: str) -> f64 fails { anchor.Problem } {
+    let x = (v.get_view(key) ?? fail bad("$where$key", "a number")).as_f64() ?? fail bad("$where$key", "a number")
+    if !x.is_finite() { fail bad("$where$key", "a number") }
+    x
+}
+
+priv fn text(v: std.json.Value, key: str, where: str) -> str fails { anchor.Problem } {
+    (v.get_view(key) ?? fail bad("$where$key", "text")).as_str() ?? fail bad("$where$key", "text")
+}
+
+priv fn flag(v: std.json.Value, key: str, where: str) -> bool fails { anchor.Problem } {
+    (v.get_view(key) ?? fail bad("$where$key", "true or false")).as_bool() ?? fail bad("$where$key", "true or false")
+}
+
+priv fn time(v: std.json.Value, where: str) -> i64 needs { std.sys.Clock } fails { anchor.Problem } {
+    let ms: Option<i64> = if v.as_str() is .Some(s) {
+        anchor.time.parse(s)
+    } else if v.is_number() {
+        anchor.time.from_number(v.as_f64() ?? std.f64.NAN)
+    } else if v.as_bool() is .Some(b) {
+        .Some(if b { 1 } else { 0 })
+    } else if v.is_null() {
+        .Some(0)
+    } else {
+        .None
+    }
+    ms ?? fail bad("${where}timestamp", "a date")
+}
+
+pub fn monitor(v: std.json.Value, where: str) -> anchor.model.Monitor fails { anchor.Problem } {
+    anchor.model.Monitor {
+        id: text(v, "id", where)?
+        uuid: if v.get_view("uuid") is .Some(_) { .Some(text(v, "uuid", where)?) } else { .None }
+        name: text(v, "name", where)?
+        x: number(v, "x", where)?
+        y: number(v, "y", where)?
+        width: number(v, "width", where)?
+        height: number(v, "height", where)?
+        scale_factor: number(v, "scaleFactor", where)?
+        is_primary: flag(v, "isPrimary", where)?
+    }
+}
+
+pub fn window(v: std.json.Value, where: str) -> anchor.model.Window fails { anchor.Problem } {
+    anchor.model.Window {
+        id: text(v, "id", where)?
+        app_name: anchor.windows.app_name(text(v, "appName", where)?)
+        title: text(v, "title", where)?
+        monitor_id: text(v, "monitorId", where)?
+        x: number(v, "x", where)?
+        y: number(v, "y", where)?
+        width: number(v, "width", where)?
+        height: number(v, "height", where)?
+        is_visible: flag(v, "isVisible", where)?
+        is_minimized: flag(v, "isMinimized", where)?
+        is_maximized: flag(v, "isMaximized", where)?
+    }
+}
+
+pub fn location(v: std.json.Value) -> anchor.model.Location needs { std.sys.Clock } fails { anchor.Problem } {
+    let at = "location."
+    let latitude = number(v, "latitude", at)?
+    let longitude = number(v, "longitude", at)?
+    let accuracy = number(v, "accuracy", at)?
+    if latitude.abs() > 90.0 { fail bad("location.latitude", "between -90 and 90") }
+    if longitude.abs() > 180.0 { fail bad("location.longitude", "between -180 and 180") }
+    if accuracy < 0.0 { fail bad("location.accuracy", "0 or more") }
+    let stamp = v.get_view("timestamp") ?? fail bad("location.timestamp", "a date")
+    anchor.model.Location { latitude, longitude, accuracy, timestamp: time(stamp, at)? }
+}
+
+priv fn monitors(v: std.json.Value) -> Vec<anchor.model.Monitor> fails { anchor.Problem } {
+    if !v.is_array() { fail bad("monitors", "a list") }
+    let out: Vec<anchor.model.Monitor> = []
+    for i in 0..v.len() {
+        let item = v.at_view(i) ?? fail bad("monitors", "a list")
+        out.push(monitor(item, "monitors[$i].")?)
+    }
+    out
+}
+
+priv fn windows(v: std.json.Value) -> Vec<anchor.model.Window> fails { anchor.Problem } {
+    if !v.is_array() { fail bad("windows", "a list") }
+    let out: Vec<anchor.model.Window> = []
+    for i in 0..v.len() {
+        let item = v.at_view(i) ?? fail bad("windows", "a list")
+        out.push(window(item, "windows[$i].")?)
+    }
+    out
+}
+
+/// Parses a file's bytes. A byte order mark is fine, and bytes that aren't UTF-8 become U+FFFD.
+priv fn parse(bytes: [u8]) -> std.json.Value fails { anchor.Problem } {
+    let mark = bytes.len() >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF
+    let text = std.text.from_utf8_lossy(bytes[(if mark { 3 } else { 0 })..bytes.len()])
+    std.json.Value.parse(text) catch {
+        std.json.Bad { .. } => fail anchor.Problem { message: "Invalid anchor: the file isn't valid JSON" }
+    }
+}
+
+/// Reads an anchor file for a list, which has every field but the location.
+pub fn decode(bytes: [u8]) -> anchor.model.Anchor needs { std.sys.Clock } fails { anchor.Problem } {
+    let v = parse(bytes)?
+    if !v.is_object() { fail anchor.Problem { message: "Invalid anchor: the file must hold an object" } }
+    let anchor = anchor.model.Anchor {
+        name: text(v, "name", "")?
+        timestamp: time(v.get_view("timestamp") ?? fail bad("timestamp", "a date"), "")?
+        location: if v.get_view("location") is .Some(at) { .Some(location(at)?) } else { .None }
+        monitors: monitors(v.get_view("monitors") ?? fail bad("monitors", "a list"))?
+        windows: windows(v.get_view("windows") ?? fail bad("windows", "a list"))?
+    }
+    named(move anchor)
+}
+
+/// Whether a field holds nothing, so that loading falls back to its default.
+priv fn blank(v: std.json.Value, key: str) -> bool {
+    let .Some(field) = v.get_view(key) else { return true }
+    field.is_null() || field.as_bool() == .Some(false) || field.as_f64() == .Some(0.0) || field.as_str() == .Some("")
+}
+
+/// Reads one anchor file by name. Unlike `decode`, it fills in fields that are missing.
+pub fn load(bytes: [u8]) -> anchor.model.Anchor needs { std.sys.Clock } fails { anchor.Problem } {
+    let v = parse(bytes)?
+    if v.is_str() { fail anchor.Problem { message: "Invalid anchor: the file must hold an object" } }
+    let anchor = anchor.model.Anchor {
+        name: if blank(v, "name") { "" } else { text(v, "name", "")? }
+        timestamp: if blank(v, "timestamp") {
+            anchor.time.now()
+        } else {
+            time(v.get_view("timestamp") ?? fail bad("timestamp", "a date"), "")?
+        }
+        location: if v.get_view("location") is .Some(at) { .Some(location(at)?) } else { .None }
+        monitors: if blank(v, "monitors") { [] } else { monitors(v.get_view("monitors") ?? fail bad("monitors", "a list"))? }
+        windows: if blank(v, "windows") { [] } else { windows(v.get_view("windows") ?? fail bad("windows", "a list"))? }
+    }
+    named(move anchor)
+}
+
+/// Gives an anchor without a name one made of its time and its monitors.
+pub fn named(move a: anchor.model.Anchor) -> anchor.model.Anchor {
+    if !a.name.is_empty() { return move a }
+    let stamp = anchor.time.iso(a.timestamp).replace("-", "").replace(":", "").replace(".", "")
+    a.name = "${stamp}_${anchor.monitors.hash(a.monitors)}"
+    move a
+}
+
+/// A JSON object being written, field by field.
+pub struct Object { out: std.bytes.Bytes, empty: bool = true }
+
+pub fn Object.new() -> Object {
+    let out = std.bytes.Bytes.new()
+    out.push_byte('{')
+    Object { out }
+}
+
+/// A field whose value is already JSON.
+pub fn Object.raw(mut o: Object, key: str, json: str) {
+    if !o.empty { o.out.push_byte(',') }
+    o.empty = false
+    std.json.push_str(mut o.out, key)
+    o.out.push_byte(':')
+    o.out.push_str(json)
+}
+
+pub fn Object.num(mut o: Object, key: str, x: f64) { o.raw(key, if x.is_finite() { anchor.text.num(x) } else { "null" }) }
+pub fn Object.flag(mut o: Object, key: str, x: bool) { o.raw(key, if x { "true" } else { "false" }) }
+pub fn Object.text(mut o: Object, key: str, x: str) { o.raw(key, quote(x)) }
+
+/// Adds the fields of another object.
+pub fn Object.join(mut o: Object, fields: Object) {
+    if fields.empty { return }
+    if !o.empty { o.out.push_byte(',') }
+    o.empty = false
+    let all = fields.out.view_of()
+    o.out.push_bytes(all[1..all.len()])
+}
+
+pub fn Object.finish(move o: Object) -> str {
+    o.out.push_byte('}')
+    std.text.from_utf8_lossy(o.out.view_of())
+}
+
+pub fn quote(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    std.json.push_str(mut out, text)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn list(items: [str]) -> str {
+    let out: str = "["
+    for i in 0..items.len() {
+        if i > 0 { out.push(",") }
+        out.push(items[i])
+    }
+    out.push("]")
+    out
+}
+
+pub fn of_monitor(m: anchor.model.Monitor) -> str {
+    let o = Object.new()
+    o.num("height", m.height)
+    o.text("id", m.id)
+    if m.uuid is .Some(uuid) { o.text("uuid", uuid) }
+    o.flag("isPrimary", m.is_primary)
+    o.text("name", m.name)
+    o.num("scaleFactor", m.scale_factor)
+    o.num("width", m.width)
+    o.num("x", m.x)
+    o.num("y", m.y)
+    (move o).finish()
+}
+
+pub fn of_window(w: anchor.model.Window) -> str {
+    let o = Object.new()
+    o.text("appName", w.app_name)
+    o.num("height", w.height)
+    o.text("id", w.id)
+    o.flag("isMaximized", w.is_maximized)
+    o.flag("isMinimized", w.is_minimized)
+    o.flag("isVisible", w.is_visible)
+    o.text("monitorId", w.monitor_id)
+    o.text("title", w.title)
+    o.num("width", w.width)
+    o.num("x", w.x)
+    o.num("y", w.y)
+    (move o).finish()
+}
+
+pub fn of_monitors(monitors: [anchor.model.Monitor]) -> str { list([of_monitor(m) for m in monitors]) }
+pub fn of_windows(windows: [anchor.model.Window]) -> str { list([of_window(w) for w in windows]) }
+
+/// The content of an anchor's file.
+pub fn encode(a: anchor.model.Anchor) -> str {
+    let o = Object.new()
+    if a.location is .Some(at) {
+        let l = Object.new()
+        l.num("latitude", at.latitude)
+        l.num("longitude", at.longitude)
+        l.num("accuracy", at.accuracy)
+        l.text("timestamp", anchor.time.iso(at.timestamp))
+        o.raw("location", (move l).finish())
+    }
+    o.raw("monitors", of_monitors(a.monitors))
+    o.text("name", a.name)
+    o.text("timestamp", anchor.time.iso(a.timestamp))
+    o.raw("windows", of_windows(a.windows))
+    (move o).finish()
+}

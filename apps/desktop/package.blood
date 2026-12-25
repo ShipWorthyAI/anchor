@@ -1,0 +1,30 @@
+/// Anchor's macOS menu bar app: a window and a tray menu over the core.
+Package {
+    name: "anchor.desktop"
+    src: "src"
+    entry: "anchor.desktop.main"
+    deps: [
+        Dep { name: "anchor", allow_ffi: true }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+    ]
+    ffi: Ffi {
+        symbols: [
+            "anchor_desktop_start"
+            "anchor_desktop_fd"
+            "anchor_desktop_read"
+            "anchor_desktop_wake"
+            "anchor_desktop_set_menu"
+            "anchor_desktop_show"
+            "anchor_desktop_hide"
+            "anchor_desktop_dark"
+            "anchor_desktop_quit"
+        ]
+        macos: Link {
+            c_sources: ["src/native/desktop.m"]
+            include_dirs: ["src/native"]
+            c_flags: ["-std=c23", "-fobjc-arc"]
+            frameworks: ["AppKit", "ApplicationServices"]
+        }
+    }
+}

@@ -1,0 +1,107 @@
+/// How anchors look in a terminal.
+namespace anchor.cli.page
+
+/// The escape codes for the parts that stand out.
+pub const BOLD: str = "1"
+pub const DIM: str = "2"
+pub const RED: str = "1;31"
+pub const GREEN: str = "1;32"
+pub const YELLOW: str = "1;33"
+pub const BLUE: str = "1;34"
+pub const CYAN: str = "1;36"
+
+/// `text` in a color, if the terminal shows colors.
+pub fn paint(text: str, style: str, color: bool) -> str { if color { "\u{1b}[${style}m$text\u{1b}[0m" } else { text.clone() } }
+
+/// How many UTF-16 units `text` has, which is how wide the columns count it.
+fn width(text: str) -> u64 {
+    let n: u64 = 0
+    for c in text.chars() { n += if c > 0xFFFF { 2 } else { 1 } }
+    n
+}
+
+/// `text`, cut after 39 units if it has more than 40.
+fn short(text: str) -> str {
+    if width(text) <= 40 { return text.clone() }
+    let n: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        let c = std.text.decode_char(text, at)
+        n += if c.c > 0xFFFF { 2 } else { 1 }
+        if n > 39 { break }
+        at += c.len
+    }
+    "${text[0..at]}…"
+}
+
+fn rule(widths: [u64], indent: str, left: str, cross: str, right: str) -> str {
+    "$indent$left${std.text.join([std.text.repeat("─", w + 2) for w in widths], cross)}$right"
+}
+
+/// A table with lines around every cell. The first row holds the titles of the columns.
+fn table(rows: [Vec<str>], indent: str, color: bool) -> str {
+    let widths: Vec<u64> = [0 for _ in rows[0]]
+    for r in rows { for i in 0..r.len() { widths[i] = std.num.max(widths[i], width(r[i])) } }
+    let lines: Vec<str> = []
+    lines.push(rule(widths, indent, "┌", "┬", "┐"))
+    for i in 0..rows.len() {
+        if i > 0 { lines.push(rule(widths, indent, "├", "┼", "┤")) }
+        let cells: Vec<str> = []
+        for j in 0..rows[i].len() {
+            let cell = rows[i][j]
+            cells.push(" ${if i == 0 { paint(cell, BLUE, color) } else { cell.clone() }}${std.text.repeat(" ", widths[j] - width(cell))} ")
+        }
+        lines.push("$indent│${std.text.join(cells, "│")}│")
+    }
+    lines.push(rule(widths, indent, "└", "┴", "┘"))
+    std.text.join(lines, "\n")
+}
+
+fn date(ms: i64) -> str needs { anchor.dates.Dates } {
+    "${anchor.dates.Dates.text(ms, anchor.dates.DATE)} ${anchor.dates.Dates.text(ms, anchor.dates.TIME)}"
+}
+
+/// The anchors as one table.
+pub fn anchors(anchors: [anchor.model.Anchor], color: bool) -> str needs { anchor.dates.Dates } {
+    if anchors.is_empty() { return paint("No saved anchors found.", DIM, color) }
+    let rows: Vec<Vec<str>> = [["Name", "Date", "Location", "Windows", "Monitors"]]
+    for a in anchors {
+        let place = if a.location is .Some(l) { "${anchor.text.fixed4(l.latitude)}, ${anchor.text.fixed4(l.longitude)}" } else { "Not recorded" }
+        rows.push([a.name.clone(), date(a.timestamp), place, "${a.windows.len()}", "${a.monitors.len()}"])
+    }
+    "${paint("⚓ Anchors:", CYAN, color)}\n\n${table(rows, "", color)}"
+}
+
+fn windows(move windows: Vec<anchor.model.Window>, indent: str, color: bool) -> str {
+    windows.sort_by { (a: anchor.model.Window, b: anchor.model.Window) -> Ordering =>
+        let by_app = anchor.text.compare(a.app_name, b.app_name)
+        if by_app == .Equal { anchor.text.compare(a.title, b.title) } else { by_app }
+    }
+    let rows: Vec<Vec<str>> = [["App", "Title", "Position", "Size", "State"]]
+    let has_state = false
+    for w in windows {
+        let state = if !w.is_visible { "Hidden" } else if w.is_minimized { "Minimized" } else if w.is_maximized { "Maximized" } else { "" }
+        if !state.is_empty() { has_state = true }
+        rows.push([w.app_name.clone(), short(w.title), "${anchor.text.num(w.x)}, ${anchor.text.num(w.y)}", "${anchor.text.num(w.width)} x ${anchor.text.num(w.height)}", state])
+    }
+    if !has_state { for r in mut rows { r.truncate(4) } }
+    table(rows, indent, color)
+}
+
+/// One anchor with its windows, by display.
+pub fn details(a: anchor.model.Anchor, color: bool) -> str needs { anchor.dates.Dates } {
+    if a.windows.is_empty() { return paint("No windows to display.", DIM, color) }
+    let place = if a.location is .Some(l) {
+        "Saved at ${anchor.text.fixed4(l.latitude)}, ${anchor.text.fixed4(l.longitude)} (±${anchor.text.num((l.accuracy + 0.5).floor())} m)"
+    } else { "Location not recorded" }
+    let parts: Vec<str> = ["${paint("⚓ ${a.name}", BLUE, color)}\n${paint("📅 ${date(a.timestamp)}", DIM, color)}\n${paint(place, DIM, color)}"]
+    if a.monitors.is_empty() { parts.push(windows(a.windows.clone(), "", color)) }
+    for m in a.monitors {
+        let title = "🖥  ${m.name}${if m.is_primary { " (Primary)" } else { "" }}"
+        let place = " - ${anchor.text.num(m.width)}x${anchor.text.num(m.height)} @ (${anchor.text.num(m.x)}, ${anchor.text.num(m.y)})"
+        parts.push("${paint(title, BLUE, color)}${paint(place, DIM, color)}")
+        let here: Vec<anchor.model.Window> = [w.clone() for w in a.windows if w.monitor_id == m.id]
+        parts.push(if here.is_empty() { "  ${paint("No windows on this monitor.", DIM, color)}" } else { windows(move here, "  ", color) })
+    }
+    std.text.join(parts, "\n\n")
+}

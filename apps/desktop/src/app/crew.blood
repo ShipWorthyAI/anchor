@@ -1,0 +1,33 @@
+/// The threads that ask the core. The window's thread only hands over questions and picks up
+/// answers, so it keeps drawing while macOS or another app takes its time.
+namespace anchor.desktop.crew
+
+/// How many threads there are, and so how many questions can be under way. Opening an anchor asks
+/// five things at once, and a slow save mustn't hold up the rest.
+pub const SIZE: u64 = 8
+
+/// Tells the window's thread that there's an answer.
+pub shareable service Bell default Bell.Live { fn ring() }
+
+priv shareable extern service Wake { fn wake() = "anchor_desktop_wake" }
+
+pub layer Bell.Live: Bell needs { Wake } { fn ring() { Wake.wake() } }
+
+pub struct Job { pub id: u64, pub ask: anchor.desktop.work.Ask }
+
+pub struct Done { pub id: u64, pub answer: anchor.desktop.work.Answer }
+
+/// The questions that wait for a thread.
+pub fn jobs() -> std.sync.Channel<Job> { std.sync.Channel.new<Job>(0) }
+
+/// The answers that wait for the window.
+pub fn answers() -> std.sync.Channel<Done> { std.sync.Channel.new<Done>(0) }
+
+/// Answers questions until `jobs` closes. `anchor.desktop.main` runs this on `SIZE` threads.
+pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, setup: anchor.host.Setup) needs { anchor.desktop.work.Needs, Bell } {
+    while true {
+        let job = jobs.recv() catch { std.sync.ChannelClosed { .. } => return }
+        let _ = done.send(Done { id: job.id, answer: anchor.desktop.work.run(setup, job.ask) })
+        Bell.ring()
+    }
+}

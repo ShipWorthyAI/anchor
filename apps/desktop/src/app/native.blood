@@ -1,0 +1,88 @@
+/// What `src/native/desktop.m` does for the app, and the events it sends.
+namespace anchor.desktop.native
+
+pub extern service Desktop {
+    fn start() = "anchor_desktop_start"
+    fn fd() -> i32 = "anchor_desktop_fd"
+    fn read(mut buf: [u8]) -> i64 = "anchor_desktop_read"
+    fn set_menu(items: [u8]) = "anchor_desktop_set_menu"
+    fn show() = "anchor_desktop_show"
+    fn hide() = "anchor_desktop_hide"
+    fn dark() -> i32 = "anchor_desktop_dark"
+    fn quit() = "anchor_desktop_quit"
+}
+/// Something the user or the system did outside the window.
+@derive(Eq)
+pub enum Event {
+    /// The user picked the menu item `id`.
+    Menu { id: str }
+    /// The system went to dark mode or back.
+    Theme { dark: bool }
+    /// Displays were connected, disconnected or arranged.
+    Displays
+    /// Another thread finished its work.
+    Answer
+}
+
+@derive(std.Json)
+priv struct Line {
+    kind: str
+    id: str = ""
+    dark: bool = false
+}
+
+/// Reads one line from `desktop.m`.
+pub fn parse(line: str) -> Option<Event> {
+    let e = std.json.decode<Line>(line) catch { std.json.Bad { .. } => return .None }
+    match e.kind {
+        "menu" => .Some(.Menu { id: e.id.clone() })
+        "theme" => .Some(.Theme { dark: e.dark })
+        "displays" => .Some(.Displays)
+        "answer" => .Some(.Answer)
+        _ => .None
+    }
+}
+
+/// What comes before the window: the menu bar icon and the events.
+pub fn start() needs { Desktop } { Desktop.start() }
+
+pub fn fd() -> i32 needs { Desktop } { Desktop.fd() }
+
+/// Reads the events so far. `rest` keeps the start of a line whose end isn't there yet.
+pub fn events(mut rest: std.bytes.Bytes) -> Vec<Event> needs { Desktop } {
+    let buf: Vec<u8> = Vec.filled(4096, 0)
+    while true {
+        let n = Desktop.read(mut buf)
+        if n <= 0 { break }
+        rest.push_bytes(buf[0..n.to_u64()])
+    }
+    lines(mut rest)
+}
+
+/// Takes the whole lines off the front of `rest`.
+pub fn lines(mut rest: std.bytes.Bytes) -> Vec<Event> {
+    let out: Vec<Event> = []
+    let all = rest.view_of()
+    let from: u64 = 0
+    for i in 0..all.len() {
+        if all[i] != '\n' { continue }
+        if parse(std.text.from_utf8_lossy(all[from..i])) is .Some(e) { out.push(e.clone()) }
+        from = i + 1
+    }
+    let left: Vec<u8> = all[from..all.len()].to_vec()
+    rest.clear()
+    rest.push_bytes(left)
+    out
+}
+
+pub fn set_menu(items: Vec<anchor.desktop.tray.Item>) needs { Desktop } {
+    Desktop.set_menu(std.bytes.of_str(std.json.encode(items)))
+}
+
+pub fn show() needs { Desktop } { Desktop.show() }
+
+pub fn hide() needs { Desktop } { Desktop.hide() }
+
+pub fn dark() -> bool needs { Desktop } { Desktop.dark() != 0 }
+
+pub fn quit() needs { Desktop } { Desktop.quit() }

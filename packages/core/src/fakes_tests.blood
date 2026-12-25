@@ -1,0 +1,159 @@
+/// A Mac for tests: a home folder in memory, a clock that stands still, and programs that answer
+/// from a table.
+namespace anchor.fakes
+
+/// What a program answers when its arguments contain `when`.
+pub struct Answer { pub when: str, pub code: u8 = 0, pub out: str = "", pub err: str = "" }
+
+pub struct Tape {
+    pub answers: Vec<Answer> = []
+    /// Every command run so far: the program and its arguments, separated by a space.
+    pub ran: Vec<str> = []
+}
+
+pub shareable service Mac {
+    fn answer(a: Answer)
+    fn ran() -> Vec<str>
+}
+
+/// Answers with the last matching `Mac.answer`. Without one, a restore script says that every window
+/// went where it should, and any other program fails.
+pub layer FakeMac: Mac, std.sys.Process {
+    let tape: std.sync.Shared<std.sync.Mutex<Tape>> = std.sync.Shared.new_mutex<Tape>(Tape {})
+    fn answer(a: Answer) {
+        std.sync.Shared.with_mutex<Tape, ()>(tape, |mut t: Tape| { t.answers.push(a.clone()) })
+    }
+    fn ran() -> Vec<str> { std.sync.Shared.with_mutex<Tape, Vec<str>>(tape, |mut t: Tape| -> Vec<str> { t.ran.clone() }) }
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output {
+        std.sync.Shared.with_mutex<Tape, std.sys.Output>(tape, |mut t: Tape| -> std.sys.Output { play(mut t, cmd) })
+    }
+    fn self_path() -> str { "/Applications/Anchor.app/Contents/MacOS/anchor-desktop" }
+    fn pid() -> u32 { 1 }
+    fn kill(_pid: u64, _sig: i32) {}
+    fn ignore_sigpipe() {}
+    fn exit(_code: u8) {}
+}
+
+fn play(mut t: Tape, c: std.sys.Command) -> std.sys.Output {
+    let line = "${c.program} ${std.text.join(c.args, " ")}"
+    t.ran.push(line.clone())
+    let found = std.sys.Output { status: .Code { code: 127 }, stdout: "", stderr: "no answer for this command" }
+    if line.contains(MOVE) { found = std.sys.Output { status: .Code { code: 0 }, stdout: obey(line), stderr: "" } }
+    for a in t.answers {
+        if line.contains(a.when) { found = std.sys.Output { status: .Code { code: a.code }, stdout: a.out.clone(), stderr: a.err.clone() } }
+    }
+    found
+}
+
+/// The text between `start` and `end`, after byte `from`.
+fn between(text: str, start: str, end: str, from: u64) -> str {
+    let a = (text.find_from(start, from) catch { std.NotFound { .. } => return "" }) + start.len()
+    let b = text.find_from(end, a) catch { std.NotFound { .. } => return "" }
+    text[a..b].clone()
+}
+
+/// What a restore script prints if every window goes where it should.
+fn obey(script: str) -> str {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    while true {
+        let mark = "-- restore window "
+        from = script.find_from(mark, from) catch { std.NotFound { .. } => break }
+        let place = between(script, "set position of w to {", "}", from).replace(" ", "")
+        let size = between(script, "set size of w to {", "}", from).replace(" ", "")
+        out.push("moved,${between(script, mark, "\n", from)},$place,$size")
+        from += mark.len()
+    }
+    std.text.join(out, "\n")
+}
+
+/// The commands, by a piece of text that only they have.
+pub const TRUSTED: str = "$$.AXIsProcessTrusted()"
+pub const PROMPT: str = "AXIsProcessTrustedWithOptions"
+pub const MONITORS: str = "NSScreen"
+pub const WINDOWS: str = "every process whose background only is false"
+pub const LOCATION: str = "CLLocationManager"
+pub const TRASH: str = "trashItemAtURL"
+pub const MOVE: str = "set restoreResults to {}"
+
+pub fn say(when: str, out: str) needs { Mac } { Mac.answer(Answer { when: when.clone(), out: out.clone() }) }
+
+pub fn refuse(when: str, err: str) needs { Mac } { Mac.answer(Answer { when: when.clone(), code: 1, err: err.clone() }) }
+
+pub fn setup() -> anchor.host.Setup { anchor.host.Setup { home: "/" } }
+
+/// A Mac whose user allowed Anchor to control some apps but not all.
+pub layer SomeApps: anchor.ax.Ax {
+    fn all_apps() -> i32 { 0 }
+    fn owners(_app: [u8], mut _pids: [i32]) -> i32 { 0 }
+    fn open(_pid: i32, mut _count: i32) -> u64 { 0 }
+    fn read(_app: u64, _index: i32, mut _window: anchor.ax.Seen, mut _title: [u8]) -> i32 { -1 }
+    fn set(_app: u64, _index: i32, _what: i32, _first: f64, _second: f64) -> i32 { -1 }
+    fn can_resize(_app: u64, _index: i32) -> i32 { 0 }
+    fn close(_app: u64) {}
+}
+
+/// Accessibility without any windows.
+pub layer NoWindows: anchor.ax.Ax {
+    fn all_apps() -> i32 { 1 }
+    fn owners(_app: [u8], mut _pids: [i32]) -> i32 { 0 }
+    fn open(_pid: i32, mut count: i32) -> u64 {
+        count = 0
+        0
+    }
+    fn read(_app: u64, _index: i32, mut _window: anchor.ax.Seen, mut _title: [u8]) -> i32 { -1 }
+    fn set(_app: u64, _index: i32, _what: i32, _first: f64, _second: f64) -> i32 { -1 }
+    fn can_resize(_app: u64, _index: i32) -> i32 { 0 }
+    fn close(_app: u64) {}
+}
+
+pub bundle Fakes = { FakeMac, NoWindows, std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Fixed, std.sys.Stdio.Capture }
+
+pub fn laptop() -> anchor.model.Monitor {
+    anchor.model.Monitor { id: "1", name: "Laptop", x: 0.0, y: 0.0, width: 1440.0, height: 900.0, scale_factor: 2.0, is_primary: true }
+}
+
+pub fn window(app: str, title: str, x: f64, y: f64, width: f64, height: f64) -> anchor.model.Window {
+    anchor.model.Window {
+        id: "7-$title", app_name: app.clone(), title: title.clone(), monitor_id: "1"
+        x, y, width, height, is_visible: true, is_minimized: false, is_maximized: false
+    }
+}
+
+/// `w` as a line of the windows script.
+pub fn line(w: anchor.model.Window) -> str {
+    let (x, y) = (anchor.text.num(w.x), anchor.text.num(w.y))
+    "\"${w.app_name}\", 7, \"${w.title}\", $x, $y, ${anchor.text.num(w.width)}, ${anchor.text.num(w.height)}, ${w.is_minimized}, ${w.is_visible}, ${w.is_maximized}, "
+}
+
+/// A Mac with the permission, these displays and these windows.
+pub fn desk(monitors: [anchor.model.Monitor], windows: [anchor.model.Window]) needs { Mac } {
+    say(TRUSTED, "true\n")
+    say(MONITORS, anchor.json.of_monitors(monitors))
+    say(WINDOWS, std.text.join([line(w) for w in windows], "\n"))
+    say(LOCATION, "null\n")
+}
+
+/// The restore scripts that ran, in order.
+pub fn moves() -> Vec<str> needs { Mac } { [line.clone() for line in Mac.ran() if line.contains(MOVE)] }
+
+/// The lines of the restore log.
+pub fn log() -> Vec<std.json.Value> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let out: Vec<std.json.Value> = []
+    for line in std.sys.Fs.read_text("/.anchor/logs/restore.jsonl")?.split("\n") {
+        if !line.is_empty() { out.push(std.json.Value.parse(line)?) }
+    }
+    out
+}
+
+/// The logged events called `name`, as JSON text.
+pub fn logged(name: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    [e.encode() for e in log()? if (e.get_view("event") ?? e).as_str() == .Some(name.clone())]
+}
+
+pub fn problem<T>(r: Result<T, anchor.Problem>) -> str {
+    match r {
+        .Ok(_) => "(it worked)"
+        .Err(e) => e.message.clone()
+    }
+}

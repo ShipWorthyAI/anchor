@@ -1,0 +1,65 @@
+/// The permission to control other apps, without which their windows can't be read or moved. macOS's
+/// APIs call it Accessibility. System Settings did too, until macOS 27.
+namespace anchor.permissions
+
+/// Where System Settings has it since macOS 27.3. From 27.0 on it was Device Control and Data Access.
+pub const PAGE: str = "Privacy & Security > System & App Protection Override"
+
+/// What the user has to do about it in the app.
+pub const FIX: str = "Allow Anchor to control all apps in System Settings > $PAGE"
+
+/// Whether an error is macOS refusing access, rather than something else going wrong.
+pub fn refused(message: str) -> bool { message.contains("assistive access") || message.contains("not allowed") }
+
+priv fn ask(script: str) -> bool needs { std.sys.Process } fails { anchor.Problem } {
+    let out = anchor.host.run(anchor.host.osascript(.JavaScript, script, []))
+    let said = anchor.host.answer(out) catch { anchor.Problem { message } => {
+        if refused(message) { return false }
+        fail anchor.Problem { message }
+    } }
+    said == "true"
+}
+
+/// Whether this app may read and move the windows of every app. Since macOS 27.3, users can allow
+/// that for some apps only. Anchor would then take the windows of the others for closed ones and
+/// leave them out without a word, so that isn't enough.
+pub fn granted() -> bool needs { anchor.ax.Ax, std.sys.Process } fails { anchor.Problem } {
+    ask(anchor.script.TRUSTED)? && anchor.ax.Ax.all_apps() != 0
+}
+
+/// Has macOS ask the user, if this app doesn't have the permission.
+pub fn prompt() -> bool needs { std.sys.Process } fails { anchor.Problem } { ask(anchor.script.PROMPT)? }
+
+/// Opens the permission's page in System Settings, or System Settings if that fails.
+pub fn open_settings() needs { std.sys.Process } fails { anchor.Problem } {
+    let tries: [Vec<str>; 2] = [
+        // `open` succeeds for pages that don't exist too. This one works on macOS 27.3, where the
+        // page has another name.
+        ["x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"]
+        ["-a", "System Settings"]
+    ]
+    let last: str = ""
+    for args in tries {
+        let cmd = std.sys.command("open")
+        for a in args { std.sys.arg(mut cmd, a) }
+        let out = anchor.host.run(cmd)
+        if anchor.host.ok(out) { return }
+        last = anchor.host.why(out)
+    }
+    fail anchor.Problem { message: move last }
+}
+
+/// How to grant the permission to `app`.
+pub fn instructions(app: str) -> str {
+    r#"Anchor needs permission to control other apps to manage window positions.
+
+To grant it:
+1. Open System Settings > @page@
+   (before macOS 27.3: Privacy & Security > Device Control and Data Access)
+2. If "@app@" isn't in the list, click the "+" button and select it in Applications
+3. Allow "@app@" to control all apps, not only some
+4. You may need to restart @app@ afterwards
+
+For VS Code integrated terminal users:
+- You may need to allow "Visual Studio Code" or "Code Helper""#.replace("@page@", PAGE).replace("@app@", app)
+}

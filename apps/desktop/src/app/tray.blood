@@ -1,0 +1,49 @@
+/// The menu behind the menu bar icon. The native side shows it and sends back the `id` of the item
+/// the user picked.
+namespace anchor.desktop.tray
+
+pub const SAVE: str = "save"
+pub const SETTINGS: str = "settings"
+pub const QUIT: str = "quit"
+/// An anchor's item is this and the anchor's name.
+pub const RESTORE: str = "restore:"
+
+/// How many anchors the menu lists before `View more`.
+priv const SHOWN: u64 = 3
+
+@derive(std.Json, Eq)
+pub struct Item {
+    pub title: str
+    /// Empty for an item that does nothing by itself.
+    pub id: str = ""
+    pub enabled: bool = true
+    pub separator: bool = false
+    pub items: Vec<Item> = []
+}
+
+priv fn separator() -> Item { Item { title: "", separator: true } }
+
+/// The menu for `anchors`, the names of those that match the connected monitors.
+pub fn menu(anchors: [str]) -> Vec<Item> {
+    let items: Vec<Item> = []
+    let more: Vec<Item> = []
+    if anchors.len() > 0 { items.push(Item { title: "Anchors", enabled: false }) }
+    for i in 0..anchors.len() {
+        let name = anchors[i].clone()
+        let item = Item { title: name.clone(), id: "$RESTORE$name" }
+        if i < SHOWN { items.push(move item) } else { more.push(move item) }
+    }
+    if more.len() > 0 { items.push(Item { title: "View more", items: move more }) }
+    if anchors.len() > 0 { items.push(separator()) }
+    items.push(Item { title: "Save...", id: SAVE.clone() })
+    items.push(Item { title: "Settings", id: SETTINGS.clone() })
+    items.push(separator())
+    items.push(Item { title: "Quit", id: QUIT.clone() })
+    items
+}
+
+/// The anchor `id` restores, if it's an anchor's item.
+pub fn anchor_of(id: str) -> Option<str> {
+    if !id.starts_with(RESTORE) { return .None }
+    .Some(id[RESTORE.len()..id.len()].clone())
+}

@@ -1,0 +1,102 @@
+namespace anchor.host.tests
+
+test "the version is the package's" {
+    provide { std.sys.SystemFs } {
+        // Tests run in the package's folder or in the workspace's.
+        let path = "packages/core/package.blood"
+        let text = std.sys.Fs.read_text(if std.sys.Fs.exists(path)? { path } else { "package.blood" })?
+        assert text.contains("version: \"${anchor.VERSION}\"")
+    }
+}
+
+test "the permission comes from the process itself" {
+    provide { anchor.fakes.Fakes } {
+        anchor.fakes.say(anchor.fakes.TRUSTED, "true\n")
+        assert anchor.permissions.granted()?
+        anchor.fakes.say(anchor.fakes.TRUSTED, "false\n")
+        assert !anchor.permissions.granted()?
+        for refusal in ["osascript is not allowed assistive access", "Operation not allowed"] {
+            anchor.fakes.refuse(anchor.fakes.TRUSTED, refusal)
+            assert !anchor.permissions.granted()?
+        }
+        anchor.fakes.refuse(anchor.fakes.TRUSTED, "Some other error")
+        assert anchor.fakes.problem(try anchor.permissions.granted()) == "AppleScript execution failed: Some other error"
+        anchor.fakes.say(anchor.fakes.PROMPT, "true")
+        assert anchor.permissions.prompt()?
+    }
+}
+
+test "System Settings opens at the closest page there is" {
+    provide { anchor.fakes.Fakes } {
+        assert anchor.fakes.problem(try anchor.permissions.open_settings()) == "no answer for this command"
+        assert anchor.fakes.Mac.ran().len() == 2
+        anchor.fakes.say("com.apple.preference.security?Privacy_Accessibility", "")
+        anchor.permissions.open_settings()?
+        assert anchor.fakes.Mac.ran().len() == 3
+    }
+}
+
+test "terminals go by the name in System Settings" {
+    provide { std.sys.Env.Test } {
+        assert anchor.host.terminal() == "Terminal"
+        for (program, name) in [("iTerm.app", "iTerm"), ("Apple_Terminal", "Terminal"), ("vscode", "Visual Studio Code"), ("CustomTerminal", "CustomTerminal")] {
+            std.sys.Env.Test.set("TERM_PROGRAM", program)
+            assert anchor.host.terminal() == name
+        }
+        let how = anchor.permissions.instructions("Visual Studio Code")
+        assert how.contains("Allow \"Visual Studio Code\" to control all apps") && !how.contains("@")
+        assert how.contains("System Settings > Privacy & Security > System & App Protection Override\n")
+    }
+}
+
+test "the environment can turn the log off or up" {
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/Users/me")
+        assert anchor.host.setup("Anchor") == anchor.host.Setup { home: "/Users/me", app: "Anchor", log: true, trace: false }
+        std.sys.Env.Test.set("ANCHOR_DISABLE_RESTORE_LOG", "true")
+        std.sys.Env.Test.set("ANCHOR_DEBUG_RESTORE", "1")
+        assert anchor.host.setup("Anchor") == anchor.host.Setup { home: "/Users/me", app: "Anchor", log: false, trace: true }
+    }
+}
+
+test "scripts and arguments reach osascript as they are" {
+    let cmd = anchor.host.osascript(.JavaScript, "a \"b\"", ["$$(rm)", "it's"])
+    assert cmd.program == "osascript"
+    assert cmd.args == ["-l", "JavaScript", "-e", "a \"b\"", "$$(rm)", "it's"]
+}
+
+test "programs run at the same time, and one that can't start fails alone" {
+    provide { std.sys.Clock.Live, std.sys.SystemProcess } {
+        let wait = std.sys.command("sleep")
+        std.sys.arg(mut wait, "1")
+        let start = std.sys.Clock.now()
+        let out = anchor.host.run_all([wait.clone(), std.sys.command("no-such-program-here"), wait.clone(), wait])
+        assert out.len() == 4
+        assert anchor.host.ok(out[0]) && anchor.host.ok(out[2]) && anchor.host.ok(out[3])
+        assert !anchor.host.ok(out[1]) && !anchor.host.why(out[1]).is_empty()
+        assert (std.sys.Clock.now() - start) < 2_500_000_000
+    }
+}
+
+test "the place has a limit of its own" {
+    provide { anchor.fakes.Fakes } {
+        let good = "{\"latitude\":52.5,\"longitude\":13.4,\"accuracy\":35,\"timestamp\":1700000000000}"
+        anchor.fakes.say(anchor.fakes.LOCATION, good)
+        assert anchor.location.current() == .Some(anchor.model.Location { latitude: 52.5, longitude: 13.4, accuracy: 35.0, timestamp: 1_700_000_000_000 })
+        for bad in ["null", "", "{}", "{\"latitude\":91,\"longitude\":0,\"accuracy\":1,\"timestamp\":1}", "{\"latitude\":0,\"longitude\":181,\"accuracy\":1,\"timestamp\":1}", "{\"latitude\":0,\"longitude\":0,\"accuracy\":-1,\"timestamp\":1}"] {
+            anchor.fakes.say(anchor.fakes.LOCATION, bad)
+            assert anchor.location.current() is .None
+        }
+        anchor.fakes.refuse(anchor.fakes.LOCATION, "denied")
+        assert anchor.location.current() is .None
+    }
+}
+
+test "dates are written the American way where the system can't write them" {
+    // 2026-01-31T13:05:09Z
+    let ms: i64 = 1_769_864_709_000
+    assert anchor.time.american(ms, anchor.dates.BOTH) == "1/31/2026, 1:05:09 PM"
+    assert anchor.time.american(ms, anchor.dates.DATE) == "1/31/2026"
+    assert anchor.time.american(ms - 13 * 3_600_000, anchor.dates.TIME) == "12:05:09 AM"
+    assert anchor.time.american(ms - 3_600_000, anchor.dates.TIME) == "12:05:09 PM"
+}

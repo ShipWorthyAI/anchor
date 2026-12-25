@@ -1,0 +1,344 @@
+/// Checks the core against what the TypeScript version of Anchor (0.2.2) answered for the same
+/// inputs. `fixtures/README.md` says how the files were made.
+namespace anchor.fixtures
+
+/// The cases of one fixture file, wherever the tests are run from.
+fn cases(name: str) -> std.json.Value needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let path = "packages/core/fixtures/$name.json"
+    let text = if std.sys.Fs.exists(path)? { std.sys.Fs.read_text(path)? } else { std.sys.Fs.read_text("fixtures/$name.json")? }
+    std.json.Value.parse(text)?
+}
+
+fn at(v: std.json.Value, key: str) -> view std.json.Value from v { v.get_view(key) ?? v }
+
+fn s(v: std.json.Value, key: str) -> str { at(v, key).as_str() ?? "<no $key>" }
+
+fn n(v: std.json.Value, key: str) -> f64 { at(v, key).as_f64() ?? std.f64.NAN }
+
+fn missing(v: std.json.Value, key: str) -> bool {
+    match v.get_view(key) {
+        .Some(x) => x.is_null()
+        .None => true
+    }
+}
+
+fn index(v: std.json.Value, key: str) -> Option<u64> {
+    match at(v, key).as_i64() {
+        .Some(i) if i >= 0 => .Some(i.to_u64())
+        _ => .None
+    }
+}
+
+fn items(v: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    for i in 0..v.len() { if v.at_view(i) is .Some(x) { out.push(x.to_owned()) } }
+    out
+}
+
+fn windows(v: std.json.Value, key: str) -> Vec<anchor.model.Window> fails { anchor.Problem } {
+    let out: Vec<anchor.model.Window> = []
+    for w in items(at(v, key)) { out.push(anchor.json.window(w, "")?) }
+    out
+}
+
+fn monitors(v: std.json.Value, key: str) -> Vec<anchor.model.Monitor> fails { anchor.Problem } {
+    let out: Vec<anchor.model.Monitor> = []
+    for m in items(at(v, key)) { out.push(anchor.json.monitor(m, "")?) }
+    out
+}
+
+fn bounds(v: std.json.Value) -> anchor.model.Bounds {
+    anchor.model.Bounds { x: n(v, "x"), y: n(v, "y"), width: n(v, "width"), height: n(v, "height") }
+}
+
+fn moves(v: std.json.Value, key: str) -> Vec<anchor.windows.Move> fails { anchor.Problem } {
+    let out: Vec<anchor.windows.Move> = []
+    for m in items(at(v, key)) {
+        out.push(anchor.windows.Move {
+            window: anchor.json.window(at(m, "currentWindow"), "")?
+            target: anchor.json.window(at(m, "targetPosition"), "")?
+            monitor: anchor.json.monitor(at(m, "monitor"), "")?
+        })
+    }
+    out
+}
+
+/// The part of a long text around byte `i`.
+fn near(text: str, i: u64) -> str {
+    let from = text.floor_char_boundary(if i > 60 { i - 60 } else { 0 })
+    text[from..text.floor_char_boundary(std.num.min(i + 60, text.len()))].clone()
+}
+
+fn same<T: Eq + Show>(label: str, got: T, want: T) needs { std.test.Asserts } {
+    if got == want { return }
+    let (a, b) = ("$got", "$want")
+    let i: u64 = 0
+    while i < a.len() && i < b.len() && a.byte(i) == b.byte(i) { i += 1 }
+    std.test.fail_msg("$label, at byte $i\n     got: ${near(a, i)}\n    want: ${near(b, i)}")
+}
+
+/// `v` as compact JSON with keys in order, so that two logs compare whatever order they were written in.
+fn canonical(v: std.json.Value) -> str {
+    if v.is_array() { return anchor.json.list([canonical(x) for x in items(v)]) }
+    if v.as_f64() is .Some(x) { return anchor.text.num(x) }
+    if !v.is_object() { return v.encode() }
+    let out: Vec<str> = []
+    if v is .Object { keys, values } {
+        for i in 0..keys.len() { out.push("${anchor.json.quote(keys[i])}:${canonical(values[i])}") }
+    }
+    out.sort()
+    "{${std.text.join(out, ",")}}"
+}
+
+test "names: trim, slug, escaping and validity" {
+    provide { std.sys.SystemFs } {
+        for c in items(cases("names")?) {
+            let name = s(c, "name")
+            same("trim of '$name'", anchor.text.trim(name), s(c, "trimmed"))
+            same("slug of '$name'", anchor.text.slugify(name), s(c, "slug"))
+            same("escape of '$name'", anchor.text.escape_applescript(name), s(c, "escaped"))
+            same("validity of '$name'", anchor.text.has_letter_or_digit(name), at(c, "valid").as_bool() ?? false)
+        }
+    }
+}
+
+test "numbers: as JSON and with four decimals" {
+    provide { std.sys.SystemFs } {
+        for c in items(cases("numbers")?) {
+            same("number", anchor.text.num(n(c, "n")), s(c, "text"))
+            if !missing(c, "fixed") { same("fixed", anchor.text.fixed4(n(c, "n")), s(c, "fixed")) }
+        }
+    }
+}
+
+test "dates: every ISO form, out-of-range values and numbers" {
+    provide { std.sys.SystemFs, std.sys.Clock.Fixed } {
+        for c in items(cases("dates")?) {
+            let input = at(c, "input")
+            let ms = if input.as_str() is .Some(text) { anchor.time.parse(text) } else if input.as_f64() is .Some(x) { anchor.time.from_number(x) } else { continue }
+            same("date ${input.encode()}", ms, at(c, "ms").as_i64())
+            if ms is .Some(t) { same("iso", anchor.time.iso(t), s(c, "iso")) }
+        }
+    }
+}
+
+test "sort order of names" {
+    provide { std.sys.SystemFs } {
+        let c = items(cases("sorted")?)[0].clone()
+        let names = [x.as_str() ?? "" for x in items(at(c, "names"))]
+        names.sort_by { (a: str, b: str) -> Ordering => anchor.text.compare(a, b) }
+        let want = [x.as_str() ?? "" for x in items(at(c, "sorted"))]
+        for i in 0..want.len() { same("place $i", names[i], want[i]) }
+    }
+}
+
+test "anchor files: what loads, what doesn't, and what is written back" {
+    provide { std.sys.SystemFs, std.sys.Clock.Fixed } {
+        for c in items(cases("files")?) {
+            let file = std.bytes.of_str(s(c, "file"))
+            let listed = try anchor.json.decode(file)
+            if missing(c, "listed") {
+                same("skips ${s(c, "file")}", listed.is_err(), true)
+            } else {
+                let a = listed?
+                let want = at(c, "listed")
+                same("file", anchor.json.encode(a), s(want, "json"))
+                same("id", anchor.text.slugify(a.name), s(want, "id"))
+                same("name", a.name, s(want, "name"))
+                same("monitors hash", anchor.monitors.hash(a.monitors), s(want, "monitorsHash"))
+            }
+            let loaded = try anchor.json.load(file)
+            if missing(c, "loaded") {
+                same("doesn't load ${s(c, "file")}", loaded.is_err(), true)
+            } else {
+                let a = loaded?
+                if a.timestamp == 0 && a.name.starts_with("19700101T") { a.name = "AUTO" }
+                same("loaded", anchor.json.encode(a), s(c, "loaded"))
+            }
+        }
+    }
+}
+
+test "displays: matching, hashes, coordinates and window placement" {
+    provide { std.sys.SystemFs } {
+        for c in items(cases("monitors")?) {
+            let saved = monitors(c, "saved")?
+            let current = monitors(c, "current")?
+            same("matches", anchor.monitors.matches(saved, current), at(c, "matches").as_bool() ?? false)
+            same("hash", anchor.monitors.hash(saved), s(c, "hash"))
+            if at(c, "same").as_bool() is .Some(one) {
+                same("same display", anchor.monitors.same_display(saved[0], current[0]), one)
+            }
+            let space = anchor.monitors.to_window_coordinates(saved)
+            same("window coordinates", anchor.json.of_monitors(space), anchor.json.of_monitors(monitors(c, "windowSpace")?))
+            for b in items(at(c, "bounds")) {
+                assert anchor.monitors.at_bounds(bounds(b), space) == index(b, "on")
+                assert anchor.monitors.at_point(n(b, "x"), n(b, "y"), space) == index(b, "at")
+                assert anchor.monitors.clamp(bounds(b), space[0]) == bounds(at(b, "clamped"))
+            }
+        }
+    }
+}
+
+test "window hashes" {
+    provide { std.sys.SystemFs } {
+        for c in items(cases("window-hashes")?) {
+            same("hash", anchor.windows.hash(anchor.json.window(at(c, "window"), "")?), s(c, "hash"))
+        }
+    }
+}
+
+test "saving over an anchor merges the layouts" {
+    provide { std.sys.SystemFs } {
+        for c in items(cases("merges")?) {
+            let merged = anchor.layout.merge(layout(at(c, "saved"))?, layout(at(c, "current"))?)
+            let want = layout(at(c, "merged"))?
+            same("monitors", anchor.json.of_monitors(merged.monitors), anchor.json.of_monitors(want.monitors))
+            same("windows", anchor.json.of_windows(merged.windows), anchor.json.of_windows(want.windows))
+        }
+    }
+}
+
+fn layout(v: std.json.Value) -> anchor.model.Layout fails { anchor.Problem } {
+    anchor.model.Layout { monitors: monitors(v, "monitors")?, windows: windows(v, "windows")? }
+}
+
+test "window script output" {
+    provide { std.sys.SystemFs } {
+        for c in items(cases("captures")?) {
+            let raw = s(c, "raw")
+            let lines = items(at(c, "csv"))
+            let texts = raw.split("\n")
+            for i in 0..lines.len() {
+                let want = [x.as_str() ?? "" for x in items(lines[i])]
+                assert anchor.windows.fields(texts[i]) == want
+            }
+            let got = anchor.windows.census(raw)
+            let want = at(c, "census")
+            same("windows", anchor.json.of_windows(got.windows), anchor.json.of_windows(windows(want, "windows")?))
+            assert got.unregistered == [x.as_str() ?? "" for x in items(at(want, "unregisteredAppNames"))]
+        }
+    }
+}
+
+test "restore plans, their log entries and their scripts" {
+    provide { std.sys.SystemFs } {
+        for c in items(cases("restores")?) {
+            let current = monitors(c, "currentMonitors")?
+            let mapped = anchor.windows.remap(windows(c, "saved")?, monitors(c, "savedMonitors")?, current)
+            same("moved with displays", anchor.json.of_windows(mapped), anchor.json.of_windows(windows(c, "mapped")?))
+            let plan = anchor.windows.plan(windows(c, "current")?, mapped, current)?
+            assert plan.unlisted == moves(c, "unlisted")?
+            assert plan.listed == moves(c, "listed")?
+            let events = items(at(c, "events"))
+            same("events", plan.events.len(), events.len())
+            for i in 0..events.len() {
+                same("event", plan.events[i].name, s(events[i], "event"))
+                let details = std.json.Value.parse(plan.events[i].details.clone().finish())?
+                same("details", canonical(details), canonical(at(events[i], "details")))
+            }
+        }
+    }
+}
+
+test "choosing the open window that was selected" {
+    provide { std.sys.SystemFs } {
+        for c in items(cases("selections")?) {
+            let snapshot = anchor.json.window(at(c, "snapshot"), "")?
+            let found = try anchor.windows.select(windows(c, "windows")?, snapshot)
+            match found {
+                .Ok(i) => assert index(c, "index") == .Some(i)
+                .Err(e) => same("error", e.message, s(c, "error"))
+            }
+        }
+    }
+}
+
+fn steps(all: [anchor.windows.Move]) -> Vec<anchor.script.Step> {
+    [anchor.script.Step { sequence: i + 1, move_: all[i].clone() } for i in 0..all.len()]
+}
+
+test "scripts are the ones that shipped, to the letter" {
+    provide { std.sys.SystemFs } {
+        for c in items(cases("scripts")?) {
+            let got = match s(c, "name") {
+                "capture" => anchor.script.WINDOWS.clone()
+                "location" => anchor.script.LOCATION.clone()
+                "monitors" => anchor.script.MONITORS.clone()
+                _ => {
+                    let all = moves(c, "operations")?
+                    anchor.script.move_app(all[0].window.app_name, steps(all))
+                }
+            }
+            same(s(c, "name"), got, s(c, "text"))
+        }
+        for c in items(cases("restores")?) {
+            let all = steps(moves(c, "unlisted")?)
+            for m in moves(c, "listed")? { all.push(anchor.script.Step { sequence: all.len() + 1, move_: m.clone() }) }
+            for script in items(at(c, "scripts")) {
+                let app = s(script, "app")
+                let own = [step.clone() for step in all if step.move_.window.app_name == app]
+                same("script for $app", anchor.hash.hex(anchor.script.move_app(app, own)), s(script, "hash"))
+            }
+        }
+    }
+}
+
+test "restore script output: what moved, what didn't, and what the log says" {
+    provide { std.sys.SystemFs } {
+        for c in items(cases("results")?) {
+            let report = anchor.restore.check(s(c, "output"), steps(moves(c, "operations")?))
+            let answer = at(c, "answer")
+            if missing(answer, "error") {
+                same("failure", report.failure, "")
+                same("adjusted", anchor.json.of_windows(report.adjusted), anchor.json.of_windows(windows(answer, "ok")?))
+            } else {
+                same("failure", report.failure, s(answer, "error"))
+            }
+            let events = items(at(c, "events"))
+            same("events", report.events.len(), events.len())
+            for i in 0..events.len() {
+                same("event", report.events[i].name, s(events[i], "event"))
+                let got = std.json.Value.parse(report.events[i].details.clone().finish())?
+                for key in ["sequence", "appName", "title", "before", "target", "effectiveTarget", "error"] {
+                    same(key, missing(got, key), missing(events[i], key))
+                    if !missing(got, key) { same(key, canonical(at(got, key)), canonical(at(events[i], key))) }
+                }
+                // JavaScript logged bounds it couldn't read as nulls. They're left out now.
+                if !missing(got, "actual") { same("actual", canonical(at(got, "actual")), canonical(at(events[i], "actual"))) }
+            }
+        }
+    }
+}
+
+test "lists of anchors, displays, apps and windows" {
+    let c = provide { std.sys.SystemFs } { items(cases("overview")?)[0].clone() }
+    provide { anchor.fakes.Fakes } {
+        anchor.fakes.say(anchor.fakes.MONITORS, at(c, "screens").encode())
+        let setup = anchor.fakes.setup()
+        for a in items(at(c, "anchors")) { anchor.store.save(setup.home, anchor.json.load(std.bytes.of_str(a.encode()))?)? }
+        for (key, only) in [("list", false), ("matching", true)] {
+            let want = items(at(at(c, key), "ok"))
+            let got = anchor.anchors.summaries(setup, only)?
+            same(key, got.len(), want.len())
+            for i in 0..want.len() {
+                same("$key $i", got[i].name, s(want[i], "name"))
+                same("$key current", got[i].is_current, at(want[i], "isCurrent").as_bool() ?? false)
+                same("$key time", anchor.time.iso(got[i].timestamp), s(want[i], "timestamp"))
+                same("$key place", got[i].location is .Some(_), !missing(want[i], "location"))
+                same("$key monitors", got[i].monitors_count.to_f64(), n(want[i], "monitorsCount"))
+                same("$key apps", got[i].apps_count.to_f64(), n(want[i], "appsCount"))
+                same("$key windows", got[i].windows_count.to_f64(), n(want[i], "windowsCount"))
+            }
+        }
+        let shown = items(at(at(c, "monitors"), "ok"))
+        let monitors = anchor.anchors.monitors(setup)?
+        same("displays", monitors.len(), shown.len())
+        for i in 0..shown.len() {
+            same("display $i", anchor.json.of_monitor(monitors[i].monitor), anchor.json.of_monitor(anchor.json.monitor(shown[i], "")?))
+            assert monitors[i].anchors == [x.as_str() ?? "" for x in items(at(shown[i], "anchorNames"))]
+        }
+        assert anchor.anchors.apps(setup)? == [s(x, "name") for x in items(at(at(c, "apps"), "ok"))]
+        same("windows", anchor.json.of_windows(anchor.anchors.windows(setup)?), anchor.json.of_windows(windows(at(c, "windows"), "ok")?))
+    }
+}

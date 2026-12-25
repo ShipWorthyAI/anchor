@@ -8,17 +8,13 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
-env:
-  TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-  TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
-
 permissions:
   contents: read # for checkout
 
 jobs:
   test:
     name: Test
-    runs-on: macos-latest
+    runs-on: xcode-27 # macOS 27
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -27,17 +23,54 @@ jobs:
       - name: Setup
         uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
 
-      - name: Install
-        run: bun install --frozen-lockfile
+      - name: Fetch packages
+        run: blood pkg fetch
 
       - name: Check
         run: mise run check
 
       - name: Test
-        run: bun run test
+        run: mise run test
 
-      - name: Build packages
-        run: bun run build --filter="@shipworthy/*"
+  # Apart from the unit tests, so that a failure there doesn't hide whether the app works.
+  macos-app:
+    name: Build and test macOS app
+    runs-on: xcode-27 # macOS 27
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
-      - name: Build desktop frontend and backend
-        run: bun run --cwd apps/desktop build.frontend && bun run --cwd apps/desktop build.backend
+      - name: Setup
+        uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
+
+      - name: Fetch packages
+        run: blood pkg fetch
+
+      - name: Build unsigned app, DMG and command
+        run: mise run build
+
+      - name: Run the app and the command
+        run: mise run check-desktop
+
+      - name: Draw the app's screens
+        if: ${{ !cancelled() }}
+        run: mise run preview-desktop
+
+      - name: Upload unsigned DMG
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: anchor-unsigned-dmg
+          path: target/release/bundle/dmg/*.dmg
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: anchor-screenshots
+          path: target/previews/*.png
+          if-no-files-found: ignore
+          retention-days: 14
