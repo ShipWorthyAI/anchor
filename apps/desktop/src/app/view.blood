@@ -20,8 +20,8 @@ pub fn draw(s: anchor.desktop.state.State, mut v: ui.View<anchor.desktop.state.M
         if !s.menu.is_empty() { shield(mut v, "shield", .ToggleMenu { key: s.menu.clone() }) }
         v.row("app", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: TITLE_BAR, right: 0.0, bottom: 0.0 } }) { mut v =>
             sidebar(mut v, s, p)
-            // The heading is level with the sidebar's.
-            v.scroll("content", ui.Box { h: .Fill, gap: 24.0, pad: ui.Insets { left: 24.0, top: 12.0, right: 24.0, bottom: 24.0 } }) { mut v =>
+            // The heading is level with the first row of the sidebar.
+            v.scroll("content", ui.Box { h: .Fill, gap: 24.0, pad: ui.Insets { left: 24.0, top: 10.0, right: 24.0, bottom: 24.0 } }) { mut v =>
                 match s.section {
                     .Anchors => anchors(mut v, s, p)
                     .Monitors => monitors(mut v, s, p)
@@ -58,7 +58,6 @@ priv fn shield(mut v: ui.View<anchor.desktop.state.Msg>, key: str, move close: a
 priv fn sidebar(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, p: anchor.desktop.look.Palette) {
     v.col("sidebar", ui.Box { w: .Fixed { pt: SIDEBAR - 1.0 }, h: .Fill }) { mut v =>
         v.scroll("items", ui.Box { h: .Fill, gap: 4.0, pad: ui.Insets.all(8.0) }) { mut v =>
-            v.row("title", ui.Box { pad: ui.Insets.all(8.0) }) { mut v => anchor.desktop.look.words(mut v, "text", "Settings", 18.0, ui.FACE_SEMIBOLD, p.text) }
             place(mut v, "anchors", "Anchors", .Some(.Anchor), s.section == .Anchors, p, .Go { section: .Anchors })
             place(mut v, "monitors", "Monitors", .Some(.Monitor), s.section == .Monitors, p, .Go { section: .Monitors })
             place(mut v, "windows", "Windows", .Some(.AppWindow), s.section == .Windows && s.app.is_empty(), p, .Go { section: .Windows })

@@ -181,6 +181,15 @@ test "the window's own buttons lie on the sidebar's color, over nothing to click
     }
 }
 
+test "the sidebar starts with its first row, level with the page's heading" {
+    let b = open("list")
+    assert !b.says("Settings")
+    let .Some(row) = b.w.rect_of(at("app/sidebar/items/anchors")) else { return std.test.fail_msg("no row") }
+    let .Some(title) = b.w.rect_of(at("app/content/heading/title")) else { return std.test.fail_msg("no heading") }
+    assert row.y == 36.0
+    assert std.f32.abs((row.y + row.h / 2.0) - (title.y + title.h / 2.0)) <= 1.5
+}
+
 const ABOUT: str = "app/sidebar/about"
 
 test "the bottom of the sidebar opens this version's page and the list of versions" {
