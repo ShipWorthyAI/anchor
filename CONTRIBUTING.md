@@ -129,6 +129,8 @@ test "a slug has only letters, digits and dashes" {
 
 The version is `version` in `packages/core/package.blood`, and `VERSION` in `packages/core/src/anchor.blood` has to be the same. When a change on `main` raises it to a version that has no tag or release yet, the release workflow builds the CLI archive and the signed app, publishes a GitHub Release, and updates the Homebrew tap. Other changes on `main` release nothing.
 
+What's new goes into `.github/release-notes.md`, in words for people who use Anchor. The change that raises the version replaces what the last release said, and a test checks that the heading has the new version. The release shows it above the list of pull requests that GitHub generates.
+
 ## Pull Request Process
 
 1. **Fork & Clone** – Fork the repository and clone your fork locally.

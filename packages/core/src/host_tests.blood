@@ -9,6 +9,14 @@ test "the version is the package's" {
     }
 }
 
+test "the release notes are about this version" {
+    provide { std.sys.SystemFs } {
+        let path = ".github/release-notes.md"
+        let text = std.sys.Fs.read_text(if std.sys.Fs.exists(path)? { path } else { "../../$path" })?
+        assert text.starts_with("## What's new in ${anchor.VERSION}\n\n- ")
+    }
+}
+
 test "the permission comes from the process itself" {
     provide { anchor.fakes.Fakes } {
         anchor.fakes.say(anchor.fakes.TRUSTED, "true\n")

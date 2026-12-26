@@ -6,7 +6,7 @@ namespace anchor
 pub struct Problem { pub message: str }
 
 /// The version in `package.blood`, which a test compares.
-pub const VERSION: str = "0.3.0"
+pub const VERSION: str = "0.4.0"
 
 /// The page with every version and what changed in it. `/tag/v` and a version is that version's page.
 pub const RELEASES: str = "https://github.com/ShipWorthyAI/anchor/releases"

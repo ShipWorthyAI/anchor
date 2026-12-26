@@ -366,6 +366,7 @@ jobs:
           gh release create "$TAG" "${files[@]}" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Anchor ${TAG}" \
+            --notes "$(cat .github/release-notes.md)" \
             --generate-notes
 
   dispatch-homebrew-tap:
