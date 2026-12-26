@@ -30,6 +30,7 @@ test "every question gets its answer from the core" {
         assert anchor.desktop.work.run(setup, .Anchor { name: "office" }) is .Anchor { anchor: a } && a.name == "Office"
         assert anchor.desktop.work.run(setup, .Reveal { name: "Office" }) is .Done
         assert anchor.desktop.work.run(setup, .OpenMap { name: "Office" }) is .Done
+        assert anchor.desktop.work.run(setup, .OpenPage { url: anchor.RELEASES.clone() }) is .Done
         assert anchor.desktop.work.run(setup, .Archive { name: "Office" }) is .Done
         assert anchor.desktop.work.run(setup, .Anchor { name: "Gone" }) is .Failed { message } && message == "Anchor 'Gone' not found"
     }

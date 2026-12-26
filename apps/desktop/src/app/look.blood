@@ -364,3 +364,24 @@ pub fn alert<Msg>(mut v: ui.View<Msg>, key: str, title: str, message: str, p: Pa
         words(mut v, "message", message, 14.0, ui.FACE_REGULAR, ui.Color.over_srgb(p.card, p.danger, 0.9))
     }
 }
+
+/// Small text that opens a page in the browser. `about` tells screen readers what's there.
+pub fn link<Msg>(mut v: ui.View<Msg>, key: str, text: str, about: str, p: Palette, move msg: Msg) {
+    let w = ui.Sizing.Fixed { pt: v.measure_text(text, ui.Font.sized(12.0, ui.FACE_REGULAR)) + SLACK }
+    v.stack(key, ui.Box { w, h: .Fixed { pt: 20.0 } }) { mut v =>
+        let over = v.hover_within(v.scope_id())
+        let ink = if over { p.text } else { p.muted }
+        press(mut v, "press", "$text, $about", ui.Style { bg: .Some(ui.Color.clear()), radius: 4.0 }, false, move msg)
+        v.row("face", ui.Box { h: .Fill, align: .Center }) { mut v =>
+            v.decorative()
+            word(mut v, "text", text, 12.0, ui.FACE_REGULAR, ink)
+        }
+        if over {
+            v.col("line", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 2.0 } }) { mut v =>
+                let st = v.style(ui.Style { bg: .Some(ink) })
+                v.rect("under", ui.Box { h: .Fixed { pt: 1.0 }, style: st })
+                v.decorative()
+            }
+        }
+    }
+}

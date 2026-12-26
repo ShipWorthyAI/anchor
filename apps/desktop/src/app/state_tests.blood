@@ -55,6 +55,7 @@ pub fn word(ask: anchor.desktop.work.Ask) -> str {
         .Windows => "windows"
         .RequestPermission => "request permission"
         .OpenMap { name } => "map $name"
+        .OpenPage { url } => "page $url"
         .Reveal { name } => "reveal $name"
         .Restore { name, only } => if only is .Some(pair) { "restore ${pair.open.id} in $name" } else { "restore $name" }
         .Save { name } => "save $name"
@@ -359,4 +360,15 @@ test "a failed read keeps what was there, and only the newest answer counts" {
     assert s.anchors.data is .Some(found) && found.len() == 1
     answer(mut s, "anchors", rows(["Office"]))
     assert s.anchors.error == "" && s.anchors.data is .Some(found) && found[0].anchor.name == "Office"
+}
+
+test "a page that doesn't open says so, and one that does says nothing" {
+    let s = started()
+    let _ = on(mut s, .OpenPage { url: "https://example.com" })
+    answer(mut s, "page https://example.com", .Done)
+    assert toasts(s) == ""
+    s.effects.clear()
+    let _ = on(mut s, .OpenPage { url: "https://example.com" })
+    answer(mut s, "page https://example.com", failed(""))
+    assert toasts(s) == "Error: Unable to open the page"
 }

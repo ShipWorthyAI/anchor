@@ -13,6 +13,7 @@ pub enum Ask {
     Windows
     RequestPermission
     OpenMap { name: str }
+    OpenPage { url: str }
     Reveal { name: str }
     /// `only` is the one window to restore.
     Restore { name: str, only: Option<anchor.anchors.Pair> }
@@ -65,6 +66,10 @@ priv fn go(setup: anchor.host.Setup, ask: Ask) -> Answer needs { Needs } fails {
         .RequestPermission => .Permission { granted: anchor.anchors.request_permission()? }
         .OpenMap { name } => {
             anchor.anchors.open_map(setup, name)?
+            .Done
+        }
+        .OpenPage { url } => {
+            anchor.anchors.open_page(url)?
             .Done
         }
         .Reveal { name } => {

@@ -167,14 +167,40 @@ test "the menu lies under its button and inside the window" {
     assert panel.y == button.y + 36.0 && panel.x + panel.w == button.x + button.w && panel.h == 72.0
 }
 
-test "the window's own buttons have a strip to themselves" {
+test "the window's own buttons lie on the sidebar's color, over nothing to click" {
     let b = open("list")
-    let .Some(strip) = b.w.rect_of(at("titlebar")) else { return std.test.fail_msg("no strip") }
-    assert strip.y == 0.0 && strip.h == 28.0 && strip.w == 1100.0
+    // The window has a title for screen readers, but nothing draws it.
+    assert !b.shows("titlebar") && !b.says("|Anchor|")
+    let .Some(back) = b.w.rect_of(at("backdrop/sidebar")) else { return std.test.fail_msg("no backdrop") }
+    let .Some(edge) = b.w.rect_of(at("backdrop/edge")) else { return std.test.fail_msg("no edge") }
+    assert back.x == 0.0 && back.y == 0.0 && back.w == 255.0 && back.h == 1500.0
+    assert edge.x == 255.0 && edge.y == 0.0 && edge.h == 1500.0
     for path in ["app/sidebar", "app/content"] {
         let .Some(r) = b.w.rect_of(at(path)) else { return std.test.fail_msg(path) }
-        assert r.y >= strip.h
+        assert r.y == 28.0
     }
+}
+
+const ABOUT: str = "app/sidebar/about"
+
+test "the bottom of the sidebar opens this version's page and the list of versions" {
+    let b = open("list")
+    assert b.says("Anchor v${anchor.VERSION}|") && b.says("Releases")
+    b.click("$ABOUT/version/press")
+    b.click("$ABOUT/releases/press")
+    assert b.did() == "page https://github.com/ShipWorthyAI/anchor/releases/tag/v${anchor.VERSION}|page https://github.com/ShipWorthyAI/anchor/releases"
+}
+
+test "the links stay at the bottom when there are more apps than fit" {
+    let b = open("list")
+    b.s.apps.data = .Some(["App $i" for i in 0..100])
+    b.redraw()
+    let .Some(about) = b.w.rect_of(at(ABOUT)) else { return std.test.fail_msg("no links") }
+    let .Some(items) = b.w.rect_of(at("app/sidebar/items")) else { return std.test.fail_msg("no list") }
+    assert about.y + about.h == 1500.0 && items.y + items.h <= about.y
+    let .Some(version) = b.w.rect_of(at("$ABOUT/version")) else { return std.test.fail_msg("no version") }
+    let .Some(releases) = b.w.rect_of(at("$ABOUT/releases")) else { return std.test.fail_msg("no releases") }
+    assert version.x == 16.0 && version.x + version.w < releases.x && releases.x + releases.w == 239.0
 }
 
 test "text has room to spare in a button and a tooltip" {
