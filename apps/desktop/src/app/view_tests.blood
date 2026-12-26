@@ -235,6 +235,26 @@ test "when an anchor was saved stays on one line in every window" {
     }
 }
 
+test "titles and the save dialog follow the window's size" {
+    let long = "A page with a title that goes on for longer than the smallest window is wide"
+    let b = open("windows")
+    let rows = std.mem.replace(mut b.s.windows.data, .None) ?? []
+    for i in 0..rows.len() { rows[i].title = long.clone() }
+    b.s.windows.data = .Some(move rows)
+    b.redraw()
+    for (w, whole) in [(1400.0f32, true), (640.0, false), (1400.0, true)] {
+        b.send(.Resize { width: w, height: 600.0 })
+        assert b.says(long) == whole
+    }
+    let d = open("dialog")
+    for (w, h) in [(1100.0f32, 900.0f32), (640.0, 400.0), (1100.0, 900.0)] {
+        d.send(.Resize { width: w, height: h })
+        let panel = d.rect("dialog/middle/panel")
+        assert panel.w == (if w - 32.0 < 672.0 { w - 32.0 } else { 672.0 })
+        assert panel.h <= h * 0.9
+    }
+}
+
 test "the menu closes with Escape, with a click anywhere else, and with a choice" {
     let b = open("list")
     let more = "$LIST/Desk/body/header/actions/more"

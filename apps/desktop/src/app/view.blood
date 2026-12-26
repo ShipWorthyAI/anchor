@@ -140,7 +140,6 @@ priv fn anchors(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.stat
         if s.anchors.loading() { anchor.desktop.look.skeleton(mut v, "loading", .Fill, 160.0, p) }
         return
     }
-    // Unlike `v.vp()`, this draws the cards again when the window gets another size.
     let w = v.width() - SIDEBAR - 48.0
     if !s.open_anchor.is_empty() {
         for row in rows { if row.anchor.name == s.open_anchor { anchor_card(mut v, "anchor", s, row, true, w, p) } }
@@ -481,7 +480,7 @@ priv fn pair(mut v: ui.View<anchor.desktop.state.Msg>, label: str, value: str, p
 /// The quarter-width line and `count` boxes in place of a list that's loading.
 priv fn loading(mut v: ui.View<anchor.desktop.state.Msg>, count: u64, h: f32, p: anchor.desktop.look.Palette) {
     v.col("loading", ui.Box { gap: 16.0 }) { mut v =>
-        let quarter = (v.vp().w - SIDEBAR - 48.0) / 4.0
+        let quarter = (v.width() - SIDEBAR - 48.0) / 4.0
         anchor.desktop.look.skeleton(mut v, "line", .Fixed { pt: quarter }, 32.0, p)
         for i in 0..count { anchor.desktop.look.skeleton(mut v, "box $i", .Fill, h, p) }
     }
@@ -540,7 +539,7 @@ priv fn windows(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.stat
                 v.row("row", ui.Box { gap: 12.0 }) { mut v =>
                     anchor.desktop.look.icon(mut v, "icon", .AppWindow, 20.0, p.text, false)
                     v.col("about", ui.Box { gap: 4.0 }) { mut v =>
-                        let room = v.vp().w - SIDEBAR - 110.0
+                        let room = v.width() - SIDEBAR - 110.0
                         let title = anchor.desktop.look.fit(mut v, anchor.model.or(w.title, "Untitled Window"), 18.0, ui.FACE_SEMIBOLD, room)
                         anchor.desktop.look.words(mut v, "title", title, 18.0, ui.FACE_SEMIBOLD, p.text)
                         anchor.desktop.look.words(mut v, "app", w.app_name, 14.0, ui.FACE_REGULAR, p.muted)
@@ -567,11 +566,11 @@ priv fn dialog(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state
         v.rect("outside", ui.Box { h: .Fill })
         v.on_click(.DialogCancel)
         v.decorative()
-        let win = v.vp()
-        let w = if win.w - 32.0 < DIALOG_WIDTH { win.w - 32.0 } else { DIALOG_WIDTH }
+        let (win_w, win_h) = (v.width(), v.height())
+        let w = if win_w - 32.0 < DIALOG_WIDTH { win_w - 32.0 } else { DIALOG_WIDTH }
         v.col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
             let st = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(p.bg), border_w: 1.0, border: .Some(p.border), radius: 10.0, clip_children: true })
-            v.col("panel", ui.Box { w: .Fixed { pt: w }, h: .Hug, max_h: win.h * 0.9, style: st, gap: 16.0, pad: ui.Insets.all(24.0) }) { mut v =>
+            v.col("panel", ui.Box { w: .Fixed { pt: w }, h: .Hug, max_h: win_h * 0.9, style: st, gap: 16.0, pad: ui.Insets.all(24.0) }) { mut v =>
                 v.describe_dialog()
                 v.row("title", ui.Box { gap: 12.0 }) { mut v =>
                     v.col("text", ui.Box { gap: 8.0 }) { mut v =>
@@ -593,7 +592,7 @@ priv fn dialog(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state
                     anchor.desktop.look.word(mut v, "apps", anchor.model.count(anchor.model.apps_in(d.layout.windows), "app"), 14.0, ui.FACE_REGULAR, p.muted)
                     anchor.desktop.look.word(mut v, "windows", anchor.model.count(d.layout.windows.len(), "window"), 14.0, ui.FACE_REGULAR, p.muted)
                 }
-                v.scroll("layout", ui.Box { h: .Hug, max_h: win.h * 0.9 - 290.0, gap: 24.0 }) { mut v => contents(mut v, s, d.layout, .None, false, p) }
+                v.scroll("layout", ui.Box { h: .Hug, max_h: win_h * 0.9 - 290.0, gap: 24.0 }) { mut v => contents(mut v, s, d.layout, .None, false, p) }
                 v.row("actions", ui.Box { gap: 8.0, justify: .End }) { mut v =>
                     anchor.desktop.look.button(mut v, "cancel", anchor.desktop.look.Press { label: "Cancel", kind: .Outline, small: false, disabled: saving, over: true }, p, .DialogCancel)
                     anchor.desktop.look.button(mut v, "save", anchor.desktop.look.Press { label: if saving { "Saving…" } else { "Save" }, kind: .Primary, small: false, disabled: saving || d.name.trim().is_empty(), over: true }, p, .DialogSave)
