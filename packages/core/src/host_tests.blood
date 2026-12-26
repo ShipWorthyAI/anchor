@@ -96,6 +96,7 @@ test "dates are written the American way where the system can't write them" {
     // 2026-01-31T13:05:09Z
     let ms: i64 = 1_769_864_709_000
     assert anchor.time.american(ms, anchor.dates.BOTH) == "1/31/2026, 1:05:09 PM"
+    assert anchor.time.american(ms, anchor.dates.SHORT) == "1/31/2026, 1:05 PM"
     assert anchor.time.american(ms, anchor.dates.DATE) == "1/31/2026"
     assert anchor.time.american(ms - 13 * 3_600_000, anchor.dates.TIME) == "12:05:09 AM"
     assert anchor.time.american(ms - 3_600_000, anchor.dates.TIME) == "12:05:09 PM"

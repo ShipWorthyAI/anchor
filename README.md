@@ -26,7 +26,7 @@ Anchor is a **developer-friendly CLI and Desktop App** that lets you save, list,
 
 - 🛟 Save window anchors (positions & sizes) across all connected monitors
 - ⛵️ View saved anchors and monitor configurations
-- 📍 See where an anchor was saved, with local coordinates and a desktop map button
+- 📍 See where an anchor was saved, with coordinates in the command line and a map from the desktop app
 - ⚓️ Restore windows to their saved anchors
 
 In anchor details, each window shows aligned **Anchor** and **Current** monitor, position, and size rows. Use a changed window's **Save** button to update only that window, or add a currently open window that is not saved. Closed windows display **Not open**.

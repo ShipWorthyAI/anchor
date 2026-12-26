@@ -126,6 +126,10 @@ pub enum Msg {
     CancelName
     /// The focus went elsewhere, which also accepts the name.
     LeaveName
+    /// The keyboard got to something on an anchor's card.
+    FocusCard { anchor: str }
+    /// The keyboard or the pointer left something on an anchor's card.
+    LeaveCard { anchor: str }
     RestoreWindow { saved: anchor.model.Window, current: anchor.model.Window }
     SaveWindow { saved: Option<anchor.model.Window>, current: anchor.model.Window }
     RemoveWindow { saved: anchor.model.Window }
@@ -155,6 +159,8 @@ pub struct State {
     pub draft: Option<Draft> = .None
     /// The key of the open menu, or empty.
     pub menu: str = ""
+    /// The anchor whose card the keyboard is on, or empty.
+    pub card: str = ""
     /// The keys of the groups that are unfolded.
     pub unfolded: Vec<str> = []
     pub toasts: ui.kit.ToastQueue = ui.kit.ToastQueue.new()
@@ -309,6 +315,7 @@ priv fn State.go(mut s: State, section: Section, move open_anchor: str, move app
     s.dialog = .None
     s.draft = .None
     s.menu = ""
+    s.card = ""
     s.unfolded = []
 }
 
@@ -548,7 +555,10 @@ pub fn State.update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .OpenPermissions => {
             if !s.waits_for(.RequestPermission) { s.act(.RequestPermission, .RequestPermission) }
         }
-        .OpenLocation { anchor } => s.act(.OpenLocation, .OpenMap { name: move anchor })
+        .OpenLocation { anchor } => {
+            s.menu = ""
+            s.act(.OpenLocation, .OpenMap { name: move anchor })
+        }
         .OpenPage { url } => s.act(.OpenPage, .OpenPage { url: move url })
         .Reveal { anchor } => {
             s.menu = ""
@@ -576,7 +586,12 @@ pub fn State.update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.draft = .None
             cmds.focus(ui.Id.none())
         }
-        .LeaveName => s.commit_name()
+        .LeaveName => {
+            s.card = ""
+            s.commit_name()
+        }
+        .FocusCard { anchor } => s.card = move anchor
+        .LeaveCard { anchor } => if s.card == anchor { s.card = "" }
         .RestoreWindow { saved, current } => {
             if s.busy() { return }
             let title = anchor.model.or(saved.title, "window")
