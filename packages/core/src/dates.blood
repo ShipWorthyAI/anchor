@@ -7,6 +7,8 @@ pub const DATE: str = "yMd"
 pub const TIME: str = "jmmss"
 /// Both, as one text.
 pub const BOTH: str = "yMdjmmss"
+/// Like `BOTH`, but without seconds.
+pub const SHORT: str = "yMdjmm"
 
 priv shareable extern service DateSys {
     fn text(seconds: f64, fields: [u8], mut out: [u8]) -> u64 = "anchor_date_text"

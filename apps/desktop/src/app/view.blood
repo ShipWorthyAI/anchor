@@ -107,7 +107,7 @@ priv fn place(mut v: ui.View<anchor.desktop.state.Msg>, key: str, name: str, ico
 priv fn heading(mut v: ui.View<anchor.desktop.state.Msg>, title: str, about: str, p: anchor.desktop.look.Palette) {
     v.col("heading", ui.Box { gap: 4.0 }) { mut v =>
         anchor.desktop.look.words(mut v, "title", title, 24.0, ui.FACE_BOLD, p.text)
-        anchor.desktop.look.words(mut v, "about", about, 16.0, ui.FACE_REGULAR, p.muted)
+        anchor.desktop.look.words(mut v, "about", about, 14.0, ui.FACE_REGULAR, p.muted)
     }
 }
 
@@ -140,8 +140,10 @@ priv fn anchors(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.stat
         if s.anchors.loading() { anchor.desktop.look.skeleton(mut v, "loading", .Fill, 160.0, p) }
         return
     }
+    // Unlike `v.vp()`, this draws the cards again when the window gets another size.
+    let w = v.width() - SIDEBAR - 48.0
     if !s.open_anchor.is_empty() {
-        for row in rows { if row.anchor.name == s.open_anchor { anchor_card(mut v, "anchor", s, row, true, p) } }
+        for row in rows { if row.anchor.name == s.open_anchor { anchor_card(mut v, "anchor", s, row, true, w, p) } }
         details(mut v, s, p)
         return
     }
@@ -149,11 +151,29 @@ priv fn anchors(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.stat
         note(mut v, "none", "No anchors saved yet. Use the tray menu to save your first anchor.", p)
         return
     }
-    v.col("list", ui.Box { gap: 14.0 }) { mut v => for row in rows { anchor_card(mut v, row.anchor.name, s, row, false, p) } }
+    v.col("list", ui.Box { gap: 14.0 }) { mut v => for row in rows { anchor_card(mut v, row.anchor.name, s, row, false, w, p) } }
 }
 
-/// `open` says whether the anchor's layout is already below.
-priv fn anchor_card(mut v: ui.View<anchor.desktop.state.Msg>, key: str, s: anchor.desktop.state.State, row: anchor.desktop.work.Row, open: bool, p: anchor.desktop.look.Palette) {
+/// How far the text in an anchor's card is from its edge.
+priv const INSET: f32 = 14.0
+/// How far the name's field and the buttons reach past that text. The name and the icons line up
+/// with it, and there's still room around them for what shows on hover.
+priv const REACH: f32 = 8.0
+
+priv fn counts(a: anchor.model.Summary) -> str { "${anchor.model.count(a.monitors_count, "monitor")} · ${anchor.model.count(a.apps_count, "app")} · ${anchor.model.count(a.windows_count, "window")}" }
+
+priv fn last_saved(row: anchor.desktop.work.Row) -> str { "Last saved ${row.saved_at}" }
+
+/// Whether all anchors have room for when they were saved next to what's in them. It's the same
+/// for all, so that their cards look the same.
+priv fn beside(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, room: f32) -> bool {
+    let font = ui.Font.sized(anchor.desktop.look.DETAIL, ui.FACE_REGULAR)
+    if s.anchors.data is .Some(rows) { for row in rows { if v.measure_text(counts(row.anchor), font) + 24.0 + v.measure_text(last_saved(row), font) > room { return false } } }
+    true
+}
+
+/// `open` says whether the anchor's layout is already below. The card is `w` points wide.
+priv fn anchor_card(mut v: ui.View<anchor.desktop.state.Msg>, key: str, s: anchor.desktop.state.State, row: anchor.desktop.work.Row, open: bool, w: f32, p: anchor.desktop.look.Palette) {
     let a = row.anchor
     let busy = s.busy()
     v.stack(key, ui.Box {}) { mut v =>
@@ -166,14 +186,11 @@ priv fn anchor_card(mut v: ui.View<anchor.desktop.state.Msg>, key: str, s: ancho
             let over = ui.Color.over_srgb(p.card, p.text, 0.03)
             anchor.desktop.look.press(mut v, "open", "View ${a.name} layout", ui.Style { hover_bg: .Some(over), pressed_bg: .Some(over), ..shape }, false, .OpenAnchor { name: a.name.clone() })
         }
-        v.col("body", ui.Box { gap: 14.0, pad: ui.Insets.all(14.0) }) { mut v =>
+        v.col("body", ui.Box { pad: ui.Insets { left: INSET - REACH, top: 8.0, right: INSET - REACH, bottom: INSET } }) { mut v =>
             v.row("header", ui.Box { gap: 12.0 }) { mut v =>
-                v.col("about", ui.Box { gap: 4.0 }) { mut v =>
-                    v.row("title", ui.Box { gap: 12.0, align: .Center }) { mut v =>
-                        name_field(mut v, s, a.name, busy, p)
-                        if a.is_current { anchor.desktop.look.badge(mut v, "current", "Current", true, p) }
-                    }
-                    if a.location is .Some(l) { place_link(mut v, a.name, l, p) }
+                v.row("title", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+                    name_field(mut v, s, a.name, busy, p)
+                    if a.is_current { anchor.desktop.look.badge(mut v, "current", "Current", true, p) }
                 }
                 v.row("actions", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
                     if a.is_current || !any_current(s) {
@@ -190,14 +207,26 @@ priv fn anchor_card(mut v: ui.View<anchor.desktop.state.Msg>, key: str, s: ancho
                     more(mut v, s, "anchor:${a.name}", a.name, busy, choices, p)
                 }
             }
-            v.row("footer", ui.Box { gap: 16.0, align: .Center }) { mut v =>
-                v.decorative()
-                anchor.desktop.look.word(mut v, "monitors", anchor.model.count(a.monitors_count, "monitor"), 14.0, ui.FACE_REGULAR, p.text)
-                anchor.desktop.look.word(mut v, "apps", anchor.model.count(a.apps_count, "app"), 14.0, ui.FACE_REGULAR, p.text)
-                anchor.desktop.look.word(mut v, "windows", anchor.model.count(a.windows_count, "window"), 14.0, ui.FACE_REGULAR, p.text)
-                v.space()
-                anchor.desktop.look.word(mut v, "saved", "Last saved ${row.saved_at}", 14.0, ui.FACE_REGULAR, p.muted)
+            let pad = ui.Insets { left: REACH, top: 6.0, right: REACH, bottom: 0.0 }
+            let (pt, face) = (anchor.desktop.look.DETAIL, ui.FACE_REGULAR)
+            let room = w - INSET * 2.0
+            if beside(mut v, s, room) {
+                v.row("footer", ui.Box { pad }) { mut v =>
+                    v.decorative()
+                    anchor.desktop.look.word(mut v, "counts", counts(a), pt, face, p.text)
+                    v.space()
+                    anchor.desktop.look.word(mut v, "saved", last_saved(row), pt, face, p.muted)
+                }
+            } else {
+                v.col("footer", ui.Box { gap: 4.0, pad }) { mut v =>
+                    v.decorative()
+                    let what = anchor.desktop.look.fit(mut v, counts(a), pt, face, room)
+                    let when = anchor.desktop.look.fit(mut v, last_saved(row), pt, face, room)
+                    anchor.desktop.look.words(mut v, "counts", what, pt, face, p.text)
+                    anchor.desktop.look.words(mut v, "saved", when, pt, face, p.muted)
+                }
             }
+            if a.location is .Some(l) { place_link(mut v, a.name, l, p) }
         }
     }
 }
@@ -207,18 +236,32 @@ priv fn any_current(s: anchor.desktop.state.State) -> bool {
     false
 }
 
+priv const NAME_LABEL: str = "Anchor name"
+
+/// It's as wide as the name, so that what's next to it follows the name, unless there's less room.
 priv fn name_field(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, name: str, busy: bool, p: anchor.desktop.look.Palette) {
     let shown = s.shown_name(name)
     let font = ui.Font.sized(16.0, ui.FACE_SEMIBOLD)
+    // An empty field shows its label. The caret needs room after the name.
+    let text = v.measure_text(if shown.is_empty() { NAME_LABEL } else { shown }, font) + 4.0
+    let pad = ui.Insets.xy(REACH, 4.0)
+    let size = ui.Box { h: .Fixed { pt: 32.0 }, max_w: text + REACH * 2.0 }
     if busy {
         let st = v.style(ui.Style { opacity: 0.5 })
-        v.row("name", ui.Box { h: .Fixed { pt: 32.0 }, style: st, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v => anchor.desktop.look.words(mut v, "text", shown, 16.0, ui.FACE_SEMIBOLD, p.text) }
+        let cut = v.style(ui.Style { clip_children: true })
+        v.row("name", ui.Box { style: st, pad, ..size }) { mut v =>
+            // Cut like the field does it.
+            v.row("cut", ui.Box { h: .Fill, align: .Center, style: cut }) { mut v =>
+                let ink = v.style(ui.Style { font, color: .Some(p.text) })
+                v.text_box("text", shown, .Fixed { pt: text }, .Hug, ink)
+            }
+        }
         return
     }
-    v.row("name", ui.Box { h: .Fixed { pt: 32.0 } }) { mut v =>
+    v.row("name", size) { mut v =>
         let clear = ui.Color.clear()
-        let st = v.style(ui.Style { bg: .Some(clear), color: .Some(p.text), border_w: 1.0, border: .Some(clear), hover_border: .Some(p.input), pressed_border: .Some(p.input), radius: 8.0, pad: ui.Insets.xy(12.0, 4.0) })
-        v.field("field", "Anchor name", shown, ui.FieldSpec { h: .Fixed { pt: 32.0 }, font: .Some(font), style: st }) { move text => .EditName { anchor: name.clone(), text: move text } }
+        let st = v.style(ui.Style { bg: .Some(clear), color: .Some(p.text), border_w: 1.0, border: .Some(clear), hover_border: .Some(p.input), pressed_border: .Some(p.muted), radius: 8.0, pad })
+        v.field("field", NAME_LABEL, shown, ui.FieldSpec { h: .Fixed { pt: 32.0 }, font: .Some(font), style: st }) { move text => .EditName { anchor: name.clone(), text: move text } }
         v.on_key(.Enter, ui.Mods {}, .CommitName)
         v.on_key(.Escape, ui.Mods {}, .CancelName)
         v.on_input { move e => if e.kind is .Blur { .Send(.LeaveName) } else { .Pass } }
@@ -228,8 +271,8 @@ priv fn name_field(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.s
 /// Where the anchor was saved, which opens a map.
 priv fn place_link(mut v: ui.View<anchor.desktop.state.Msg>, name: str, l: anchor.model.Location, p: anchor.desktop.look.Palette) {
     let text = "Saved at ${anchor.text.fixed4(l.latitude)}, ${anchor.text.fixed4(l.longitude)} · View map"
-    let press = anchor.desktop.look.Press { label: move text, kind: .Link, tip: "Accuracy: approximately ${anchor.text.num(std.f64.floor(l.accuracy + 0.5))} m" }
-    v.row("place", ui.Box { pad: ui.Insets.xy(12.0, 0.0) }) { mut v => anchor.desktop.look.button(mut v, "map", press, p, .OpenLocation { anchor: name.clone() }) }
+    let press = anchor.desktop.look.Press { label: move text, kind: .Link, quiet: true, tip: "Accuracy: approximately ${anchor.text.num(std.f64.floor(l.accuracy + 0.5))} m" }
+    v.row("place", ui.Box { pad: ui.Insets { left: REACH, top: 2.0, right: REACH, bottom: 0.0 } }) { mut v => anchor.desktop.look.button(mut v, "map", press, p, .OpenLocation { anchor: name.clone() }) }
 }
 
 priv struct Choice {
@@ -454,6 +497,8 @@ priv fn monitors(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.sta
     let .Some(rows) = s.monitors.data else { return loading(mut v, 2, 128.0, p) }
     let .Some(all) = s.anchors.data else { return loading(mut v, 2, 128.0, p) }
     if rows.is_empty() { note(mut v, "none", "No monitors saved in your anchors.", p) }
+    // `fold` has 14 points on both sides.
+    let w = v.width() - SIDEBAR - 76.0
     for row in rows {
         let m = row.monitor
         let name = anchor.model.or(m.name, "Unknown Monitor")
@@ -471,7 +516,7 @@ priv fn monitors(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.sta
                 }
             }
         }, { mut v =>
-            for r in all { if row.anchors.contains(r.anchor.name) { anchor_card(mut v, r.anchor.name, s, r, false, p) } }
+            for r in all { if row.anchors.contains(r.anchor.name) { anchor_card(mut v, r.anchor.name, s, r, false, w, p) } }
         })
     }
 }

@@ -249,24 +249,31 @@ pub struct Press {
     pub over: bool = false
     /// Whether only the icon shows. `label` is for screen readers then.
     pub bare: bool = false
+    /// Whether the button is as small and gray as the details around it.
+    pub quiet: bool = false
 }
+
+/// The size of details, like when something was saved.
+pub const DETAIL: f32 = 13.0
 
 /// What a box needs besides the measured width of its text. Without it, rounding can leave the text
 /// too little room, which breaks it onto a second line.
 priv const SLACK: f32 = 1.0
 
 pub fn button<Msg>(mut v: ui.View<Msg>, key: str, b: Press, p: Palette, move msg: Msg) {
-    let (bg, ink, hover) = match b.kind {
+    let (pt, face) = if b.quiet { (DETAIL, ui.FACE_REGULAR) } else { (14.0f32, ui.FACE_MEDIUM) }
+    let (bg, full, hover) = match b.kind {
         .Primary => (p.primary, p.on_primary, p.primary.with_alpha(0.9))
         .Outline => (p.bg, p.text, p.accent)
         .Ghost => (ui.Color.clear(), p.text, p.accent)
         .Link => (ui.Color.clear(), p.primary, ui.Color.clear())
     }
+    let ink = if b.quiet { p.muted } else { full }
     let h: f32 = if b.kind == .Link { 20.0 } else if b.small { 32.0 } else { 36.0 }
     let pad: f32 = if b.bare || b.kind == .Link { 0.0 } else if !b.small { 16.0 } else if b.icon is .Some(_) { 10.0 } else { 12.0 }
     // The tooltip is wider than most buttons, so they can't just hug what's in them.
     let icon_w: f32 = if b.icon is .Some(_) { 22.0 } else { 0.0 }
-    let w = ui.Sizing.Fixed { pt: if b.bare { h } else { v.measure_text(b.label, ui.Font.sized(14.0, ui.FACE_MEDIUM)) + icon_w + pad * 2.0 + SLACK } }
+    let w = ui.Sizing.Fixed { pt: if b.bare { h } else { v.measure_text(b.label, ui.Font.sized(pt, face)) + icon_w + pad * 2.0 + SLACK } }
     v.stack(key, ui.Box { w, h: .Fixed { pt: h } }) { mut v =>
         let hides = v.style(ui.Style { opacity: if b.disabled { 0.5 } else { 1.0 } })
         v.stack("body", ui.Box { w, h: .Fixed { pt: h }, style: hides }) { mut v =>
@@ -282,7 +289,7 @@ pub fn button<Msg>(mut v: ui.View<Msg>, key: str, b: Press, p: Palette, move msg
             v.row("face", ui.Box { w, h: .Fixed { pt: h }, gap: 6.0, align: .Center, justify: .Center, pad: ui.Insets.xy(pad, 0.0) }) { mut v =>
                 v.decorative()
                 if b.icon is .Some(which) { icon(mut v, "icon", which, 16.0, ink, b.over) }
-                if !b.bare { word(mut v, "label", b.label, 14.0, ui.FACE_MEDIUM, ink) }
+                if !b.bare { word(mut v, "label", b.label, pt, face, ink) }
             }
             if b.kind == .Link && v.hover_within(v.scope_id()) {
                 v.col("line", ui.Box { h: .Fill, justify: .End }) { mut v =>

@@ -102,14 +102,14 @@ const LIST: str = "app/content/list"
 test "the list shows each anchor, which one is current, and when it was saved" {
     let b = open("list")
     assert b.says("Manage your saved window layouts.")
-    assert b.says("Desk|Current|Saved at 47.6205, -122.3493 · View map|")
-    assert b.says("2 monitors|3 apps|4 windows|Last saved 12/24/2026, 9:41:07 AM")
+    assert b.says("Desk|Current|")
+    assert b.says("2 monitors · 3 apps · 4 windows|Last saved 12/24/2026, 9:41 AM|Saved at 47.6205, -122.3493 · View map|")
     let text = b.text()
     let desk = text.find("Desk") catch { std.NotFound { .. } => return std.test.fail_msg("no Desk") }
     let laptop = text.find("Laptop") catch { std.NotFound { .. } => return std.test.fail_msg("no Laptop") }
     assert desk < laptop
     // Laptop has no place, and isn't for these displays.
-    assert !b.shows("$LIST/Laptop/body/header/about/place")
+    assert !b.shows("$LIST/Laptop/body/place")
     assert b.shows("$LIST/Desk/body/header/actions/save") && !b.shows("$LIST/Laptop/body/header/actions/save")
 }
 
@@ -135,11 +135,104 @@ test "the buttons of an anchor do what they say, and the rest of its card opens 
     c.click("$LIST/Laptop/body/header/actions/restore/body/press")
     assert c.did() == "restore Laptop"
     let d = open("list")
-    d.click("$LIST/Desk/body/header/about/place/map/body/press")
+    d.click("$LIST/Desk/body/place/map/body/press")
     assert d.did() == "map Desk"
     let e = open("list")
-    e.click("$LIST/Laptop/body/footer/windows")
+    e.click("$LIST/Laptop/body/footer/counts")
     assert e.did() == "" && e.s.open_anchor == "Laptop"
+    let f = open("list")
+    f.click("$LIST/Laptop/body/header")
+    assert f.did() == "" && f.s.open_anchor == "Laptop"
+}
+
+/// Where `path` is.
+fn Bench.rect(b: Bench, path: str) -> ui.Rect needs { std.test.Asserts } {
+    if b.w.rect_of(at(path)) is .Some(r) { return r }
+    std.test.fail_msg("not there: $path")
+    ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+}
+
+test "what an anchor's card says lines up on both sides" {
+    for (scene, card) in [("list", "$LIST/Desk"), ("layout", "app/content/anchor")] {
+        let b = open(scene)
+        let whole = b.rect(card)
+        let left = whole.x + 14.0
+        // The outline of the name's field is 8 points around the name.
+        assert b.rect("$card/body/header/title/name/field").x + 8.0 == left
+        assert b.rect("$card/body/footer/counts").x == left && b.rect("$card/body/place/map").x == left
+        // There are 8 points around the icon in a button too.
+        let right = whole.x + whole.w - 14.0
+        let more = b.rect("$card/body/header/actions/more")
+        let date = b.rect("$card/body/footer/saved")
+        assert more.x + more.w - 8.0 == right && std.f32.abs(date.x + date.w - right) < 0.1
+    }
+}
+
+test "Current stays next to the name while that's edited" {
+    let b = open("list")
+    let title = "$LIST/Desk/body/header/title"
+    let field = b.rect("$title/name/field")
+    assert b.rect("$title/current").x == field.x + field.w + 4.0
+    b.send(.Focus { id: at("$title/name/field") })
+    b.send(.Commit { text: " by the window" })
+    let wider = b.rect("$title/name/field")
+    assert wider.w > field.w + 50.0 && b.rect("$title/current").x == wider.x + wider.w + 4.0
+}
+
+/// Gives the first anchor `name`.
+fn Bench.name_first(mut b: Bench, name: str) {
+    let rows = std.mem.replace(mut b.s.anchors.data, .None) ?? []
+    rows[0].anchor.name = name.clone()
+    b.s.anchors.data = .Some(move rows)
+    b.redraw()
+}
+
+test "a long name leaves room for what's next to it" {
+    let long = "Desk with two very wide displays next to the window"
+    let b = open("list")
+    b.name_first(long)
+    for w in [1100.0f32, 800.0, 640.0] {
+        b.send(.Resize { width: w, height: 600.0 })
+        for busy in [false, true] {
+            b.s.pending.clear()
+            if busy { b.s.pending.push(anchor.desktop.state.Pending { id: 7, call: .Save { name: long.clone() } }) }
+            b.redraw()
+            let name = b.rect("$LIST/$long/body/header/title/name")
+            let current = b.rect("$LIST/$long/body/header/title/current")
+            assert name.h == 32.0 && name.w > 60.0 && current.x == name.x + name.w + 4.0
+            assert current.x + current.w < b.rect("$LIST/$long/body/header/actions").x
+            // It's one line, and what doesn't fit is cut.
+            if busy { assert b.rect("$LIST/$long/body/header/title/name/cut/text").h < 24.0 && b.rect("$LIST/$long/body/header/title/name/cut").w <= name.w - 16.0 }
+        }
+    }
+}
+
+test "when an anchor was saved stays on one line in every window" {
+    let b = open("list")
+    let rows = std.mem.replace(mut b.s.anchors.data, .None) ?? []
+    rows[0].saved_at = "12/24/2026, 12:41 PM"
+    rows[0].anchor.apps_count = 118
+    rows[0].anchor.windows_count = 1204
+    // Both cards have the same rows then.
+    rows[0].anchor.location = .None
+    b.s.anchors.data = .Some(move rows)
+    b.redraw()
+    // Letters are a bit wider here than in the app. The window can't be smaller than 640 by 400.
+    for (w, beside) in [(1100.0f32, true), (900.0, true), (800.0, false), (640.0, false), (1100.0, true)] {
+        b.send(.Resize { width: w, height: 400.0 })
+        assert b.says("118 apps · 1204 windows|Last saved 12/24/2026, 12:41 PM|")
+        let heights: Vec<f32> = []
+        for name in ["Desk", "Laptop"] {
+            let card = b.rect("$LIST/$name")
+            let counts = b.rect("$LIST/$name/body/footer/counts")
+            let date = b.rect("$LIST/$name/body/footer/saved")
+            assert counts.h < 20.0 && date.h < 20.0
+            assert date.x >= card.x && date.x + date.w <= card.x + card.w - 13.9
+            assert if beside { date.y == counts.y && date.x > counts.x + counts.w } else { date.x == counts.x && date.y > counts.y + counts.h }
+            heights.push(card.h)
+        }
+        assert heights[0] == heights[1]
+    }
 }
 
 test "the menu closes with Escape, with a click anywhere else, and with a choice" {
@@ -243,7 +336,7 @@ test "a tooltip shows while the pointer is on its button" {
     assert !b.says("Restore layout")
 }
 
-const NAME: str = "app/content/list/Laptop/body/header/about/title/name/field"
+const NAME: str = "app/content/list/Laptop/body/header/title/name/field"
 
 test "a name is changed with Enter" {
     let b = open("list")
@@ -265,6 +358,8 @@ test "a name is changed by leaving its field" {
 test "a name is changed before the click that leaves its field takes effect" {
     let b = open("list")
     b.click(NAME)
+    // The click was in the middle of the name.
+    b.send(.Key { key: .End })
     b.send(.Commit { text: "s" })
     b.click("app/sidebar/items/monitors/press")
     assert b.did() == "rename Laptop to Laptops" && b.s.section == .Monitors
@@ -490,14 +585,16 @@ test "long names are cut to fit" {
 test "everything in the window fits where it is" {
     let found: Vec<str> = []
     for scene in ["list", "anchors", "permission", "layout", "monitors", "windows", "loading", "dialog"] {
-        for dark in [false, true] {
+        // As small as the window gets, too.
+        for (dark, width) in [(false, 1100.0f32), (true, 1100.0), (false, 640.0), (true, 640.0)] {
             let b = open(scene)
             b.s.dark = dark
+            b.send(.Resize { width, height: 1500.0 })
             b.redraw()
             for f in ui.lint_layout(b.w, ui.LayoutLintConfig { theme: if dark { .Dark } else { .Light } }) {
                 // Anchors have buttons on a card that is a button, and what a button says lies on it.
                 if f.rule is .SiblingOverlap | .PillPadAsymmetry { continue }
-                found.push("$scene ${if dark { "dark" } else { "light" }}: ${f.rule.slug()} ${f.detail} at ${f.rect.x}, ${f.rect.y}, ${f.rect.w}, ${f.rect.h}")
+                found.push("$scene ${if dark { "dark" } else { "light" }} $width: ${f.rule.slug()} ${f.detail} at ${f.rect.x}, ${f.rect.y}, ${f.rect.w}, ${f.rect.h}")
             }
         }
     }

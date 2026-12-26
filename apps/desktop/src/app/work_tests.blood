@@ -15,7 +15,7 @@ test "every question gets its answer from the core" {
         anchor.fakes.say(anchor.fakes.TRASH, "")
         assert anchor.desktop.work.run(setup, .Preview) is .Layout { layout } && layout.windows == [arc()]
         assert anchor.desktop.work.run(setup, .Create { name: "Desk", layout: anchor.model.Layout { monitors: [anchor.fakes.laptop()], windows: [arc()] } }) is .Anchor { anchor: a } && a.name == "Desk"
-        assert anchor.desktop.work.run(setup, .Anchors { only_current: true }) is .Anchors { rows } && rows.len() == 1 && rows[0].saved_at == "1/1/1970, 12:00:00 AM" && rows[0].anchor.is_current
+        assert anchor.desktop.work.run(setup, .Anchors { only_current: true }) is .Anchors { rows } && rows.len() == 1 && rows[0].saved_at == "1/1/1970, 12:00 AM" && rows[0].anchor.is_current
         assert anchor.desktop.work.run(setup, .Permission) is .Permission { granted } && granted
         assert anchor.desktop.work.run(setup, .RequestPermission) is .Permission { granted } && granted
         assert anchor.desktop.work.run(setup, .CurrentWindows) is .Layout { layout } && layout.windows == [arc()]

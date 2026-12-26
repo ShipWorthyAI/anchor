@@ -55,7 +55,7 @@ priv fn go(setup: anchor.host.Setup, ask: Ask) -> Answer needs { Needs } fails {
     match ask {
         .Anchors { only_current } => {
             let found = anchor.anchors.summaries(setup, only_current)?
-            .Anchors { rows: [Row { anchor: a.clone(), saved_at: anchor.dates.Dates.text(a.timestamp, anchor.dates.BOTH) } for a in found] }
+            .Anchors { rows: [Row { anchor: a.clone(), saved_at: anchor.dates.Dates.text(a.timestamp, anchor.dates.SHORT) } for a in found] }
         }
         .Permission => .Permission { granted: anchor.permissions.granted()? }
         .Anchor { name } => .Anchor { anchor: anchor.anchors.get(setup, name)? }
