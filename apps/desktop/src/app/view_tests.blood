@@ -103,6 +103,8 @@ test "the list shows each anchor, which one is current, and when it was saved" {
     let b = open("list")
     assert b.says("Your saved window layouts|")
     assert b.says("Desk|Current|")
+    assert b.says("2 monitors · 3 apps · 4 windows|") && !b.says("Last saved")
+    b.point("$LIST/Desk")
     assert b.says("2 monitors · 3 apps · 4 windows|Last saved 12/24/2026, 9:41 AM|")
     // Where it was saved is on the map, which the menu opens.
     assert !b.says("47.6205")
@@ -154,6 +156,9 @@ fn Bench.buttons(b: Bench) -> str {
     std.text.join(out, "|")
 }
 
+/// The anchors in the list that say when they were saved.
+fn Bench.dates(b: Bench) -> str { std.text.join([name.clone() for name in ["Desk", "Laptop"] if b.shows("$LIST/$name/body/footer/saved")], "|") }
+
 /// Moves the pointer to the middle of `path`.
 fn Bench.point(mut b: Bench, path: str) needs { std.test.Asserts } {
     let r = b.rect(path)
@@ -161,16 +166,16 @@ fn Bench.point(mut b: Bench, path: str) needs { std.test.Asserts } {
     b.draw()
 }
 
-test "an anchor's buttons show while the pointer is on its card" {
+test "an anchor's buttons and its date show while the pointer is on its card" {
     let b = open("list")
     assert b.buttons() == ""
     for part in ["header", "header/title/name", "header/actions/more", "footer/counts"] {
-        b.point("$LIST/Desk/body/$part")
-        assert b.buttons() == "Desk"
-        b.point("$LIST/Laptop/body/$part")
-        assert b.buttons() == "Laptop"
+        for name in ["Desk", "Laptop"] {
+            b.point("$LIST/$name/body/$part")
+            assert b.buttons() == name && b.dates() == name
+        }
         b.point("app/content/heading/title")
-        assert b.buttons() == ""
+        assert b.buttons() == "" && b.dates() == ""
     }
     // What a click leaves behind doesn't keep them.
     b.click("$LIST/Desk/body/header/title/name")
@@ -225,6 +230,7 @@ fn Bench.rect(b: Bench, path: str) -> ui.Rect needs { std.test.Asserts } {
 test "what an anchor's card says lines up on both sides" {
     for (scene, card) in [("list", "$LIST/Desk"), ("layout", "app/content/anchor")] {
         let b = open(scene)
+        b.point("$card/body/footer/counts")
         let whole = b.rect(card)
         let left = whole.x + 14.0
         // The outline of the name's field is 8 points around the name.
@@ -283,26 +289,29 @@ test "when an anchor was saved stays on one line in every window" {
     rows[0].saved_at = "12/24/2026, 12:41 PM"
     rows[0].anchor.apps_count = 118
     rows[0].anchor.windows_count = 1204
-    // Both cards have the same rows then.
-    rows[0].anchor.location = .None
     b.s.anchors.data = .Some(move rows)
     b.redraw()
+    let card = "$LIST/Desk"
     // Letters are a bit wider here than in the app. The window can't be smaller than 640 by 400.
     for (w, beside) in [(1100.0f32, true), (900.0, true), (800.0, false), (640.0, false), (1100.0, true)] {
         b.send(.Resize { width: w, height: 400.0 })
-        assert b.says("118 apps · 1204 windows|Last saved 12/24/2026, 12:41 PM|")
-        let heights: Vec<f32> = []
-        for name in ["Desk", "Laptop"] {
-            let card = b.rect("$LIST/$name")
-            let counts = b.rect("$LIST/$name/body/footer/counts")
-            let date = b.rect("$LIST/$name/body/footer/saved")
-            assert counts.h < 20.0 && date.h < 20.0
-            assert date.x >= card.x && date.x + date.w <= card.x + card.w - 13.9
-            assert if beside { date.y == counts.y && date.x > counts.x + counts.w } else { date.x == counts.x && date.y > counts.y + counts.h }
-            heights.push(card.h)
-        }
-        assert heights[0] == heights[1]
+        b.point("app/content/heading/title")
+        let (whole, counts) = (b.rect(card), b.rect("$card/body/footer/counts"))
+        assert counts.h < 20.0 && b.dates() == "" && b.rect("$LIST/Laptop").h == whole.h
+        b.point("$card/body/footer")
+        let date = b.rect("$card/body/footer/saved")
+        assert b.says("Last saved 12/24/2026, 12:41 PM|") && b.dates() == "Desk"
+        // Nothing else moves, and without room for both, the date takes the place of the counts.
+        assert date.h == counts.h && date.y == counts.y && b.rect(card).h == whole.h
+        assert date.x + date.w <= whole.x + whole.w - 13.9
+        assert b.shows("$card/body/footer/counts") == beside
+        assert if beside { date.x > counts.x + counts.w } else { date.x == counts.x }
     }
+    // The page of one anchor has room for both.
+    let c = open("layout")
+    c.send(.Resize { width: 640.0, height: 1500.0 })
+    let (counts, date) = (c.rect("app/content/anchor/body/footer/counts"), c.rect("app/content/anchor/body/footer/saved"))
+    assert date.x == counts.x && date.y == counts.y + counts.h + 4.0
 }
 
 test "titles and the save dialog follow the window's size" {

@@ -163,12 +163,10 @@ priv fn counts(a: anchor.model.Summary) -> str { "${anchor.model.count(a.monitor
 
 priv fn last_saved(row: anchor.desktop.work.Row) -> str { "Last saved ${row.saved_at}" }
 
-/// Whether all anchors have room for when they were saved next to what's in them. It's the same
-/// for all, so that their cards look the same.
-priv fn beside(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, room: f32) -> bool {
+/// Whether there's room for when an anchor was saved next to what's in it.
+priv fn beside(mut v: ui.View<anchor.desktop.state.Msg>, row: anchor.desktop.work.Row, room: f32) -> bool {
     let font = ui.Font.sized(anchor.desktop.look.DETAIL, ui.FACE_REGULAR)
-    if s.anchors.data is .Some(rows) { for row in rows { if v.measure_text(counts(row.anchor), font) + 24.0 + v.measure_text(last_saved(row), font) > room { return false } } }
-    true
+    v.measure_text(counts(row.anchor), font) + 24.0 + v.measure_text(last_saved(row), font) <= room
 }
 
 /// Too little to see. With 0, the keyboard and screen readers wouldn't find what's in the box, nor
@@ -180,7 +178,8 @@ priv fn reach(a: anchor.model.Summary) -> Option<anchor.desktop.look.Reach<ancho
 }
 
 /// `open` says whether the anchor's layout is already below. The card is `w` points wide. Its
-/// buttons show while the pointer or the keyboard is on it, unless there's only this one.
+/// buttons and when it was saved show while the pointer or the keyboard is on it, or always if it's
+/// the only one.
 priv fn anchor_card(mut v: ui.View<anchor.desktop.state.Msg>, key: str, s: anchor.desktop.state.State, row: anchor.desktop.work.Row, open: bool, w: f32, p: anchor.desktop.look.Palette) {
     let a = row.anchor
     let busy = s.busy()
@@ -221,20 +220,22 @@ priv fn anchor_card(mut v: ui.View<anchor.desktop.state.Msg>, key: str, s: ancho
             let pad = ui.Insets { left: REACH, top: 6.0, right: REACH, bottom: 0.0 }
             let (pt, face) = (anchor.desktop.look.DETAIL, ui.FACE_REGULAR)
             let room = w - INSET * 2.0
-            if beside(mut v, s, room) {
+            let (what, when) = (counts(a), last_saved(row))
+            if beside(mut v, row, room) {
                 v.row("footer", ui.Box { pad }) { mut v =>
                     v.decorative()
-                    anchor.desktop.look.word(mut v, "counts", counts(a), pt, face, p.text)
-                    v.space()
-                    anchor.desktop.look.word(mut v, "saved", last_saved(row), pt, face, p.muted)
+                    anchor.desktop.look.word(mut v, "counts", what, pt, face, p.text)
+                    if shows {
+                        v.space()
+                        anchor.desktop.look.word(mut v, "saved", when, pt, face, p.muted)
+                    }
                 }
             } else {
                 v.col("footer", ui.Box { gap: 4.0, pad }) { mut v =>
                     v.decorative()
-                    let what = anchor.desktop.look.fit(mut v, counts(a), pt, face, room)
-                    let when = anchor.desktop.look.fit(mut v, last_saved(row), pt, face, room)
-                    anchor.desktop.look.words(mut v, "counts", what, pt, face, p.text)
-                    anchor.desktop.look.words(mut v, "saved", when, pt, face, p.muted)
+                    // In the list, one takes the place of the other, so that cards keep their height.
+                    if !shows || open { anchor.desktop.look.words(mut v, "counts", anchor.desktop.look.fit(mut v, what, pt, face, room), pt, face, p.text) }
+                    if shows { anchor.desktop.look.words(mut v, "saved", anchor.desktop.look.fit(mut v, when, pt, face, room), pt, face, p.muted) }
                 }
             }
         }
