@@ -101,15 +101,16 @@ const LIST: str = "app/content/list"
 
 test "the list shows each anchor, which one is current, and when it was saved" {
     let b = open("list")
-    assert b.says("Manage your saved window layouts.")
+    assert b.says("Your saved window layouts|")
     assert b.says("Desk|Current|")
-    assert b.says("2 monitors · 3 apps · 4 windows|Last saved 12/24/2026, 9:41 AM|Saved at 47.6205, -122.3493 · View map|")
+    assert b.says("2 monitors · 3 apps · 4 windows|Last saved 12/24/2026, 9:41 AM|")
+    // Where it was saved is on the map, which the menu opens.
+    assert !b.says("47.6205")
     let text = b.text()
     let desk = text.find("Desk") catch { std.NotFound { .. } => return std.test.fail_msg("no Desk") }
     let laptop = text.find("Laptop") catch { std.NotFound { .. } => return std.test.fail_msg("no Laptop") }
     assert desk < laptop
-    // Laptop has no place, and isn't for these displays.
-    assert !b.shows("$LIST/Laptop/body/place")
+    // Laptop isn't for these displays.
     assert b.shows("$LIST/Desk/body/header/actions/save") && !b.shows("$LIST/Laptop/body/header/actions/save")
 }
 
@@ -134,15 +135,84 @@ test "the buttons of an anchor do what they say, and the rest of its card opens 
     let c = open("list")
     c.click("$LIST/Laptop/body/header/actions/restore/body/press")
     assert c.did() == "restore Laptop"
-    let d = open("list")
-    d.click("$LIST/Desk/body/place/map/body/press")
-    assert d.did() == "map Desk"
     let e = open("list")
     e.click("$LIST/Laptop/body/footer/counts")
     assert e.did() == "" && e.s.open_anchor == "Laptop"
     let f = open("list")
     f.click("$LIST/Laptop/body/header")
     assert f.did() == "" && f.s.open_anchor == "Laptop"
+}
+
+/// The anchors in the list whose buttons can be seen.
+fn Bench.buttons(b: Bench) -> str {
+    let out: Vec<str> = []
+    for name in ["Desk", "Laptop"] {
+        if b.w.slab.v.decl.find(at("$LIST/$name/body/header/actions/restore/body/face/icon")) is .Some(i) {
+            if b.w.slab.shown.alpha[i.to_u64()] > 0.002 { out.push(name.clone()) }
+        }
+    }
+    std.text.join(out, "|")
+}
+
+/// Moves the pointer to the middle of `path`.
+fn Bench.point(mut b: Bench, path: str) needs { std.test.Asserts } {
+    let r = b.rect(path)
+    b.send(.Move { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+    b.draw()
+}
+
+test "an anchor's buttons show while the pointer is on its card" {
+    let b = open("list")
+    assert b.buttons() == ""
+    for part in ["header", "header/title/name", "header/actions/more", "footer/counts"] {
+        b.point("$LIST/Desk/body/$part")
+        assert b.buttons() == "Desk"
+        b.point("$LIST/Laptop/body/$part")
+        assert b.buttons() == "Laptop"
+        b.point("app/content/heading/title")
+        assert b.buttons() == ""
+    }
+    // What a click leaves behind doesn't keep them.
+    b.click("$LIST/Desk/body/header/title/name")
+    b.point("app/content/heading/title")
+    assert b.buttons() == ""
+    // The menu and saving do.
+    b.click("$LIST/Desk/body/header/actions/more")
+    b.point("app/content/heading/title")
+    assert b.buttons() == "Desk" && b.says("View on map")
+    b.send(.Key { key: .Escape })
+    assert b.buttons() == ""
+    b.click("$LIST/Desk/body/header/actions/save")
+    b.point("app/content/heading/title")
+    assert b.buttons() == "Desk" && b.says("Saving…")
+    // Others still show theirs then, though they can't be pressed.
+    b.point("$LIST/Laptop/body/footer/counts")
+    assert b.buttons() == "Desk|Laptop"
+}
+
+test "an anchor's buttons show while the keyboard is on its card" {
+    let b = open("list")
+    let seen: Vec<str> = []
+    b.send(.Focus { id: at("$LIST/Desk/open") })
+    // The card, its name, Save, restore and the menu, and then the next card.
+    for _ in 0..9 {
+        seen.push(b.buttons())
+        b.send(.Key { key: .Tab })
+    }
+    assert std.text.join(seen, " ") == "Desk Desk Desk Desk Desk Laptop Laptop Laptop Laptop"
+    assert b.buttons() == ""
+    // On the way back, the last button of a card is first.
+    b.send(.Focus { id: at("$LIST/Laptop/open") })
+    b.send(.Key { key: .Tab, mods: ui.Mods { shift: true } })
+    assert b.buttons() == "Desk"
+    b.send(.Key { key: .Enter })
+    assert b.says("View on map")
+}
+
+test "the anchor whose layout is open always shows its buttons" {
+    let b = open("layout")
+    let .Some(i) = b.w.slab.v.decl.find(at("app/content/anchor/body/header/actions/restore/body/face/icon")) else { return std.test.fail_msg("no button") }
+    assert b.w.slab.shown.alpha[i.to_u64()] == 1.0
 }
 
 /// Where `path` is.
@@ -159,7 +229,7 @@ test "what an anchor's card says lines up on both sides" {
         let left = whole.x + 14.0
         // The outline of the name's field is 8 points around the name.
         assert b.rect("$card/body/header/title/name/field").x + 8.0 == left
-        assert b.rect("$card/body/footer/counts").x == left && b.rect("$card/body/place/map").x == left
+        assert b.rect("$card/body/footer/counts").x == left
         // There are 8 points around the icon in a button too.
         let right = whole.x + whole.w - 14.0
         let more = b.rect("$card/body/header/actions/more")
@@ -277,7 +347,17 @@ test "the menu lies under its button and inside the window" {
     let b = open("anchors")
     let .Some(button) = b.w.rect_of(at("$LIST/Desk/body/header/actions/more/button")) else { return std.test.fail_msg("no button") }
     let .Some(panel) = b.w.rect_of(at("$LIST/Desk/body/header/actions/more/menu/panel")) else { return std.test.fail_msg("no menu") }
-    assert panel.y == button.y + 36.0 && panel.x + panel.w == button.x + button.w && panel.h == 72.0
+    assert panel.y == button.y + 36.0 && panel.x + panel.w == button.x + button.w && panel.h == 104.0
+}
+
+test "the menu opens the map of anchors that know where they were saved" {
+    let b = open("list")
+    b.click("$LIST/Desk/body/header/actions/more/button/body/press")
+    b.click("$LIST/Desk/body/header/actions/more/menu/panel/View on map/press")
+    assert b.did() == "map Desk" && !b.says("View on map")
+    let c = open("list")
+    c.click("$LIST/Laptop/body/header/actions/more/button/body/press")
+    assert c.says("Reveal in Finder") && !c.says("View on map")
 }
 
 test "the window's own buttons lie on the sidebar's color, over nothing to click" {

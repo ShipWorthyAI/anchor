@@ -118,7 +118,7 @@ priv fn note(mut v: ui.View<anchor.desktop.state.Msg>, key: str, text: str, p: a
 
 priv fn anchors(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, p: anchor.desktop.look.Palette) {
     if s.open_anchor.is_empty() {
-        heading(mut v, "Anchors", "Manage your saved window layouts. Select an anchor to view it, or edit its name to rename it.", p)
+        heading(mut v, "Anchors", "Your saved window layouts", p)
     } else {
         v.row("back", ui.Box {}) { mut v =>
             anchor.desktop.look.button(mut v, "button", anchor.desktop.look.Press { label: "Back to anchors", icon: .Some(.ArrowLeft) }, p, .CloseAnchor)
@@ -171,11 +171,23 @@ priv fn beside(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state
     true
 }
 
-/// `open` says whether the anchor's layout is already below. The card is `w` points wide.
+/// Too little to see. With 0, the keyboard and screen readers wouldn't find what's in the box, nor
+/// the pointer when it gets there.
+priv const UNSEEN: f32 = 0.001
+
+priv fn reach(a: anchor.model.Summary) -> Option<anchor.desktop.look.Reach<anchor.desktop.state.Msg>> {
+    .Some(anchor.desktop.look.Reach { on: .FocusCard { anchor: a.name.clone() }, off: .LeaveCard { anchor: a.name.clone() } })
+}
+
+/// `open` says whether the anchor's layout is already below. The card is `w` points wide. Its
+/// buttons show while the pointer or the keyboard is on it, unless there's only this one.
 priv fn anchor_card(mut v: ui.View<anchor.desktop.state.Msg>, key: str, s: anchor.desktop.state.State, row: anchor.desktop.work.Row, open: bool, w: f32, p: anchor.desktop.look.Palette) {
     let a = row.anchor
     let busy = s.busy()
+    let saving = s.waits_for(.Save { name: a.name.clone() }) || a.is_current && s.waits_for(.TraySave)
+    let menu = "anchor:${a.name}"
     v.stack(key, ui.Box {}) { mut v =>
+        let shows = v.hover_within(v.scope_id()) || open || saving || s.menu == menu || s.card == a.name
         let shape = ui.Style { bg: .Some(p.card), border_w: 1.0, border: .Some(p.border), radius: 14.0 }
         if open {
             let st = v.style(shape)
@@ -183,7 +195,7 @@ priv fn anchor_card(mut v: ui.View<anchor.desktop.state.Msg>, key: str, s: ancho
             v.decorative()
         } else {
             let over = ui.Color.over_srgb(p.card, p.text, 0.03)
-            anchor.desktop.look.press(mut v, "open", "View ${a.name} layout", ui.Style { hover_bg: .Some(over), pressed_bg: .Some(over), ..shape }, false, .OpenAnchor { name: a.name.clone() })
+            anchor.desktop.look.press(mut v, "open", "View ${a.name} layout", ui.Style { hover_bg: .Some(over), pressed_bg: .Some(over), ..shape }, false, .OpenAnchor { name: a.name.clone() }, reach(a))
         }
         v.col("body", ui.Box { pad: ui.Insets { left: INSET - REACH, top: 8.0, right: INSET - REACH, bottom: INSET } }) { mut v =>
             v.row("header", ui.Box { gap: 12.0 }) { mut v =>
@@ -191,19 +203,19 @@ priv fn anchor_card(mut v: ui.View<anchor.desktop.state.Msg>, key: str, s: ancho
                     name_field(mut v, s, a.name, busy, p)
                     if a.is_current { anchor.desktop.look.badge(mut v, "current", "Current", true, p) }
                 }
-                v.row("actions", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
+                let hides = v.style(ui.Style { opacity: if shows { 1.0 } else { UNSEEN } })
+                v.row("actions", ui.Box { w: .Hug, gap: 4.0, style: hides }) { mut v =>
                     if a.is_current || !any_current(s) {
-                        let saving = s.waits_for(.Save { name: a.name.clone() }) || s.waits_for(.TraySave)
                         let press = anchor.desktop.look.Press { label: if saving { "Saving…" } else { "Save" }, icon: .Some(.Save), kind: .Outline, disabled: busy, tip: "Save current windows and monitors to this anchor" }
-                        anchor.desktop.look.button(mut v, "save", press, p, .Save { anchor: a.name.clone() })
+                        anchor.desktop.look.button(mut v, "save", press, p, .Save { anchor: a.name.clone() }, reach(a))
                     }
                     let restore = anchor.desktop.look.Press { label: "Restore ${a.name}", icon: .Some(.Expand), bare: true, disabled: busy, tip: "Restore layout" }
-                    anchor.desktop.look.button(mut v, "restore", restore, p, .Restore { anchor: a.name.clone() })
-                    let choices = [
-                        Choice { label: "Reveal in Finder", icon: .FolderOpen, disabled: busy, msg: .Reveal { anchor: a.name.clone() } }
-                        Choice { label: "Archive", icon: .Trash, disabled: busy, msg: .Archive { anchor: a.name.clone() } }
-                    ]
-                    more(mut v, s, "anchor:${a.name}", a.name, busy, choices, p)
+                    anchor.desktop.look.button(mut v, "restore", restore, p, .Restore { anchor: a.name.clone() }, reach(a))
+                    let choices: Vec<Choice> = []
+                    if a.location is .Some(_) { choices.push(Choice { label: "View on map", icon: .MapPin, disabled: busy, msg: .OpenLocation { anchor: a.name.clone() } }) }
+                    choices.push(Choice { label: "Reveal in Finder", icon: .FolderOpen, disabled: busy, msg: .Reveal { anchor: a.name.clone() } })
+                    choices.push(Choice { label: "Archive", icon: .Trash, disabled: busy, msg: .Archive { anchor: a.name.clone() } })
+                    more(mut v, s, menu, a.name, busy, choices, p, reach(a))
                 }
             }
             let pad = ui.Insets { left: REACH, top: 6.0, right: REACH, bottom: 0.0 }
@@ -225,7 +237,6 @@ priv fn anchor_card(mut v: ui.View<anchor.desktop.state.Msg>, key: str, s: ancho
                     anchor.desktop.look.words(mut v, "saved", when, pt, face, p.muted)
                 }
             }
-            if a.location is .Some(l) { place_link(mut v, a.name, l, p) }
         }
     }
 }
@@ -263,15 +274,12 @@ priv fn name_field(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.s
         v.field("field", NAME_LABEL, shown, ui.FieldSpec { h: .Fixed { pt: 32.0 }, font: .Some(font), style: st }) { move text => .EditName { anchor: name.clone(), text: move text } }
         v.on_key(.Enter, ui.Mods {}, .CommitName)
         v.on_key(.Escape, ui.Mods {}, .CancelName)
-        v.on_input { move e => if e.kind is .Blur { .Send(.LeaveName) } else { .Pass } }
+        v.on_input { move e =>
+            if e.kind is .Focus { return .Send(.FocusCard { anchor: name.clone() }) }
+            if e.kind is .Leave { return .Send(.LeaveCard { anchor: name.clone() }) }
+            if e.kind is .Blur { .Send(.LeaveName) } else { .Pass }
+        }
     }
-}
-
-/// Where the anchor was saved, which opens a map.
-priv fn place_link(mut v: ui.View<anchor.desktop.state.Msg>, name: str, l: anchor.model.Location, p: anchor.desktop.look.Palette) {
-    let text = "Saved at ${anchor.text.fixed4(l.latitude)}, ${anchor.text.fixed4(l.longitude)} · View map"
-    let press = anchor.desktop.look.Press { label: move text, kind: .Link, quiet: true, tip: "Accuracy: approximately ${anchor.text.num(std.f64.floor(l.accuracy + 0.5))} m" }
-    v.row("place", ui.Box { pad: ui.Insets { left: REACH, top: 2.0, right: REACH, bottom: 0.0 } }) { mut v => anchor.desktop.look.button(mut v, "map", press, p, .OpenLocation { anchor: name.clone() }) }
 }
 
 priv struct Choice {
@@ -283,11 +291,11 @@ priv struct Choice {
 }
 
 /// The button with three dots, and its menu while that's open. `about` is what it's for.
-priv fn more(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, key: str, about: str, disabled: bool, choices: [Choice], p: anchor.desktop.look.Palette) {
+priv fn more(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, key: str, about: str, disabled: bool, choices: [Choice], p: anchor.desktop.look.Palette, move reach: Option<anchor.desktop.look.Reach<anchor.desktop.state.Msg>> = .None) {
     let open = s.menu == key
     v.stack("more", ui.Box { w: .Fixed { pt: 32.0 }, h: .Fixed { pt: 32.0 } }) { mut v =>
         let press = anchor.desktop.look.Press { label: "More options for $about", icon: .Some(.More), bare: true, disabled, tip: if open { "" } else { "More options" } }
-        anchor.desktop.look.button(mut v, "button", press, p, .ToggleMenu { key: key.clone() })
+        anchor.desktop.look.button(mut v, "button", press, p, .ToggleMenu { key: key.clone() }, move reach)
         if open {
             let st = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(p.card), border_w: 1.0, border: .Some(p.border), radius: 8.0, shadow_blur: 12.0, shadow_dy: 4.0, shadow_alpha: 0.12 })
             anchor.desktop.look.under(mut v, "menu", 36.0) { mut v =>
