@@ -8,7 +8,7 @@ previews="target/previews"
 mkdir -p "$previews"
 blood build anchor.desktop.preview.main -o "$previews/preview"
 
-for scene in anchors permission layout monitors windows loading dialog; do
+for scene in anchors permission layout layout-monitor layout-many monitors windows loading dialog; do
   for theme in "" -dark; do
     SCENE="$scene$theme" "$previews/preview" --headless-render "$previews/$scene$theme.png" --frames 3
     test -s "$previews/$scene$theme.png"

@@ -50,6 +50,7 @@ pub fn word(ask: anchor.desktop.work.Ask) -> str {
         .Permission => "permission"
         .Anchor { name } => "anchor $name"
         .CurrentWindows => "current windows"
+        .Icons => "icons"
         .Apps => "apps"
         .Monitors => "monitors"
         .Windows => "windows"
@@ -217,6 +218,52 @@ test "Quit and closing the window are different things" {
     assert !s.visible && s.effects[s.effects.len() - 1] is .HideWindow && !quits(s)
     let _ = on(mut s, .TrayPicked { id: "quit" })
     assert quits(s)
+}
+
+test "opening an anchor looks for the icons of its apps, once" {
+    let s = started()
+    assert !has(s, "icons")
+    let _ = on(mut s, .OpenAnchor { name: "Home" })
+    assert has(s, "icons") && s.icons.loading()
+    let paths = Map.new<str, str>()
+    paths.insert("Mail", "/System/Applications/Mail.app")
+    answer(mut s, "icons", .Icons { paths: move paths })
+    assert s.icons.data is .Some(found) && found.lookup("Mail") == .Some("/System/Applications/Mail.app")
+    s.effects.clear()
+    let _ = on(mut s, .Refetch)
+    assert !has(s, "icons")
+}
+
+test "icons that can't be found say nothing and leave those from before" {
+    let s = started()
+    let _ = on(mut s, .OpenAnchor { name: "Home" })
+    answer(mut s, "icons", .Icons { paths: Map.new() })
+    let _ = on(mut s, .CloseAnchor)
+    s.effects.clear()
+    let _ = on(mut s, .OpenAnchor { name: "Home" })
+    answer(mut s, "icons", failed("Unable to read anchors"))
+    assert toasts(s) == "" && s.icons.data is .Some(_) && !s.icons.loading()
+}
+
+test "one display of the map is open until something else is" {
+    let s = started()
+    let _ = on(mut s, .OpenAnchor { name: "Home" })
+    let _ = on(mut s, .OpenMonitor { id: "2", by_key: false })
+    let _ = on(mut s, .RaiseWindow { index: 1 })
+    assert s.monitor == "2" && s.front == .Some(1)
+    // Reading the anchor again doesn't close it.
+    answer(mut s, "anchor Home", saved("Home"))
+    let _ = on(mut s, .Refetch)
+    assert s.monitor == "2" && s.front == .Some(1)
+    // Taking a window out changes which one is second.
+    let _ = on(mut s, .RemoveWindow { saved: window() })
+    answer(mut s, "remove w1 from Home", saved("Home"))
+    assert s.monitor == "2" && s.front is .None
+    let _ = on(mut s, .RaiseWindow { index: 0 })
+    let _ = on(mut s, .OpenMonitor { id: "1", by_key: false })
+    assert s.monitor == "1" && s.front is .None
+    let _ = on(mut s, .CloseAnchor)
+    assert s.monitor == ""
 }
 
 test "renaming sends the trimmed name, shows it at once, and keeps the anchor open" {

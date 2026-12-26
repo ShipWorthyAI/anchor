@@ -1,0 +1,67 @@
+namespace anchor.desktop.apps.tests
+
+/// Answers like `src/native/apps.m`, which writes nothing if there isn't enough room.
+fn write(json: str, mut buf: [u8]) -> i64 {
+    if json.len() <= buf.len() { for i in 0..json.len() { buf[i] = json.byte(i) } }
+    json.len().to_i64()
+}
+
+/// Two running apps, then those in the folders.
+const MAC: str = r#"[
+    {"path": "/Applications/Studio.app", "names": ["Studio", "Studio", "Studio", "", "Studio", "Electron"]},
+    {"path": "/Applications/Chat.app", "names": ["Chat", "Chat", "Chat", "", "Chat", "Electron"]},
+    {"path": "/System/Applications/Calendar.app", "names": ["", "Kalender", "Calendar", "", "Calendar", "Calendar"]},
+    {"path": "/Applications/iTerm.app", "names": ["", "iTerm", "iTerm", "", "iTerm2", "iTerm2"]},
+    {"path": "/Applications/Editor.app", "names": ["", "Editor", "Editor", "", "", "notes"]},
+    {"path": "/System/Applications/Notes.app", "names": ["", "Notizen", "Notes", "", "Notes", "Notes"]},
+    {"path": "/Applications/Old/Notes.app", "names": ["", "Notes", "Notes", "", "Notes", "Notes"]}
+]"#
+
+layer Mac: anchor.desktop.apps.Apps { fn list(mut buf: [u8]) -> i64 { write(MAC, mut buf) } }
+
+fn path(name: str) -> str {
+    provide { Mac } { anchor.desktop.apps.paths([name.clone()]).lookup(name) ?? "none" }
+}
+
+test "an app is found by any of its names" {
+    assert path("Studio") == "/Applications/Studio.app"
+    assert path("Kalender") == "/System/Applications/Calendar.app"
+    assert path("Calendar") == "/System/Applications/Calendar.app"
+    assert path("iTerm") == "/Applications/iTerm.app" && path("iTerm2") == "/Applications/iTerm.app"
+}
+
+test "a running app comes first, and what an app is called before its executable" {
+    assert path("Electron") == "/Applications/Studio.app"
+    assert path("Notes") == "/Applications/Old/Notes.app"
+    // The same letters count more than any name with other ones.
+    assert path("notes") == "/Applications/Editor.app"
+}
+
+test "upper and lower case only matter when there's a choice" {
+    assert path("studio") == "/Applications/Studio.app"
+    assert path("CALENDAR") == "/System/Applications/Calendar.app"
+}
+
+test "an app that isn't on this Mac has no path" {
+    assert path("Safari") == "none" && path("") == "none"
+}
+
+layer Broken: anchor.desktop.apps.Apps { fn list(mut buf: [u8]) -> i64 { write("[{", mut buf) } }
+layer Nothing: anchor.desktop.apps.Apps { fn list(mut _buf: [u8]) -> i64 { 0 } }
+
+test "without an answer from the Mac there are no paths" {
+    provide { Broken } { assert anchor.desktop.apps.paths(["Notes"]).is_empty() }
+    provide { Nothing } { assert anchor.desktop.apps.paths(["Notes"]).is_empty() }
+}
+
+/// A Mac with more apps than the first try has room for.
+layer Full: anchor.desktop.apps.Apps {
+    fn list(mut buf: [u8]) -> i64 {
+        let apps = ["{\"path\": \"/Applications/App $i.app\", \"names\": [\"App $i\"]}" for i in 0..12000]
+        write("[${std.text.join(apps, ",")}]", mut buf)
+    }
+}
+
+test "any number of apps fits" {
+    provide { Full } { assert anchor.desktop.apps.paths(["App 11999"]).lookup("App 11999") == .Some("/Applications/App 11999.app") }
+}

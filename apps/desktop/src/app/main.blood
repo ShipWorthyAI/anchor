@@ -58,7 +58,7 @@ pub fn main() -> u8 {
         std.tasks.Tasks = std.tasks.PoolTasks
         std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio
         std.sys.Clock.Live, std.sys.Random.Live
-        anchor.ax.Ax.Live, anchor.dates.Dates.Live, anchor.desktop.crew.Bell.Live
+        anchor.ax.Ax.Live, anchor.dates.Dates.Live, anchor.desktop.apps.Apps.Live, anchor.desktop.crew.Bell.Live
     } {
         let setup = anchor.host.setup(TITLE)
         anchor.desktop.native.start()

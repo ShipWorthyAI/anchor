@@ -5,10 +5,15 @@ layer Dates: anchor.dates.Dates {
     fn text(ms: i64, fields: str) -> str { anchor.time.american(ms, fields) }
 }
 
+/// A Mac with one app.
+layer OneApp: anchor.desktop.apps.Apps {
+    fn list(mut buf: [u8]) -> i64 { anchor.desktop.apps.tests.write("[{\"path\": \"/Applications/Arc.app\", \"names\": [\"Arc\"]}]", mut buf) }
+}
+
 fn arc() -> anchor.model.Window { anchor.fakes.window("Arc", "Project", 0.0, 0.0, 800.0, 600.0) }
 
 test "every question gets its answer from the core" {
-    provide { anchor.fakes.Fakes, Dates } {
+    provide { anchor.fakes.Fakes, Dates, OneApp } {
         let setup = anchor.fakes.setup()
         anchor.fakes.desk([anchor.fakes.laptop()], [arc()])
         anchor.fakes.say("open ", "")
@@ -20,6 +25,7 @@ test "every question gets its answer from the core" {
         assert anchor.desktop.work.run(setup, .RequestPermission) is .Permission { granted } && granted
         assert anchor.desktop.work.run(setup, .CurrentWindows) is .Layout { layout } && layout.windows == [arc()]
         assert anchor.desktop.work.run(setup, .Apps) is .Apps { names } && names == ["Arc"]
+        assert anchor.desktop.work.run(setup, .Icons) is .Icons { paths } && paths.lookup("Arc") == .Some("/Applications/Arc.app")
         assert anchor.desktop.work.run(setup, .Monitors) is .Monitors { rows } && rows[0].anchors == ["Desk"]
         assert anchor.desktop.work.run(setup, .Windows) is .Windows { windows } && windows == [arc()]
         assert anchor.desktop.work.run(setup, .Rename { name: "Desk", to: "Office" }) is .Anchor { anchor: a } && a.name == "Office"

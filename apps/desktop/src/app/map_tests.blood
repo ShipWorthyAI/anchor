@@ -1,0 +1,275 @@
+namespace anchor.desktop.map.tests
+
+fn monitor(id: str, x: f64, y: f64, width: f64, height: f64) -> anchor.model.Monitor {
+    anchor.model.Monitor { id: id.clone(), name: "Monitor $id", x, y, width, height, scale_factor: 2.0, is_primary: x == 0.0 && y == 0.0 }
+}
+
+fn window(app: str, x: f64, y: f64, width: f64, height: f64) -> anchor.model.Window {
+    anchor.model.Window { id: "$app 1", app_name: app.clone(), title: "", monitor_id: "?", x, y, width, height, is_visible: true, is_minimized: false, is_maximized: false }
+}
+
+fn screens(monitors: [anchor.model.Monitor], windows: [anchor.model.Window]) -> Vec<anchor.desktop.map.Screen> {
+    anchor.desktop.map.screens(anchor.model.Layout { monitors: monitors.to_vec(), windows: windows.to_vec() })
+}
+
+/// `r` in whole points, as "x y w h".
+fn whole(r: ui.Rect) -> str { "${r.x.round().to_i64()} ${r.y.round().to_i64()} ${r.w.round().to_i64()} ${r.h.round().to_i64()}" }
+
+fn places(monitors: [anchor.model.Monitor], w: f64, h: f64) -> Vec<str> { [whole(r) for r in anchor.desktop.map.arrange(screens(monitors, []), w, h)] }
+
+test "displays lie as they're arranged, to scale and in the middle" {
+    // macOS counts up from the bottom left corner of the primary one, so these share a lower edge.
+    assert places([monitor("1", 0.0, 0.0, 1000.0, 500.0), monitor("2", 1000.0, 0.0, 2000.0, 1000.0)], 300.0, 200.0) == ["0 100 100 50", "100 50 200 100"]
+    // One to the left, and one above that's a bit to the right.
+    assert places([monitor("1", 0.0, 0.0, 1000.0, 500.0), monitor("2", -1000.0, -500.0, 1000.0, 1000.0), monitor("3", 200.0, 500.0, 1000.0, 500.0)], 220.0, 150.0) == ["0 50 100 100", "100 50 100 50", "120 0 100 50"]
+}
+
+test "a single display leaves room around it" {
+    assert places([monitor("1", 0.0, 0.0, 1600.0, 1000.0)], 1000.0, 100.0) == ["436 10 128 80"]
+    assert places([monitor("1", 0.0, 0.0, 1600.0, 1000.0)], 160.0, 1000.0) == ["0 450 160 100"]
+}
+
+test "displays that say nothing about their size are left out" {
+    assert screens([], [window("Mail", 0.0, 0.0, 100.0, 100.0)]).is_empty() && anchor.desktop.map.arrange([], 100.0, 100.0).is_empty()
+    assert ["${s.monitor.id} ${s.windows.len()}" for s in screens([monitor("1", 0.0, 0.0, 0.0, 0.0), monitor("2", 100.0, 0.0, 1000.0, 500.0)], [window("Mail", 0.0, 0.0, 100.0, 100.0)])] == ["2 1"]
+}
+
+test "a window is on the display that shows most of it, or else the closest one" {
+    let on = screens([monitor("1", 0.0, 0.0, 1000.0, 500.0), monitor("2", -1000.0, 0.0, 1000.0, 1000.0)], [
+        window("Mail", 10.0, 10.0, 100.0, 100.0)
+        window("Notes", -80.0, 10.0, 100.0, 100.0)
+        window("Maps", 5000.0, 10.0, 100.0, 100.0)
+        window("Mail", 200.0, 10.0, 100.0, 100.0)
+        // The other display reaches 500 points higher than the primary one.
+        window("Music", -900.0, -400.0, 100.0, 100.0)
+    ])
+    assert ["${s.monitor.id}: ${std.text.join(["$i" for i in s.windows], " ")}" for s in on] == ["2: 1 4", "1: 0 2 3"]
+}
+
+test "a display shows each of its apps once" {
+    let windows = [window("Mail", 0.0, 0.0, 10.0, 10.0), window("Notes", 0.0, 0.0, 10.0, 10.0), window("Mail", 5.0, 5.0, 10.0, 10.0)]
+    assert anchor.desktop.map.apps(screens([monitor("1", 0.0, 0.0, 1000.0, 500.0)], windows)[0], windows) == ["Mail", "Notes"]
+}
+
+fn grid(n: u64, w: f32, h: f32) -> str {
+    let g = anchor.desktop.map.grid(n, w, h)
+    "${g.shown} of ${g.side.to_u64()} in ${g.columns}"
+}
+
+test "icons are as large as fits, and the last place says how many are missing" {
+    assert grid(1, 200.0, 100.0) == "1 of 44 in 1"
+    assert grid(1, 400.0, 200.0) == "1 of 60 in 1"
+    assert grid(4, 110.0, 100.0) == "4 of 44 in 2"
+    assert grid(11, 100.0, 40.0) == "9 of 16 in 5"
+    // No room for even one says nothing, rather than half of something.
+    assert grid(3, 10.0, 10.0) == "0 of 16 in 0" && grid(0, 100.0, 100.0) == "0 of 0 in 0"
+}
+
+/// The panes of `windows` on a display of 1000 by 1000 points, drawn 200 points wide.
+fn panes(windows: [anchor.model.Window], front: Option<u64>) -> Vec<anchor.desktop.map.Pane> {
+    let on = screens([monitor("1", 0.0, 0.0, 1000.0, 1000.0)], windows)
+    anchor.desktop.map.panes(windows, anchor.desktop.map.stack(on[0], windows, front), on[0].monitor, 200.0)
+}
+
+/// The apps of `found` from back to front.
+fn order(windows: [anchor.model.Window], found: [anchor.desktop.map.Pane]) -> str { std.text.join([windows[pane.window].app_name.clone() for pane in found], " ") }
+
+test "a window is in its place, and one that reaches past the edge where restoring it puts it" {
+    assert [whole(pane.at) for pane in panes([window("Mail", 500.0, 250.0, 500.0, 750.0)], .None)] == ["100 50 100 150"]
+    assert [whole(pane.at) for pane in panes([window("Mail", 800.0, -100.0, 500.0, 500.0)], .None)] == ["100 0 100 100"]
+    assert [whole(pane.at) for pane in panes([window("Mail", -500.0, -500.0, 3000.0, 3000.0)], .None)] == ["0 0 200 200"]
+}
+
+test "smaller windows lie on larger ones, and the one that was pressed on all" {
+    let windows = [window("Mail", 0.0, 0.0, 300.0, 300.0), window("Notes", 0.0, 0.0, 900.0, 900.0), window("Maps", 0.0, 0.0, 500.0, 500.0), window("Music", 500.0, 500.0, 300.0, 300.0)]
+    // Of two that are as large, the first is in front, as macOS lists the windows of an app.
+    assert order(windows, panes(windows, .None)) == "Notes Maps Music Mail"
+    assert order(windows, panes(windows, .Some(1))) == "Maps Music Mail Notes"
+}
+
+test "minimized and hidden windows only show when they're pressed" {
+    let windows = [window("Mail", 0.0, 0.0, 300.0, 300.0), anchor.model.Window { is_minimized: true, ..window("Notes", 0.0, 0.0, 900.0, 900.0) }, anchor.model.Window { is_visible: false, ..window("Maps", 0.0, 0.0, 500.0, 500.0) }]
+    assert order(windows, panes(windows, .None)) == "Mail"
+    assert order(windows, panes(windows, .Some(1))) == "Mail Notes"
+}
+
+test "a title moves to where nothing covers it" {
+    // Nothing in front, something over the start of the title, and something over all of it.
+    let at = ui.Rect.new(0.0, 0.0, 200.0, 200.0)
+    assert whole(anchor.desktop.map.spot(at, [])) == "0 0 200 24"
+    assert whole(anchor.desktop.map.spot(at, [ui.Rect.new(150.0, 100.0, 50.0, 50.0)])) == "0 0 200 24"
+    assert whole(anchor.desktop.map.spot(at, [ui.Rect.new(0.0, 0.0, 50.0, 50.0)])) == "50 0 150 24"
+    assert whole(anchor.desktop.map.spot(at, [ui.Rect.new(0.0, 0.0, 190.0, 100.0)])) == "0 100 200 24"
+    assert whole(anchor.desktop.map.spot(at, [ui.Rect.new(0.0, 0.0, 200.0, 190.0)])) == "0 0 0 0"
+    // A small window has room for a small icon.
+    assert whole(anchor.desktop.map.spot(ui.Rect.new(10.0, 10.0, 30.0, 12.0), [])) == "10 10 30 12"
+}
+
+test "windows that can't be seen are listed on the one in front of them" {
+    let windows = [window("Mail", 0.0, 0.0, 900.0, 900.0), window("Notes", 0.0, 0.0, 900.0, 900.0), window("Maps", 0.0, 0.0, 910.0, 910.0), window("Music", 500.0, 500.0, 300.0, 300.0)]
+    let found = panes(windows, .None)
+    assert order(windows, found) == "Maps Notes Mail Music"
+    assert [pane.host for pane in found] == [.Some(2), .Some(2), .None, .None]
+    // The frontmost first, under the title of the one that lists them.
+    assert [whole(pane.label) for pane in found] == ["0 48 180 24", "0 24 180 24", "0 0 180 24", "100 100 60 24"]
+}
+
+test "a window with too little room for a list counts the rest" {
+    let windows = [window(app, 0.0, 0.0, 900.0, 260.0) for app in ["Mail", "Notes", "Maps", "Music"]]
+    let found = panes(windows, .None)
+    assert [pane.more for pane in found] == [0, 0, 0, 2]
+    assert [pane.label.w > 0.0 for pane in found] == [false, false, true, true]
+}
+
+test "a stand-in has the app's first letter and always the same color" {
+    assert anchor.desktop.map.letter("iTerm") == "I" && anchor.desktop.map.letter(" übersicht") == "Ü" && anchor.desktop.map.letter("") == "?"
+    assert anchor.desktop.map.tint("Mail") == anchor.desktop.map.tint("Mail") && anchor.desktop.map.tint("Mail") != anchor.desktop.map.tint("Notes")
+}
+
+const MAP: str = "app/content/map"
+const BACK: str = "app/content/map/head/back/press"
+
+fn open(scene: str) -> anchor.desktop.view.tests.Bench { anchor.desktop.view.tests.open(scene) }
+
+fn shows(b: anchor.desktop.view.tests.Bench, id: ui.Id) -> bool { b.w.rect_of(id) is .Some(_) }
+
+/// What the panel says, with what's only for screen readers.
+fn says(b: anchor.desktop.view.tests.Bench) -> str {
+    let text = b.text()
+    let from = text.find("Last saved") catch { std.NotFound { .. } => 0 }
+    let to = text.find("|Monitors|Built-in") catch { std.NotFound { .. } => text.len() }
+    "${text[std.num.min(from, to)..to]}"
+}
+
+test "the page of an anchor starts with a map of its displays" {
+    let b = open("layout")
+    assert says(b).ends_with("Studio Display, 2 apps, 2 windows|S|T|Studio Display|Built-in Retina Display, 2 apps, 2 windows|S|M|Built-in Retina Display|Click a monitor to see its windows")
+    let .Some(left) = b.w.rect_of(anchor.desktop.map.screen_button("2")) else { return std.test.fail_msg("no Studio Display") }
+    let .Some(right) = b.w.rect_of(anchor.desktop.map.screen_button("1")) else { return std.test.fail_msg("no Built-in Retina Display") }
+    assert left.right() <= right.x && left.w > right.w && (left.bottom() - right.bottom()).abs() < 1.0
+    assert !open("list").shows(MAP) && !open("dialog").shows("dialog/middle/panel/map")
+}
+
+test "without displays there's no map" {
+    let b = open("layout")
+    b.s.detail.data = .Some(anchor.model.Anchor { name: "Desk", timestamp: 0, monitors: [], windows: [] })
+    b.redraw()
+    assert !b.shows(MAP) && b.says("No monitors saved in this layout.")
+}
+
+test "the line under the displays is about the one under the pointer" {
+    let b = open("layout")
+    b.point("$MAP/area/screen:2/at/press")
+    assert says(b).ends_with("|Studio Display · 2560 × 1440 · 2 apps · 2 windows")
+}
+
+test "pressing a display shows its windows, and the button goes back" {
+    let b = open("layout")
+    b.click("$MAP/area/screen:2/at/press")
+    assert b.s.monitor == "2" && !shows(b, anchor.desktop.map.screen_button("1"))
+    b.send(.Move { x: 0.0, y: 0.0 })
+    assert says(b).contains("Back to all monitors|All monitors|Studio Display|2560 × 1440 · 2 apps · 2 windows|")
+    assert says(b).ends_with("|Terminal, anchor, 1280 × 1040|T|anchor|Safari, Blood: a programming language, 1280 × 1040|S|Blood: a programming language")
+    // The lists stay as they are.
+    assert b.says("|Monitors|Built-in Retina Display|Primary|")
+    b.click(BACK)
+    assert b.s.monitor == "" && shows(b, anchor.desktop.map.screen_button("1"))
+    // Moving the focus would put a ring around something that was clicked.
+    assert !b.w.focus_visible()
+}
+
+test "Escape goes back to all displays, after the menu and the name that are open" {
+    let b = open("layout-monitor")
+    b.press("app/content/anchor/body/header/actions/more/button/body/press")
+    b.send(.Key { key: .Escape })
+    assert b.s.menu == "" && b.s.monitor == "2"
+    b.send(.Focus { id: anchor.desktop.view.tests.at("app/content/anchor/body/header/title/name/field") })
+    b.send(.Key { key: .Escape })
+    assert b.s.monitor == "2"
+    b.send(.Key { key: .Escape })
+    assert b.s.monitor == "" && b.s.open_anchor == "Desk"
+    b.send(.Key { key: .Escape })
+    assert b.s.open_anchor == "Desk"
+}
+
+test "the keyboard gets to every display and back, and the focus goes along" {
+    let b = open("layout")
+    b.send(.Focus { id: anchor.desktop.map.screen_button("2") })
+    b.send(.Key { key: .Tab })
+    assert b.w.eph.focus == anchor.desktop.map.screen_button("1") && b.w.focus_visible()
+    b.send(.Key { key: .Enter })
+    assert b.s.monitor == "1" && b.w.eph.focus == anchor.desktop.map.back_button()
+    // The next stop is a window.
+    b.send(.Key { key: .Tab })
+    b.send(.Key { key: .Space })
+    assert b.s.front is .Some(_) && b.s.monitor == "1"
+    b.send(.Key { key: .Escape })
+    assert b.s.monitor == "" && b.w.eph.focus == anchor.desktop.map.screen_button("1")
+    b.send(.Key { key: .Space })
+    b.send(.Key { key: .Enter })
+    assert b.s.monitor == "" && b.w.eph.focus == anchor.desktop.map.screen_button("1")
+}
+
+test "every window of a display can be read and pressed" {
+    let b = open("layout-monitor")
+    // Mail is right behind Safari, and Music is minimized.
+    assert says(b).contains("|Safari, Blood: a programming language, 1500 × 1380|S|Blood: a programming language|Mail, Inbox, 1500 × 1380|M|Inbox|")
+    assert says(b).ends_with("|Minimized|Music, Music, 1000 × 700, minimized|M")
+    b.point("$MAP/area/screen/at/window:2/at/press")
+    assert says(b).contains("|All monitors|Studio Display|Mail · Inbox · 1500 × 1380|") && b.shows("$MAP/area/screen/at/outline")
+    b.click("$MAP/area/screen/at/window:2/at/press")
+    assert b.s.front == .Some(2) && says(b).contains("|Mail, Inbox, 1500 × 1380|M|Inbox|Safari, Blood: a programming language, 1500 × 1380|S|")
+    b.click("$MAP/area/screen/at/window:6/at/press")
+    assert b.s.front == .Some(6) && !b.says("Minimized|")
+    // Another display starts without a window in front.
+    b.click(BACK)
+    b.click("$MAP/area/screen:2/at/press")
+    assert b.s.front is .None && b.says("Minimized|")
+}
+
+test "the map follows the window's size and leaves room for the lists" {
+    for scene in ["layout", "layout-monitor", "layout-many"] {
+        let b = open(scene)
+        for (width, height, tall) in [(800.0f32, 600.0f32, 264.0f32), (640.0, 400.0, 200.0), (1600.0, 1200.0, 360.0)] {
+            b.send(.Resize { width, height })
+            let .Some(r) = b.w.rect_of(anchor.desktop.view.tests.at(MAP)) else { return std.test.fail_msg("no map") }
+            assert r.w == width - 303.0 && r.h == tall
+        }
+    }
+    let b = open("layout-monitor")
+    b.send(.Resize { width: 640.0, height: 400.0 })
+    // There's no room for the longer name of the button.
+    assert says(b).contains("Back to all monitors|Back|Studio Display|")
+}
+
+test "leaving the page and opening another anchor close the display" {
+    let leave: Vec<anchor.desktop.state.Msg> = [.CloseAnchor, .Go { section: .Monitors }, .OpenAnchor { name: "Laptop" }, .ShowApp { name: "Mail" }]
+    for msg in leave {
+        let b = open("layout-monitor")
+        b.s.front = .Some(1)
+        b.message(msg.clone())
+        assert b.s.monitor == "" && b.s.front is .None
+    }
+}
+
+test "a display that's no longer in the anchor makes room for the others" {
+    let b = open("layout-monitor")
+    let l = anchor.desktop.preview.state("layout").detail.data
+    if move l is .Some(a) { b.s.detail.data = .Some(anchor.model.Anchor { name: "Desk", timestamp: 0, monitors: [a.monitors[0].clone()], windows: a.windows.clone() }) }
+    b.redraw()
+    assert shows(b, anchor.desktop.map.screen_button("1")) && !b.shows(BACK) && b.says("Click the monitor to see its windows")
+}
+
+test "an app shows its icon once it's known where it is" {
+    let b = open("layout")
+    b.s.icons.request = 99
+    b.redraw()
+    // Letters that turn into icons would flicker.
+    assert says(b).contains("Studio Display, 2 apps, 2 windows|Studio Display|")
+    let paths = Map.new<str, str>()
+    paths.insert("Safari", "/Applications/Safari.app")
+    b.s.pending.push(anchor.desktop.state.Pending { id: 99, call: .ListIcons })
+    b.message(.Answered { id: 99, answer: .Icons { paths: move paths } })
+    // Terminal isn't on this Mac.
+    assert says(b).contains("Studio Display, 2 apps, 2 windows|/Applications/Safari.app|T|Studio Display|")
+}

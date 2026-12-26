@@ -163,16 +163,27 @@ priv const ACCENTS: [str; 19] = [
     "nñńņň", "oòóôõöøōŏő", "rŕŗř", "sśŝşš", "tţť", "uùúûüũūŭůűų", "wŵ", "yýÿŷ", "zźżž"
 ]
 
-priv fn lower(c: u32) -> u32 {
+priv fn lower_letter(c: u32) -> u32 {
     match std.text.Char.check(c) {
         .Some(char) => std.text.lower_char(char)
         .None => c
     }
 }
 
+/// `text` in lower case.
+pub fn lower(text: str) -> str { std.text.join([std.text.from_scalar(lower_letter(c)) for c in text.chars()], "") }
+
+/// The letter `c` as text, in upper case.
+pub fn upper(c: u32) -> str {
+    match std.text.Char.check(c) {
+        .Some(char) => std.text.from_scalar(std.text.upper_char(char))
+        .None => ""
+    }
+}
+
 /// The letter under an accent, for Latin letters: `Ü` and `ü` give `u`.
 priv fn base(c: u32) -> u32 {
-    let low = lower(c)
+    let low = lower_letter(c)
     if low < 128 || low > 0x17E { return low }
     for group in ACCENTS {
         for other in group.chars() { if other == low { return group.byte(0).to_u32() } }
@@ -216,7 +227,7 @@ priv fn by_weight(a: str, b: str, weigh: |u32| -> u64) -> Ordering {
 pub fn compare(a: str, b: str) -> Ordering {
     let letters = by_weight(a, b) { c => weight(c) }
     if letters != .Equal { return letters }
-    let accents = by_weight(a, b) { c => if lower(c) == base(c) { 0 } else { lower(c).to_u64() } }
+    let accents = by_weight(a, b) { c => if lower_letter(c) == base(c) { 0 } else { lower_letter(c).to_u64() } }
     if accents != .Equal { return accents }
-    by_weight(a, b) { c => if lower(c) == c { 0 } else { 1 } }
+    by_weight(a, b) { c => if lower_letter(c) == c { 0 } else { 1 } }
 }

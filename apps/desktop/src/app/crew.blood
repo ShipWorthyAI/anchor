@@ -3,7 +3,7 @@
 namespace anchor.desktop.crew
 
 /// How many threads there are, and so how many questions can be under way. Opening an anchor asks
-/// five things at once, and a slow save mustn't hold up the rest.
+/// six things at once, and a slow save mustn't hold up the rest.
 pub const SIZE: u64 = 8
 
 /// Tells the window's thread that there's an answer.

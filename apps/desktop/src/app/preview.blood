@@ -22,12 +22,57 @@ priv fn saved() -> anchor.model.Layout {
     }
 }
 
-priv fn row(name: str, current: bool, place: bool) -> anchor.desktop.work.Row {
+/// The display on the left of `saved` with windows that lie on each other. Two are in the same place,
+/// one reaches past the edge, and one is minimized.
+priv fn crowded() -> anchor.model.Layout {
+    let l = saved()
+    l.windows = [l.windows[1].clone()]
+    for (app, title, x, y, width, height) in [
+        ("Safari", "Blood: a programming language", 0.0f64, 30.0f64, 1500.0f64, 1380.0f64)
+        ("Mail", "Inbox", 0.0, 30.0, 1500.0, 1380.0)
+        ("Terminal", "anchor", 1540.0, 30.0, 1000.0, 760.0)
+        ("Notes", "Groceries", 1100.0, 560.0, 900.0, 700.0)
+        ("Calendar", "December", 1900.0, 860.0, 900.0, 520.0)
+        ("Music", "Music", 400.0, 200.0, 1000.0, 700.0)
+    ] {
+        l.windows.push(anchor.model.Window { y: y - 323.0, height, ..window(app, title, "2", x - 2560.0, width) })
+    }
+    l
+}
+
+/// Five displays, some above others, and one with more apps than there's room for.
+priv fn many() -> anchor.model.Layout {
+    let l = saved()
+    for (id, name, x, y, width, height) in [("3", "LG UltraFine", 1728.0f64, 0.0f64, 1920.0f64, 1080.0f64), ("4", "Studio Display", -2560.0, 1440.0, 2560.0, 1440.0), ("5", "DELL U2720Q", 3648.0, -400.0, 1080.0, 1920.0)] {
+        l.monitors.push(anchor.model.Monitor { y, ..monitor(id, name, x, width, height, 2.0) })
+    }
+    for app in ["Mail", "Notes", "Calendar", "Maps", "Photos", "Reminders", "Books", "Preview", "Podcasts", "News", "Stocks"] {
+        l.windows.push(window(app, app, "3", 1800.0, 800.0))
+    }
+    for (app, x, y) in [("Xcode", -2400.0f64, -1700.0f64), ("Terminal", -1400.0, -1700.0), ("Console", 3700.0, 100.0)] {
+        l.windows.push(anchor.model.Window { y, ..window(app, app, "4", x, 900.0) })
+    }
+    l
+}
+
+priv fn row(name: str, l: anchor.model.Layout, current: bool, place: bool) -> anchor.desktop.work.Row {
     let location: Option<anchor.model.Location> = if place { .Some(anchor.model.Location { latitude: 47.6205, longitude: -122.3493, accuracy: 35.0, timestamp: 0 }) } else { .None }
     anchor.desktop.work.Row {
-        anchor: anchor.model.Summary { name: name.clone(), is_current: current, location, timestamp: 0, monitors_count: 2, apps_count: 3, windows_count: 4 }
+        anchor: anchor.model.Summary { name: name.clone(), is_current: current, location, timestamp: 0, monitors_count: l.monitors.len(), apps_count: anchor.model.apps_in(l.windows), windows_count: l.windows.len() }
         saved_at: "12/24/2026, 9:41 AM"
     }
+}
+
+/// Where every Mac has some of the apps in the scenes. Stand-ins show for the others, and elsewhere.
+priv fn icons() -> Map<str, str> {
+    let out = Map.new<str, str>()
+    if !std.os.macos() { return out }
+    out.insert("Safari", "/Applications/Safari.app")
+    for name in ["Books", "Calendar", "Mail", "Maps", "Music", "News", "Notes", "Photos", "Podcasts", "Preview", "Reminders", "Stocks"] {
+        out.insert(name.clone(), "/System/Applications/$name.app")
+    }
+    for name in ["Console", "Terminal"] { out.insert(name.clone(), "/System/Applications/Utilities/$name.app") }
+    out
 }
 
 /// The app with `scene` on screen.
@@ -35,14 +80,19 @@ pub fn state(scene: str) -> anchor.desktop.state.State {
     let s = anchor.desktop.state.State.new()
     s.dark = scene.ends_with("-dark")
     s.visible = true
-    s.apps.data = .Some(["Music", "Safari", "Terminal"])
+    let l = if scene.starts_with("layout-monitor") { crowded() } else if scene.starts_with("layout-many") { many() } else { saved() }
+    let names: Vec<str> = []
+    for w in l.windows { if !names.contains(w.app_name) { names.push(w.app_name.clone()) } }
+    names.sort()
+    s.apps.data = .Some(move names)
     s.permission.data = .Some(true)
-    s.anchors.data = .Some([row("Desk", true, true), row("Laptop", false, false)])
+    s.anchors.data = .Some([row("Desk", l, true, true), row("Laptop", saved(), false, false)])
     let now = saved()
     now.windows[2].x = -1000.0
     s.current.data = .Some(anchor.model.Layout { monitors: now.monitors.clone(), windows: [now.windows[0].clone(), now.windows[2].clone(), window("Safari", "New tab", "1", 100.0, 800.0)] })
     s.monitors.data = .Some([anchor.model.SavedMonitor { monitor: saved().monitors[0].clone(), anchors: ["Desk", "Laptop"] }, anchor.model.SavedMonitor { monitor: saved().monitors[1].clone(), anchors: ["Desk"] }])
     s.windows.data = .Some(saved().windows.clone())
+    s.icons.data = .Some(icons())
     if scene.starts_with("anchors") {
         s.menu = "anchor:Desk"
     } else if scene.starts_with("permission") {
@@ -51,8 +101,9 @@ pub fn state(scene: str) -> anchor.desktop.state.State {
         s.anchors.error = "Unable to read anchors"
     } else if scene.starts_with("layout") {
         s.open_anchor = "Desk"
-        s.detail.data = .Some(anchor.model.Anchor { name: "Desk", timestamp: 0, monitors: saved().monitors.clone(), windows: saved().windows.clone() })
+        s.detail.data = .Some(anchor.model.Anchor { name: "Desk", timestamp: 0, monitors: l.monitors.clone(), windows: l.windows.clone() })
         s.unfolded = ["app:Safari"]
+        if scene.starts_with("layout-monitor") { s.monitor = "2" }
     } else if scene.starts_with("monitors") {
         s.section = .Monitors
         s.unfolded = ["monitor:1"]
@@ -78,6 +129,6 @@ pub fn state(scene: str) -> anchor.desktop.state.State {
 pub fn main() -> u8 needs { std.sys.Env } {
     provide { ui.WindowHost } {
         let scene = std.sys.Env.var("SCENE") ?? "anchors"
-        ui.run("Anchor", 1100.0, if scene.starts_with("layout") { 1500.0 } else { 760.0 }, state(scene), anchor.desktop.view.draw) { mut _s, move _msg, move cmds => move cmds }
+        ui.run("Anchor", 1100.0, if scene.starts_with("layout") { 1900.0 } else { 760.0 }, state(scene), anchor.desktop.view.draw) { mut _s, move _msg, move cmds => move cmds }
     }
 }

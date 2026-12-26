@@ -143,7 +143,7 @@ priv fn anchors(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.stat
     let w = v.width() - SIDEBAR - 48.0
     if !s.open_anchor.is_empty() {
         for row in rows { if row.anchor.name == s.open_anchor { anchor_card(mut v, "anchor", s, row, true, w, p) } }
-        details(mut v, s, p)
+        details(mut v, s, w, p)
         return
     }
     if rows.is_empty() {
@@ -325,8 +325,8 @@ priv fn choice(mut v: ui.View<anchor.desktop.state.Msg>, c: Choice, p: anchor.de
     }
 }
 
-/// What the open anchor saved, next to what's open now.
-priv fn details(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, p: anchor.desktop.look.Palette) {
+/// What the open anchor saved, on a map and next to what's open now. The page is `w` points wide.
+priv fn details(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, w: f32, p: anchor.desktop.look.Palette) {
     if !s.detail.error.is_empty() {
         anchor.desktop.look.alert(mut v, "no-layout", "Unable to load layout", s.detail.error, p)
         return
@@ -341,7 +341,9 @@ priv fn details(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.stat
     }
     if !s.current.error.is_empty() { anchor.desktop.look.alert(mut v, "no-current", "Unable to load current windows", s.current.error, p) }
     let now: Option<anchor.model.Layout> = if s.current.error.is_empty() && s.current.data is .Some(l) { .Some(l.clone()) } else { .None }
-    contents(mut v, s, anchor.model.Layout { monitors: a.monitors.clone(), windows: a.windows.clone() }, now, true, p)
+    let saved = anchor.model.Layout { monitors: a.monitors.clone(), windows: a.windows.clone() }
+    anchor.desktop.map.draw(mut v, s, saved, w, p)
+    contents(mut v, s, saved, now, true, p)
 }
 
 @inline

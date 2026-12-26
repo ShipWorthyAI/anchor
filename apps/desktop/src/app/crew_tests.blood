@@ -4,6 +4,8 @@ layer Quiet: anchor.desktop.crew.Bell { fn ring() {} }
 
 layer Dates: anchor.dates.Dates { fn text(ms: i64, fields: str) -> str { anchor.time.american(ms, fields) } }
 
+layer NoApps: anchor.desktop.apps.Apps { fn list(mut _buf: [u8]) -> i64 { 0 } }
+
 /// Accessibility without any windows.
 layer NoWindows: anchor.ax.Ax {
     fn all_apps() -> i32 { 1 }
@@ -16,7 +18,7 @@ layer NoWindows: anchor.ax.Ax {
 }
 
 test "questions asked together are answered by other threads, with real files" {
-    provide { std.tasks.Tasks = std.tasks.PoolTasks, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Clock.Live, std.sys.Random.Live, NoWindows, Dates, Quiet } {
+    provide { std.tasks.Tasks = std.tasks.PoolTasks, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Clock.Live, std.sys.Random.Live, NoWindows, NoApps, Dates, Quiet } {
         let temp = std.r#test.TempDir.new()?
         defer temp.close_quiet()
         let setup = anchor.host.Setup { home: temp.path().clone() }

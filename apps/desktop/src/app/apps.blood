@@ -1,0 +1,61 @@
+/// Where the Mac has the apps in the saved anchors, for their icons.
+namespace anchor.desktop.apps
+
+priv shareable extern service AppsSys { fn list(mut buf: [u8]) -> i64 = "anchor_desktop_apps" }
+
+/// `src/native/apps.h` says what this does. Tests answer with a layer of their own.
+pub shareable service Apps default Apps.Live { fn list(mut buf: [u8]) -> i64 }
+
+pub layer Apps.Live: Apps needs { AppsSys } { fn list(mut buf: [u8]) -> i64 { AppsSys.list(mut buf) } }
+
+/// An app on this Mac. The names at the same place in `names` are of the same kind, from what the
+/// user knows it by to what its executable is called.
+@derive(std.Json)
+priv struct App {
+    path: str
+    names: Vec<str>
+}
+
+/// Enough for a thousand apps.
+priv const ROOM: u64 = 512 * 1024
+
+priv fn installed() -> Vec<App> needs { Apps } {
+    let buf: Vec<u8> = Vec.filled(ROOM, 0)
+    let n = Apps.list(mut buf)
+    if n > buf.len().to_i64() {
+        buf = Vec.filled(n.to_u64(), 0)
+        n = Apps.list(mut buf)
+    }
+    // An app can be installed between the two.
+    if n <= 0 || n > buf.len().to_i64() { return [] }
+    std.json.decode<Vec<App>>(std.text.from_utf8_lossy(buf[0..n.to_u64()])) catch { std.json.Bad { .. } => [] }
+}
+
+/// The path of the app that's called `name`. A better kind of name counts more than the order of
+/// the apps, and upper and lower case only count while that finds one.
+priv fn find(apps: [App], name: str) -> Option<str> {
+    // Apps have "" for the kinds of names they lack.
+    if name.is_empty() { return .None }
+    let kinds: u64 = 0
+    for app in apps { kinds = std.num.max(kinds, app.names.len()) }
+    let lower = anchor.text.lower(name)
+    for exact in [true, false] {
+        for kind in 0..kinds {
+            for app in apps {
+                if kind >= app.names.len() { continue }
+                let other = app.names[kind]
+                if other == name || !exact && other.len() == name.len() && anchor.text.lower(other) == lower { return .Some(app.path.clone()) }
+            }
+        }
+    }
+    .None
+}
+
+/// The paths of the apps called `names`, by name. Those that aren't on this Mac are left out.
+pub fn paths(names: [str]) -> Map<str, str> needs { Apps } {
+    let out = Map.new<str, str>()
+    if names.is_empty() { return out }
+    let apps = installed()
+    for name in names { if find(apps, name) is .Some(path) { out.insert(name.clone(), move path) } }
+    out
+}

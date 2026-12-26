@@ -1,0 +1,6 @@
+namespace anchor.text.tests
+
+test "upper and lower case work with any alphabet" {
+    assert anchor.text.lower("iTerm 2 ÜBER Ωmega") == "iterm 2 über ωmega" && anchor.text.lower("") == ""
+    assert [anchor.text.upper(c) for c in "aü9".chars()] == ["A", "Ü", "9"]
+}
