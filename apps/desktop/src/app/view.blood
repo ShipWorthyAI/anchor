@@ -2,7 +2,8 @@
 namespace anchor.desktop.view
 
 priv const SIDEBAR: f32 = 256.0
-/// As tall as macOS's own title bar.
+/// As tall as macOS's own title bar, which holds the window's buttons and moves the window. It's
+/// see-through, so nothing to click can be under it.
 priv const TITLE_BAR: f32 = 28.0
 /// Widest that the app names in the sidebar can be.
 priv const APP_NAME: f32 = 192.0
@@ -15,10 +16,12 @@ pub fn draw(s: anchor.desktop.state.State, mut v: ui.View<anchor.desktop.state.M
     let p = anchor.desktop.look.palette(s.dark)
     let bg = v.style(ui.Style { bg: .Some(p.bg) })
     v.stack("root", ui.Box { h: .Fill, style: bg }) { mut v =>
+        backdrop(mut v, p)
         if !s.menu.is_empty() { shield(mut v, "shield", .ToggleMenu { key: s.menu.clone() }) }
         v.row("app", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: TITLE_BAR, right: 0.0, bottom: 0.0 } }) { mut v =>
             sidebar(mut v, s, p)
-            v.scroll("content", ui.Box { h: .Fill, gap: 24.0, pad: ui.Insets.all(24.0) }) { mut v =>
+            // The heading is level with the sidebar's.
+            v.scroll("content", ui.Box { h: .Fill, gap: 24.0, pad: ui.Insets { left: 24.0, top: 12.0, right: 24.0, bottom: 24.0 } }) { mut v =>
                 match s.section {
                     .Anchors => anchors(mut v, s, p)
                     .Monitors => monitors(mut v, s, p)
@@ -26,22 +29,18 @@ pub fn draw(s: anchor.desktop.state.State, mut v: ui.View<anchor.desktop.state.M
                 }
             }
         }
-        title_bar(mut v, p)
         if s.dialog is .Some(d) { dialog(mut v, s, d, p) }
         toasts(mut v, s, p)
     }
 }
 
-/// What macOS draws the window's buttons on. The window has no title bar of its own: without this,
-/// they would be on top of the sidebar.
-priv fn title_bar(mut v: ui.View<anchor.desktop.state.Msg>, p: anchor.desktop.look.Palette) {
-    let st = v.style(ui.Style { bg: .Some(p.sidebar) })
-    v.col("titlebar", ui.Box { h: .Fixed { pt: TITLE_BAR }, style: st }) { mut v =>
-        // Screen readers get the title from the window.
+/// The sidebar's color and edge, up to the top of the window, where its buttons are.
+priv fn backdrop(mut v: ui.View<anchor.desktop.state.Msg>, p: anchor.desktop.look.Palette) {
+    v.row("backdrop", ui.Box { h: .Fill }) { mut v =>
         v.decorative()
-        v.row("title", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => anchor.desktop.look.word(mut v, "text", "Anchor", 13.0, ui.FACE_SEMIBOLD, p.text) }
-        let line = v.style(ui.Style { bg: .Some(p.border) })
-        v.rect("line", ui.Box { h: .Fixed { pt: 1.0 }, style: line })
+        let st = v.style(ui.Style { bg: .Some(p.sidebar) })
+        v.rect("sidebar", ui.Box { w: .Fixed { pt: SIDEBAR - 1.0 }, h: .Fill, style: st })
+        line_v(mut v, "edge", p)
     }
 }
 
@@ -57,8 +56,7 @@ priv fn shield(mut v: ui.View<anchor.desktop.state.Msg>, key: str, move close: a
 }
 
 priv fn sidebar(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, p: anchor.desktop.look.Palette) {
-    let st = v.style(ui.Style { bg: .Some(p.sidebar) })
-    v.row("sidebar", ui.Box { w: .Fixed { pt: SIDEBAR }, h: .Fill, style: st }) { mut v =>
+    v.col("sidebar", ui.Box { w: .Fixed { pt: SIDEBAR - 1.0 }, h: .Fill }) { mut v =>
         v.scroll("items", ui.Box { h: .Fill, gap: 4.0, pad: ui.Insets.all(8.0) }) { mut v =>
             v.row("title", ui.Box { pad: ui.Insets.all(8.0) }) { mut v => anchor.desktop.look.words(mut v, "text", "Settings", 18.0, ui.FACE_SEMIBOLD, p.text) }
             place(mut v, "anchors", "Anchors", .Some(.Anchor), s.section == .Anchors, p, .Go { section: .Anchors })
@@ -73,7 +71,14 @@ priv fn sidebar(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.stat
                 }
             }
         }
-        line_v(mut v, "edge", p)
+        let line = v.style(ui.Style { bg: .Some(p.border) })
+        v.rect("line", ui.Box { h: .Fixed { pt: 1.0 }, style: line })
+        v.decorative()
+        v.row("about", ui.Box { h: .Fixed { pt: 40.0 }, align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+            anchor.desktop.look.link(mut v, "version", "Anchor v${anchor.VERSION}", "What's new in this version", p, .OpenPage { url: "${anchor.RELEASES}/tag/v${anchor.VERSION}" })
+            v.space()
+            anchor.desktop.look.link(mut v, "releases", "Releases", "All versions of Anchor", p, .OpenPage { url: anchor.RELEASES.clone() })
+        }
     }
 }
 

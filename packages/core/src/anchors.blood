@@ -187,6 +187,9 @@ pub fn open_map(setup: anchor.host.Setup, name: str) needs { anchor.host.Needs }
     run("open", ["https://maps.apple.com/?ll=$place&q=Saved%20Anchor"])?
 }
 
+/// Shows `url` in the user's browser.
+pub fn open_page(url: str) needs { std.sys.Process } fails { anchor.Problem } { run("open", [url.clone()])? }
+
 /// The saved window that `wanted` was when the anchor was last read.
 priv fn find_window(a: anchor.model.Anchor, wanted: anchor.model.Window) -> u64 fails { anchor.Problem } {
     for i in 0..a.windows.len() {

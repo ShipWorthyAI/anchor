@@ -61,6 +61,7 @@ pub enum Call {
     TrayAnchors
     RequestPermission
     OpenLocation
+    OpenPage
     Reveal
     /// `window` names the only window to restore; `.None` restores all of them.
     Restore { name: str, window: Option<str> }
@@ -113,6 +114,7 @@ pub enum Msg {
 
     OpenPermissions
     OpenLocation { anchor: str }
+    OpenPage { url: str }
     Reveal { anchor: str }
     Restore { anchor: str }
     Save { anchor: str }
@@ -430,6 +432,7 @@ priv fn State.failed(mut s: State, move call: Call, message: str) {
             s.load_permission()
         }
         .OpenLocation => s.toast(.Error, anchor.model.or(message, "Unable to open the map"))
+        .OpenPage => s.toast(.Error, anchor.model.or(message, "Unable to open the page"))
         .Reveal => s.toast(.Error, anchor.model.or(message, "Unable to reveal anchor in Finder."))
         .Restore { .. } => {
             s.toast(.Error, message.clone())
@@ -546,6 +549,7 @@ pub fn State.update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if !s.waits_for(.RequestPermission) { s.act(.RequestPermission, .RequestPermission) }
         }
         .OpenLocation { anchor } => s.act(.OpenLocation, .OpenMap { name: move anchor })
+        .OpenPage { url } => s.act(.OpenPage, .OpenPage { url: move url })
         .Reveal { anchor } => {
             s.menu = ""
             s.act(.Reveal, .Reveal { name: move anchor })
