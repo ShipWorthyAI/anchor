@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Checks what `mise run build` made: the app and its DMG, that the app starts, that the `anchor` command
-# works, and that the app lists the saved anchors in its menu, opens its window and quits.
+# works, that apps are found for their icons, and that the app lists the saved anchors in its menu,
+# opens its window and quits.
 #
 # Needs a Mac with someone logged in and no other copy of Anchor running. Both run with a temporary
 # home, so your anchors stay as they are.
@@ -177,6 +178,28 @@ else
   anchor 1 "Unable to save layout without permissions." save Now
   anchor 1 "Cannot restore anchor without permissions." restore Here
 fi
+
+echo "== Finding apps, for their icons"
+xcrun clang -x objective-c -std=c23 -fobjc-arc -Wall -Werror -mmacosx-version-min="$minimum" -framework AppKit \
+  -I "$repo_root/apps/desktop/src/native" -o "$work/apps" "$repo_root/apps/desktop/src/native/apps.m" - <<'C'
+#include <stdio.h>
+#include "apps.h"
+static uint8_t found[8 << 20];
+int main(void) {
+    int64_t len = anchor_desktop_apps(found, sizeof found);
+    if (len <= 0 || len > (int64_t)sizeof found) return 1;
+    return fwrite(found, 1, (size_t)len, stdout) == (size_t)len ? 0 : 1;
+}
+C
+time "$work/apps" >"$work/apps.json" || fail "No apps found."
+jq -r '"\(length) apps"' "$work/apps.json"
+for name in Finder Notes Safari Terminal; do
+  path="$(jq -r --arg name "$name" 'map(select(.names | index($name)))[0].path // ""' "$work/apps.json")"
+  if [[ ! -d "$path" ]]; then
+    fail "$name wasn't found."
+  fi
+  echo "$name is at $path"
+done
 
 echo "== The app's menu and window"
 # macOS loads other code only into an app that isn't signed with entitlements or a hardened runtime.

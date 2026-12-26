@@ -1,0 +1,577 @@
+/// The map on an open anchor's page: its displays as they're arranged, or one of them with its
+/// windows. Rectangles are in points, from the top left corner of what they're in.
+namespace anchor.desktop.map
+
+/// A display and the windows on it, in the coordinates windows use.
+struct Screen {
+    monitor: anchor.model.Monitor
+    /// The indexes of its windows, in the order they were saved.
+    windows: Vec<u64>
+}
+
+priv fn before(a: anchor.model.Monitor, b: anchor.model.Monitor) -> bool { a.x < b.x || a.x == b.x && a.y < b.y }
+
+/// The displays of `saved`, from left to right. Where a window is counts, not the display it's
+/// saved with, because that's wrong in some old anchors.
+fn screens(saved: anchor.model.Layout) -> Vec<Screen> {
+    // One without a size can't be drawn.
+    let monitors = [m.clone() for m in anchor.monitors.to_window_coordinates(saved.monitors) if m.width > 0.0 && m.height > 0.0]
+    monitors.sort_by { (a: anchor.model.Monitor, b: anchor.model.Monitor) -> Ordering => if before(a, b) { .Less } else if before(b, a) { .Greater } else { .Equal } }
+    let out = [Screen { monitor: m.clone(), windows: [] } for m in monitors]
+    for i in 0..saved.windows.len() {
+        if anchor.monitors.at_bounds(saved.windows[i].bounds(), monitors) is .Some(on) { out[on].windows.push(i) }
+    }
+    out
+}
+
+/// How much of the area's height one display fills at most. A single one would look like a page
+/// of its own otherwise, and not like something to press.
+priv const TALLEST: f64 = 0.8
+
+/// Where each display is in an area of `w` by `h` points: as they're arranged, in the middle, and
+/// as large as fits.
+fn arrange(screens: [Screen], w: f64, h: f64) -> Vec<ui.Rect> {
+    if screens.is_empty() { return [] }
+    let first = screens[0].monitor
+    let left = first.x
+    let top = first.y
+    let right = first.x
+    let bottom = first.y
+    let tallest: f64 = 0.0
+    for s in screens {
+        let m = s.monitor
+        left = std.num.min(left, m.x)
+        top = std.num.min(top, m.y)
+        right = std.num.max(right, m.x + m.width)
+        bottom = std.num.max(bottom, m.y + m.height)
+        tallest = std.num.max(tallest, m.height)
+    }
+    let scale = std.num.min(std.num.min(w / (right - left), h / (bottom - top)), h * TALLEST / tallest)
+    let x = (w - (right - left) * scale) / 2.0 - left * scale
+    let y = (h - (bottom - top) * scale) / 2.0 - top * scale
+    [ui.Rect.new((x + s.monitor.x * scale).to_f32(), (y + s.monitor.y * scale).to_f32(), (s.monitor.width * scale).to_f32(), (s.monitor.height * scale).to_f32()) for s in screens]
+}
+
+/// The apps on `s`, each once, in the order of their windows.
+fn apps(s: Screen, windows: [anchor.model.Window]) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in s.windows { if !out.contains(windows[i].app_name) { out.push(windows[i].app_name.clone()) } }
+    out
+}
+
+/// Icons in rows.
+@derive(Copy, Eq, Show)
+struct Grid {
+    side: f32
+    columns: u64
+    /// How many of the icons there's room for. If that isn't all, there's also room for a number.
+    shown: u64
+}
+
+priv const SIDES: [f32; 7] = [60.0, 44.0, 36.0, 30.0, 24.0, 20.0, 16.0]
+
+/// What's between two icons that are `side` points wide.
+fn gap(side: f32) -> f32 { (side / 6.0).round() }
+
+/// The largest icons of which `n` fit into `w` by `h` points, or as many of the smallest as fit.
+fn grid(n: u64, w: f32, h: f32) -> Grid {
+    let last = Grid { side: 0.0, columns: 0, shown: 0 }
+    if n == 0 { return last }
+    for side in SIDES {
+        // The largest would crowd a display that isn't large itself.
+        if side > 44.0 && side > h * 0.4 { continue }
+        let step = side + gap(side)
+        let columns = (std.num.max(w + gap(side), 0.0) / step).to_u64()
+        let rows = (std.num.max(h + gap(side), 0.0) / step).to_u64()
+        if columns * rows >= n { return Grid { side, columns: std.num.min(n, columns), shown: n } }
+        last = Grid { side, columns, shown: if columns * rows > 0 { columns * rows - 1 } else { 0 } }
+    }
+    last
+}
+
+/// A window on the map of its display.
+@derive(Copy)
+struct Pane {
+    /// Which of the anchor's windows it is.
+    window: u64
+    at: ui.Rect
+    /// Where its icon and its title go, or an empty rectangle if there's no room.
+    label: ui.Rect
+    /// The pane that lists it, if those in front of it leave no room for its label.
+    host: Option<u64> = .None
+    /// How many of the panes behind it it has no room to list.
+    more: u64 = 0
+}
+
+/// How high an icon with a title is.
+const ROW: f32 = 24.0
+/// With this much room for its label, a window doesn't look for a better place.
+priv const ROOMY: f32 = 140.0
+/// Scaled windows that touch can overlap by a rounding error.
+priv const TOUCH: f32 = 0.5
+
+/// Whether a window is drawn in its place. A minimized or hidden one isn't, until it's pressed.
+fn stands(w: anchor.model.Window, front: bool) -> bool { front || w.is_visible && !w.is_minimized }
+
+/// The windows of `s` that are drawn in their places, from the back to the front. Anchors only save
+/// the order within an app, so smaller windows go in front of larger ones, where both can be seen.
+fn stack(s: Screen, windows: [anchor.model.Window], front: Option<u64>) -> Vec<u64> {
+    let out = [i for i in s.windows if stands(windows[i], front == .Some(i))]
+    out.sort_by { (a: u64, b: u64) -> Ordering =>
+        if front == .Some(a) || front == .Some(b) { return if a == b { .Equal } else if front == .Some(a) { .Greater } else { .Less } }
+        let of_a = windows[a].width * windows[a].height
+        let of_b = windows[b].width * windows[b].height
+        if of_a > of_b { .Less } else if of_a < of_b { .Greater } else { b.cmp(a) }
+    }
+    out
+}
+
+/// How far something `h` points high at (`x`, `y`) can reach to the right, up to `right` or to
+/// what's in front.
+priv fn reach(x: f32, y: f32, h: f32, right: f32, front: [ui.Rect]) -> f32 {
+    let end = right
+    for r in front {
+        if r.y + TOUCH < y + h && r.bottom() > y + TOUCH && r.right() > x + TOUCH { end = std.num.min(end, r.x) }
+    }
+    std.num.max(end - x, 0.0)
+}
+
+/// Where a label in `at` has the most room next to what's in front. If several places will do, it's
+/// the topmost, which is where a window has its title.
+fn spot(at: ui.Rect, front: [ui.Rect]) -> ui.Rect {
+    let h = std.num.min(ROW, at.h)
+    let xs: Vec<f32> = [at.x]
+    let ys: Vec<f32> = [at.y]
+    for r in front {
+        if r.right() > at.x && r.right() < at.right() { xs.push(r.right()) }
+        if r.bottom() > at.y && r.bottom() + h <= at.bottom() { ys.push(r.bottom()) }
+    }
+    let best = ui.Rect.zero()
+    for y in ys {
+        for x in xs {
+            let w = reach(x, y, h, at.right(), front)
+            let (new, old) = (std.num.min(w, ROOMY), std.num.min(best.w, ROOMY))
+            if new > old || new == old && (y < best.y || y == best.y && x < best.x) { best = ui.Rect.new(x, y, w, h) }
+        }
+    }
+    // An icon needs a square.
+    if best.w < h { ui.Rect.zero() } else { best }
+}
+
+priv fn overlap(a: ui.Rect, b: ui.Rect) -> f32 {
+    let w = std.num.min(a.right(), b.right()) - std.num.max(a.x, b.x)
+    let h = std.num.min(a.bottom(), b.bottom()) - std.num.max(a.y, b.y)
+    if w > TOUCH && h > TOUCH { w * h } else { 0.0 }
+}
+
+/// The pane that covers most of `panes[i]` and has a label itself.
+priv fn host(panes: [Pane], i: u64) -> Option<u64> {
+    let most: f32 = 0.0
+    let best: Option<u64> = .None
+    for j in i + 1..panes.len() {
+        let covers = if panes[j].label.w > 0.0 && panes[j].host is .None { overlap(panes[i].at, panes[j].at) } else { 0.0 }
+        if covers > most {
+            most = covers
+            best = .Some(j)
+        }
+    }
+    best
+}
+
+/// Places the windows in `order`, which is from back to front, on display `m` drawn `w` points
+/// wide. A window that reaches past the display's edge is where restoring it would put it: moved
+/// onto the display.
+fn panes(windows: [anchor.model.Window], order: [u64], m: anchor.model.Monitor, w: f32) -> Vec<Pane> {
+    let scale = w.to_f64() / m.width
+    let out: Vec<Pane> = []
+    for i in order {
+        let b = anchor.monitors.clamp(windows[i].bounds(), m)
+        let at = ui.Rect.new(((b.x - m.x) * scale).to_f32(), ((b.y - m.y) * scale).to_f32(), (b.width * scale).to_f32(), (b.height * scale).to_f32())
+        out.push(Pane { window: i, at, label: at })
+    }
+    let rects = [pane.at for pane in out]
+    for i in 0..out.len() { out[i].label = spot(rects[i], rects[i + 1..rects.len()]) }
+    // Those without a place of their own go below the label of the one in front, the frontmost first.
+    let listed: Vec<u64> = Vec.filled(out.len(), 0)
+    for back in 0..out.len() {
+        let i = out.len() - 1 - back
+        if out[i].label.w > 0.0 { continue }
+        let .Some(j) = host(out, i) else { continue }
+        out[i].host = .Some(j)
+        let (at, label) = (rects[j], out[j].label)
+        let y = label.y + ROW * (listed[j] + 1).to_f32()
+        let room = if y + ROW > at.bottom() { 0.0 } else { reach(label.x, y, ROW, at.right(), rects[j + 1..rects.len()]) }
+        if out[j].more > 0 || room < ROW {
+            out[j].more += 1
+        } else {
+            listed[j] += 1
+            out[i].label = ui.Rect.new(label.x, y, room, ROW)
+        }
+    }
+    out
+}
+
+priv const PAD: f32 = 12.0
+priv const GAP: f32 = 8.0
+/// How round the corners of a display are.
+priv const RADIUS: f32 = 7.0
+/// The size of names and titles on the map.
+priv const SMALL: f32 = 11.0
+/// What's free on both sides of the displays.
+priv const MARGIN: f32 = 12.0
+/// The height of the line under the displays.
+priv const HINT: f32 = 16.0
+/// The height of the line over one display.
+const HEAD: f32 = 32.0
+
+/// The colors of the map. It's drawn on `Palette.sidebar`.
+priv struct Shades {
+    screen: ui.Color
+    screen_over: ui.Color
+    bar: ui.Color
+    edge: ui.Color
+    window: ui.Color
+    window_over: ui.Color
+    window_edge: ui.Color
+    dock: ui.Color
+}
+
+/// The panel's color with some of the text's in it.
+priv fn on(p: anchor.desktop.look.Palette, share: f32) -> ui.Color { ui.Color.over_srgb(p.sidebar, p.text, share) }
+
+priv fn shades(dark: bool, p: anchor.desktop.look.Palette) -> Shades {
+    Shades {
+        screen: on(p, if dark { 0.09 } else { 0.07 })
+        screen_over: on(p, if dark { 0.15 } else { 0.12 })
+        bar: on(p, if dark { 0.24 } else { 0.2 })
+        edge: on(p, if dark { 0.2 } else { 0.18 })
+        window: if dark { on(p, 0.17) } else { p.card }
+        window_over: on(p, if dark { 0.22 } else { 0.03 })
+        window_edge: on(p, if dark { 0.36 } else { 0.28 })
+        dock: if dark { p.bg } else { on(p, 0.04) }
+    }
+}
+
+/// Places what `body` draws at `r` in the stack it's in.
+@inline
+priv fn place(mut v: ui.View<anchor.desktop.state.Msg>, key: str, r: ui.Rect, body: |mut ui.View<anchor.desktop.state.Msg>| -> ()) {
+    v.row(key, ui.Box { h: .Fill, pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.stack("at", ui.Box.fixed(r.w, r.h)) { mut v => body(mut v) }
+    }
+}
+
+priv fn area() -> ui.Id { ui.key("root").child("app").child("content").child("map").child("area") }
+
+/// What to press to open display `id`.
+pub fn screen_button(id: str) -> ui.Id { area().child("screen:$id").child("at").child("press") }
+
+priv fn window_button(i: u64) -> ui.Id { area().child("screen").child("at").child("window:$i").child("at").child("press") }
+
+/// What to press to go back to all displays.
+pub fn back_button() -> ui.Id { ui.key("root").child("app").child("content").child("map").child("head").child("back").child("press") }
+
+/// Something to press that sends `msg`, or `by_key` if that's done with the keyboard. The focus
+/// follows only then: moving it always shows the ring around what has it.
+priv fn press(mut v: ui.View<anchor.desktop.state.Msg>, name: str, shape: ui.Style, move msg: anchor.desktop.state.Msg, by_key: anchor.desktop.state.Msg) {
+    anchor.desktop.look.press(mut v, "press", name, shape, false, move msg)
+    v.on_key(.Enter, ui.Mods {}, by_key.clone())
+    v.on_key(.Space, ui.Mods {}, by_key.clone())
+}
+
+priv fn name_of(m: anchor.model.Monitor) -> str { anchor.model.or(m.name, "Unknown monitor") }
+
+/// What's on `s`, with `between` its parts.
+priv fn counts(s: Screen, windows: [anchor.model.Window], between: str) -> str {
+    "${anchor.model.count(apps(s, windows).len(), "app")}$between${anchor.model.count(s.windows.len(), "window")}"
+}
+
+/// The parts that aren't empty, with `between` them.
+priv fn join(parts: [str], between: str) -> str { std.text.join([part.clone() for part in parts if !part.is_empty()], between) }
+
+priv fn about(w: anchor.model.Window, between: str) -> str {
+    let state = if w.is_minimized { "minimized" } else if !w.is_visible { "hidden" } else { "" }
+    join([w.app_name.clone(), anchor.model.or(w.title, "Untitled window"), anchor.model.size(w.width, w.height), state.clone()], between)
+}
+
+/// The map of `saved`, `w` points wide.
+pub fn draw(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, saved: anchor.model.Layout, w: f32, p: anchor.desktop.look.Palette) {
+    let screens = screens(saved)
+    if screens.is_empty() { return }
+    // The lists below stay in view.
+    let h = std.num.clamp((v.height() * 0.44).round(), 200.0, 360.0)
+    let c = shades(s.dark, p)
+    let st = v.style(ui.Style { bg: .Some(p.sidebar), border_w: 1.0, border: .Some(p.border), radius: 14.0 })
+    v.col("map", ui.Box { h: .Fixed { pt: h }, style: st, gap: GAP, pad: ui.Insets.all(PAD) }) { mut v =>
+        let (wide, high) = (w - PAD * 2.0, h - PAD * 2.0)
+        for on in screens {
+            if on.monitor.id == s.monitor {
+                one(mut v, s, on, saved.windows, wide, high, screens.len() == 1, p, c)
+                return
+            }
+        }
+        all(mut v, s, screens, saved.windows, wide, high, p, c)
+    }
+}
+
+/// All displays, with the icons of the apps on them.
+priv fn all(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, screens: [Screen], windows: [anchor.model.Window], w: f32, h: f32, p: anchor.desktop.look.Palette, c: Shades) {
+    let height = h - HINT - GAP
+    let places = [r.offset(MARGIN, 0.0) for r in arrange(screens, (w - MARGIN * 2.0).to_f64(), height.to_f64())]
+    let hint = if screens.len() == 1 { "Click the monitor to see its windows" } else { "Click a monitor to see its windows" }
+    v.stack("area", ui.Box { h: .Fixed { pt: height } }) { mut v =>
+        for i in 0..screens.len() {
+            let on = screens[i]
+            screen(mut v, s, on, windows, places[i], p, c)
+            if v.is_hovered(screen_button(on.monitor.id)) {
+                hint = join([name_of(on.monitor), anchor.model.size(on.monitor.width, on.monitor.height), counts(on, windows, " · ")], " · ")
+            }
+        }
+    }
+    v.row("hint", ui.Box { h: .Fixed { pt: HINT }, align: .Center, justify: .Center }) { mut v =>
+        v.decorative()
+        let text = anchor.desktop.look.fit(mut v, hint, 12.0, ui.FACE_REGULAR, w)
+        anchor.desktop.look.word(mut v, "text", text, 12.0, ui.FACE_REGULAR, p.muted)
+    }
+}
+
+priv fn screen(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, on: Screen, windows: [anchor.model.Window], at: ui.Rect, p: anchor.desktop.look.Palette, c: Shades) {
+    let m = on.monitor
+    // Displays touch each other, so what's between them is taken off both.
+    let r = at.inset(1.0)
+    place(mut v, "screen:${m.id}", r) { mut v =>
+        let radius = std.num.min(RADIUS, r.h / 8.0)
+        let shape = ui.Style { bg: .Some(c.screen), hover_bg: .Some(c.screen_over), pressed_bg: .Some(c.screen_over), border_w: 1.0, border: .Some(c.edge), radius }
+        press(mut v, "${name_of(m)}, ${counts(on, windows, ", ")}", shape, .OpenMonitor { id: m.id.clone(), by_key: false }, .OpenMonitor { id: m.id.clone(), by_key: true })
+        let bar = if m.is_primary { menu_bar(mut v, r.h, radius, c) } else { 0.0 }
+        // The name is under the icons if it doesn't take the room of all of them.
+        let named = r.h - bar >= 48.0 && r.w >= 48.0
+        let inside = ui.Rect.new(6.0, bar + 5.0, r.w - 12.0, r.h - bar - 10.0)
+        let below: f32 = if named { 18.0 } else { 0.0 }
+        place(mut v, "apps", inside.with_h(inside.h - below)) { mut v =>
+            v.decorative()
+            icons(mut v, s, apps(on, windows), inside.w, inside.h - below, p)
+        }
+        if named {
+            place(mut v, "name", ui.Rect.new(inside.x, inside.bottom() - 15.0, inside.w, 15.0)) { mut v =>
+                v.decorative()
+                v.row("line", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    let text = anchor.desktop.look.fit(mut v, name_of(m), SMALL, ui.FACE_MEDIUM, inside.w - 1.0)
+                    anchor.desktop.look.word(mut v, "text", text, SMALL, ui.FACE_MEDIUM, p.text)
+                }
+            }
+        }
+    }
+}
+
+/// The strip that tells the primary display, as in System Settings. Returns how high it is.
+priv fn menu_bar(mut v: ui.View<anchor.desktop.state.Msg>, h: f32, radius: f32, c: Shades) -> f32 {
+    let bar = std.num.max((h * 0.034).round(), 4.0)
+    let cut = v.style(ui.Style { radius, border_w: 1.0, border: .Some(ui.Color.clear()), clip_children: true })
+    let st = v.style(ui.Style { bg: .Some(c.bar) })
+    v.col("bar", ui.Box { h: .Fill, style: cut }) { mut v =>
+        v.decorative()
+        v.rect("fill", ui.Box { h: .Fixed { pt: bar }, style: st })
+    }
+    bar
+}
+
+/// The icons of `names`, as large as they can be, in the middle of `w` by `h` points.
+priv fn icons(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, names: [str], w: f32, h: f32, p: anchor.desktop.look.Palette) {
+    let g = grid(names.len(), w, h)
+    if g.columns == 0 { return }
+    let cells = if g.shown < names.len() { g.shown + 1 } else { g.shown }
+    v.col("rows", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: gap(g.side) }) { mut v =>
+        for y in 0..(cells + g.columns - 1) / g.columns {
+            v.row_ix(y, ui.Box { h: .Fixed { pt: g.side }, justify: .Center, gap: gap(g.side) }) { mut v =>
+                for i in y * g.columns..std.num.min((y + 1) * g.columns, cells) {
+                    if i < g.shown { app_icon(mut v, "icon:$i", s, names[i], g.side) } else { missing(mut v, names.len() - g.shown, g.side, p) }
+                }
+            }
+        }
+    }
+}
+
+/// How many icons there was no room for.
+priv fn missing(mut v: ui.View<anchor.desktop.state.Msg>, n: u64, side: f32, p: anchor.desktop.look.Palette) {
+    v.row("missing", ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side }, align: .Center, justify: .Center }) { mut v =>
+        anchor.desktop.look.word(mut v, "text", "+$n", SMALL, ui.FACE_MEDIUM, p.muted)
+    }
+}
+
+/// The icon of the app `name`, or a tile with its first letter if there's none.
+priv fn app_icon(mut v: ui.View<anchor.desktop.state.Msg>, key: str, s: anchor.desktop.state.State, name: str, side: f32) {
+    if s.icons.data is .Some(paths) && paths.lookup(name) is .Some(path) {
+        v.icon(key, path, ui.Size { w: side, h: side }, ui.IconSpec { kind: .File, tint: .Native {} })
+        return
+    }
+    // Icons have some room around them too.
+    let tile = (side * 0.82).round()
+    // A letter that turns into an icon would flicker, so the tile waits for it empty.
+    let waits = s.icons.loading()
+    let st = v.style(ui.Style { bg: .Some(if waits { ui.Color.srgb(128, 128, 128, 0.3) } else { tint(name) }), radius: tile * 0.24 })
+    v.row(key, ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side }, align: .Center, justify: .Center }) { mut v =>
+        v.row("tile", ui.Box { w: .Fixed { pt: tile }, h: .Fixed { pt: tile }, style: st, align: .Center, justify: .Center }) { mut v =>
+            if !waits { anchor.desktop.look.word(mut v, "letter", letter(name), (tile * 0.56).round(), ui.FACE_SEMIBOLD, ui.Color.srgb(255, 255, 255, 1.0)) }
+        }
+    }
+}
+
+/// The first letter of `name`, in upper case.
+fn letter(name: str) -> str {
+    for c in name.chars() { if !anchor.text.is_space(c) { return anchor.text.upper(c) } }
+    "?"
+}
+
+/// Colors that white letters are easy to read on.
+priv const TINTS: [u32; 8] = [0x3b6fb6, 0x2f7f79, 0x5f7f3a, 0xa8672a, 0xb0524a, 0xa04c7c, 0x7a5bb0, 0x5a6b7d]
+
+/// The color of `name`'s tile. It's always the same one.
+fn tint(name: str) -> ui.Color {
+    let sum: u64 = 0
+    for b in std.bytes.of_str(name) { sum = (sum * 131 + b.to_u64()) % 65521 }
+    ui.Color.from_rgb(TINTS[sum % TINTS.len()], 1.0)
+}
+
+/// One display, with its windows.
+priv fn one(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, on: Screen, windows: [anchor.model.Window], w: f32, h: f32, single: bool, p: anchor.desktop.look.Palette, c: Shades) {
+    v.key(.Escape, ui.Mods {}, .CloseMonitor { by_key: true })
+    let m = on.monitor
+    let few = counts(on, windows, " · ")
+    let facts: Vec<str> = ["${anchor.model.size(m.width, m.height)} · $few", few, ""]
+    for i in on.windows {
+        if v.is_hovered(window_button(i)) { facts = [about(windows[i], " · "), join([windows[i].app_name.clone(), windows[i].title.clone()], " · ")] }
+    }
+    head(mut v, name_of(m), facts, if single || w < 420.0 { "Back" } else { "All monitors" }, w, p)
+    let height = h - HEAD - GAP
+    let scale = std.num.min(w.to_f64() / m.width, height.to_f64() / m.height)
+    let r = ui.Rect.new((w - (m.width * scale).to_f32()) / 2.0, (height - (m.height * scale).to_f32()) / 2.0, (m.width * scale).to_f32(), (m.height * scale).to_f32())
+    let order = stack(on, windows, s.front)
+    let panes = panes(windows, order, m, r.w)
+    v.stack("area", ui.Box { h: .Fixed { pt: height } }) { mut v =>
+        place(mut v, "screen", r) { mut v =>
+            let st = v.style(ui.Style { bg: .Some(c.screen), border_w: 1.0, border: .Some(c.edge), radius: RADIUS })
+            v.rect("back", ui.Box { h: .Fill, style: st })
+            v.decorative()
+            if m.is_primary { let _ = menu_bar(mut v, r.h, RADIUS, c) }
+            if on.windows.is_empty() {
+                v.row("none", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => anchor.desktop.look.word(mut v, "text", "No windows", 12.0, ui.FACE_REGULAR, p.muted) }
+            }
+            for i in 0..panes.len() { pane(mut v, s, panes, i, windows, p, c) }
+            dock(mut v, s, [i for i in on.windows if !order.contains(i)], windows, r, p, c)
+            for shown in panes {
+                // The others show their edges themselves.
+                if shown.host is .None || !v.is_hovered(window_button(shown.window)) { continue }
+                let st = v.style(ui.Style { border_w: 1.0, border: .Some(p.muted), radius: 5.0 })
+                place(mut v, "outline", shown.at) { mut v =>
+                    v.rect("line", ui.Box { h: .Fill, style: st })
+                    v.decorative()
+                }
+            }
+        }
+    }
+}
+
+/// The first of `texts` that fits into `width` points, or else the start of the last.
+priv fn first_fit(mut v: ui.View<anchor.desktop.state.Msg>, texts: [str], width: f32) -> str {
+    for text in texts { if v.measure_text(text, ui.Font.sized(12.0, ui.FACE_REGULAR)) <= width { return text.clone() } }
+    anchor.desktop.look.fit(mut v, texts[texts.len() - 1], 12.0, ui.FACE_REGULAR, width)
+}
+
+/// The way back, whose display this is, and what fits of `facts`.
+priv fn head(mut v: ui.View<anchor.desktop.state.Msg>, name: str, facts: [str], label: str, w: f32, p: anchor.desktop.look.Palette) {
+    v.row("head", ui.Box { h: .Fixed { pt: HEAD }, align: .Center, gap: 12.0 }) { mut v =>
+        let button = v.measure_text(label, ui.Font.sized(13.0, ui.FACE_MEDIUM)) + 44.0
+        v.stack("back", ui.Box.fixed(button, HEAD)) { mut v =>
+            let shape = ui.Style { bg: .Some(p.bg), hover_bg: .Some(p.accent), pressed_bg: .Some(p.accent), border_w: 1.0, border: .Some(p.input), radius: 8.0 }
+            press(mut v, "Back to all monitors", shape, .CloseMonitor { by_key: false }, .CloseMonitor { by_key: true })
+            v.row("face", ui.Box { h: .Fill, gap: 6.0, align: .Center, justify: .Center }) { mut v =>
+                v.decorative()
+                anchor.desktop.look.icon(mut v, "icon", .ArrowLeft, 16.0, p.text, false)
+                anchor.desktop.look.word(mut v, "label", label, 13.0, ui.FACE_MEDIUM, p.text)
+            }
+        }
+        let room = w - button - 12.0
+        let title = anchor.desktop.look.fit(mut v, name, 14.0, ui.FACE_SEMIBOLD, room)
+        anchor.desktop.look.word(mut v, "name", title, 14.0, ui.FACE_SEMIBOLD, p.text)
+        v.describe_heading()
+        v.space()
+        let left = room - v.measure_text(title, ui.Font.sized(14.0, ui.FACE_SEMIBOLD)) - 26.0
+        let text = first_fit(mut v, facts, left)
+        if left >= 40.0 && !text.is_empty() { anchor.desktop.look.word(mut v, "facts", text, 12.0, ui.FACE_REGULAR, p.muted) }
+    }
+}
+
+/// Window `i` of `panes` and the labels of those it lists.
+priv fn pane(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, panes: [Pane], i: u64, windows: [anchor.model.Window], p: anchor.desktop.look.Palette, c: Shades) {
+    let shown = panes[i]
+    let shape = ui.Style { bg: .Some(c.window), border_w: 1.0, border: .Some(c.window_edge), radius: 5.0 }
+    if shown.host is .Some(_) {
+        // Only its edges show. It's pressed where it's listed.
+        let st = v.style(shape)
+        place(mut v, "behind:${shown.window}", shown.at) { mut v =>
+            v.rect("back", ui.Box { h: .Fill, style: st })
+            v.decorative()
+        }
+        return
+    }
+    let name = about(windows[shown.window], ", ")
+    if shown.more > 0 { name = "$name, in front of ${anchor.model.count(shown.more, "more window")}" }
+    place(mut v, "window:${shown.window}", shown.at) { mut v =>
+        anchor.desktop.look.press(mut v, "press", name, ui.Style { hover_bg: .Some(c.window_over), pressed_bg: .Some(c.window_over), hover_border: .Some(p.muted), ..shape }, false, .RaiseWindow { index: shown.window })
+        label(mut v, s, windows[shown.window], shown.label.offset(0.0 - shown.at.x, 0.0 - shown.at.y), shown.more, p.text, p)
+    }
+    for other in panes {
+        if other.host != .Some(i) || other.label.w <= 0.0 { continue }
+        place(mut v, "window:${other.window}", other.label) { mut v =>
+            anchor.desktop.look.press(mut v, "press", about(windows[other.window], ", "), ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(c.window_over), pressed_bg: .Some(c.window_over), radius: 5.0 }, false, .RaiseWindow { index: other.window })
+            label(mut v, s, windows[other.window], ui.Rect.new(0.0, 0.0, other.label.w, other.label.h), 0, p.muted, p)
+        }
+    }
+}
+
+/// The icon of a window's app, its title if there's room, and how many windows are hidden behind it.
+priv fn label(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, w: anchor.model.Window, r: ui.Rect, more: u64, ink: ui.Color, p: anchor.desktop.look.Palette) {
+    if r.w <= 0.0 { return }
+    let side = std.num.min(18.0, std.num.min(r.w, r.h) - 2.0)
+    if side < 8.0 { return }
+    let pad = std.num.min(5.0, (r.h - side) / 2.0)
+    place(mut v, "label", r) { mut v =>
+        v.decorative()
+        v.row("line", ui.Box { h: .Fill, align: .Center, gap: 4.0, pad: ui.Insets.xy(pad, 0.0) }) { mut v =>
+            app_icon(mut v, "icon", s, w.app_name, side)
+            let count = if more > 0 { "+$more" } else { "" }
+            let font = ui.Font.sized(SMALL, ui.FACE_REGULAR)
+            let room = r.w - side - pad * 2.0 - 6.0 - (if more > 0 { v.measure_text(count, font) + 5.0 } else { 0.0 })
+            if room >= 24.0 { anchor.desktop.look.word(mut v, "title", anchor.desktop.look.fit(mut v, anchor.model.or(w.title, w.app_name), SMALL, ui.FACE_REGULAR, room), SMALL, ui.FACE_REGULAR, ink) }
+            if more > 0 { anchor.desktop.look.word(mut v, "more", count, SMALL, ui.FACE_REGULAR, p.muted) }
+        }
+    }
+}
+
+/// Minimized and hidden windows, at the bottom of the display that `r` is. Pressing one shows where
+/// it would open.
+priv fn dock(mut v: ui.View<anchor.desktop.state.Msg>, s: anchor.desktop.state.State, waiting: [u64], windows: [anchor.model.Window], r: ui.Rect, p: anchor.desktop.look.Palette, c: Shades) {
+    if waiting.is_empty() { return }
+    let text = if windows[waiting[0]].is_minimized { "Minimized" } else { "Hidden" }
+    let title = v.measure_text(text, ui.Font.sized(SMALL, ui.FACE_REGULAR)) + 12.0
+    let cell: f32 = 22.0
+    // Even the smallest display has room for the text and an icon.
+    let shown = std.num.min(waiting.len(), (std.num.max(r.w - title - 16.0, cell) / cell).to_u64())
+    let w = title + shown.to_f32() * cell + 4.0
+    let at = ui.Rect.new((r.w - w) / 2.0, r.h - cell - 10.0, w, cell + 4.0)
+    let st = v.style(ui.Style { bg: .Some(c.dock), border_w: 1.0, border: .Some(c.window_edge), radius: 7.0 })
+    place(mut v, "dock", at) { mut v =>
+        v.decorative()
+        v.row("back", ui.Box { h: .Fill, style: st, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v => anchor.desktop.look.word(mut v, "text", text, SMALL, ui.FACE_REGULAR, p.muted) }
+    }
+    for x in 0..shown {
+        let i = waiting[x]
+        place(mut v, "window:$i", ui.Rect.new(at.x + title + x.to_f32() * cell, at.y + 2.0, cell, cell)) { mut v =>
+            anchor.desktop.look.press(mut v, "press", about(windows[i], ", "), ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(c.window_over), pressed_bg: .Some(c.window_over), radius: 5.0 }, false, .RaiseWindow { index: i })
+            v.row("face", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.decorative()
+                app_icon(mut v, "icon", s, windows[i].app_name, 18.0)
+            }
+        }
+    }
+}

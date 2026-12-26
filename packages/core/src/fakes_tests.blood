@@ -2,8 +2,8 @@
 /// from a table.
 namespace anchor.fakes
 
-/// What a program answers when its arguments contain `when`.
-pub struct Answer { pub when: str, pub code: u8 = 0, pub out: str = "", pub err: str = "" }
+/// What a program answers when its arguments contain `when`, as many `times` or always.
+pub struct Answer { pub when: str, pub code: u8 = 0, pub out: str = "", pub err: str = "", pub times: Option<u64> = .None }
 
 pub struct Tape {
     pub answers: Vec<Answer> = []
@@ -39,8 +39,14 @@ fn play(mut t: Tape, c: std.sys.Command) -> std.sys.Output {
     t.ran.push(line.clone())
     let found = std.sys.Output { status: .Code { code: 127 }, stdout: "", stderr: "no answer for this command" }
     if line.contains(MOVE) { found = std.sys.Output { status: .Code { code: 0 }, stdout: obey(line), stderr: "" } }
-    for a in t.answers {
-        if line.contains(a.when) { found = std.sys.Output { status: .Code { code: a.code }, stdout: a.out.clone(), stderr: a.err.clone() } }
+    let last: Option<u64> = .None
+    for i in 0..t.answers.len() {
+        if line.contains(t.answers[i].when) && t.answers[i].times != .Some(0) { last = .Some(i) }
+    }
+    if last is .Some(i) {
+        let a = t.answers[i].clone()
+        if a.times is .Some(n) { t.answers[i].times = .Some(n - 1) }
+        found = std.sys.Output { status: .Code { code: a.code }, stdout: a.out.clone(), stderr: a.err.clone() }
     }
     found
 }
@@ -79,6 +85,9 @@ pub const MOVE: str = "set restoreResults to {}"
 pub fn say(when: str, out: str) needs { Mac } { Mac.answer(Answer { when: when.clone(), out: out.clone() }) }
 
 pub fn refuse(when: str, err: str) needs { Mac } { Mac.answer(Answer { when: when.clone(), code: 1, err: err.clone() }) }
+
+/// Refuses only the next `times`. After that, the answer before this one counts again.
+pub fn refuse_for(times: u64, when: str, err: str) needs { Mac } { Mac.answer(Answer { when: when.clone(), code: 1, err: err.clone(), times: .Some(times) }) }
 
 pub fn setup() -> anchor.host.Setup { anchor.host.Setup { home: "/" } }
 

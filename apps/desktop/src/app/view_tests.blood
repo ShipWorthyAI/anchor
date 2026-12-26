@@ -8,10 +8,12 @@ struct Bench {
 }
 
 fn open(scene: str) -> Bench {
-    let b = Bench { s: anchor.desktop.preview.state(scene), w: ui.Scene.open<anchor.desktop.state.Msg>(1024, 1100.0, 1500.0), sh: ui.FakeShell {} }
+    let b = Bench { s: anchor.desktop.preview.state(scene), w: ui.Scene.open<anchor.desktop.state.Msg>(1024, 1100.0, 1900.0), sh: ui.FakeShell {} }
     b.s.effects.clear()
     b.s.pending.clear()
     b.s.toasts.dismiss_all()
+    // Pictures drawn on a Mac have icons, whose paths would count as text here.
+    b.s.icons.data = .None
     b.draw()
     b
 }
@@ -89,7 +91,7 @@ fn Bench.did(b: Bench) -> str {
     for e in b.s.effects {
         if e is .Ask { ask, .. } {
             match ask {
-                .Anchors { .. } | .Permission | .Anchor { .. } | .CurrentWindows | .Apps | .Monitors | .Windows => {}
+                .Anchors { .. } | .Permission | .Anchor { .. } | .CurrentWindows | .Apps | .Icons | .Monitors | .Windows => {}
                 _ => out.push(anchor.desktop.state.tests.word(ask))
             }
         }
@@ -309,7 +311,7 @@ test "when an anchor was saved stays on one line in every window" {
     }
     // The page of one anchor has room for both.
     let c = open("layout")
-    c.send(.Resize { width: 640.0, height: 1500.0 })
+    c.send(.Resize { width: 640.0, height: 1900.0 })
     let (counts, date) = (c.rect("app/content/anchor/body/footer/counts"), c.rect("app/content/anchor/body/footer/saved"))
     assert date.x == counts.x && date.y == counts.y + counts.h + 4.0
 }
@@ -375,8 +377,8 @@ test "the window's own buttons lie on the sidebar's color, over nothing to click
     assert !b.shows("titlebar") && !b.says("|Anchor|")
     let .Some(back) = b.w.rect_of(at("backdrop/sidebar")) else { return std.test.fail_msg("no backdrop") }
     let .Some(edge) = b.w.rect_of(at("backdrop/edge")) else { return std.test.fail_msg("no edge") }
-    assert back.x == 0.0 && back.y == 0.0 && back.w == 255.0 && back.h == 1500.0
-    assert edge.x == 255.0 && edge.y == 0.0 && edge.h == 1500.0
+    assert back.x == 0.0 && back.y == 0.0 && back.w == 255.0 && back.h == 1900.0
+    assert edge.x == 255.0 && edge.y == 0.0 && edge.h == 1900.0
     for path in ["app/sidebar", "app/content"] {
         let .Some(r) = b.w.rect_of(at(path)) else { return std.test.fail_msg(path) }
         assert r.y == 28.0
@@ -408,7 +410,7 @@ test "the links stay at the bottom when there are more apps than fit" {
     b.redraw()
     let .Some(about) = b.w.rect_of(at(ABOUT)) else { return std.test.fail_msg("no links") }
     let .Some(items) = b.w.rect_of(at("app/sidebar/items")) else { return std.test.fail_msg("no list") }
-    assert about.y + about.h == 1500.0 && items.y + items.h <= about.y
+    assert about.y + about.h == 1900.0 && items.y + items.h <= about.y
     let .Some(version) = b.w.rect_of(at("$ABOUT/version")) else { return std.test.fail_msg("no version") }
     let .Some(releases) = b.w.rect_of(at("$ABOUT/releases")) else { return std.test.fail_msg("no releases") }
     assert version.x == 16.0 && version.x + version.w < releases.x && releases.x + releases.w == 239.0
@@ -693,12 +695,12 @@ test "long names are cut to fit" {
 
 test "everything in the window fits where it is" {
     let found: Vec<str> = []
-    for scene in ["list", "anchors", "permission", "layout", "monitors", "windows", "loading", "dialog"] {
+    for scene in ["list", "anchors", "permission", "layout", "layout-monitor", "layout-many", "monitors", "windows", "loading", "dialog"] {
         // As small as the window gets, too.
         for (dark, width) in [(false, 1100.0f32), (true, 1100.0), (false, 640.0), (true, 640.0)] {
             let b = open(scene)
             b.s.dark = dark
-            b.send(.Resize { width, height: 1500.0 })
+            b.send(.Resize { width, height: 1900.0 })
             b.redraw()
             for f in ui.lint_layout(b.w, ui.LayoutLintConfig { theme: if dark { .Dark } else { .Light } }) {
                 // Anchors have buttons on a card that is a button, and what a button says lies on it.

@@ -19,9 +19,10 @@ Package {
             "anchor_desktop_hide"
             "anchor_desktop_dark"
             "anchor_desktop_quit"
+            "anchor_desktop_apps"
         ]
         macos: Link {
-            c_sources: ["src/native/desktop.m"]
+            c_sources: ["src/native/desktop.m", "src/native/apps.m"]
             include_dirs: ["src/native"]
             c_flags: ["-std=c23", "-fobjc-arc"]
             frameworks: ["AppKit", "ApplicationServices"]

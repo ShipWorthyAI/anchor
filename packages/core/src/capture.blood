@@ -36,6 +36,15 @@ priv fn windows(out: std.sys.Output) -> Vec<anchor.model.Window> needs { anchor.
     found
 }
 
+/// How often the windows are listed at most.
+priv const TRIES: u64 = 5
+
+/// Whether listing the windows failed because a process quit while System Events went through them.
+/// That's the error for an invalid index. A missing permission has the same number.
+priv fn interrupted(out: std.sys.Output) -> bool {
+    !anchor.host.ok(out) && out.stderr.contains("(-1719)") && !anchor.permissions.refused(out.stderr)
+}
+
 /// The displays connected and the windows open now. No windows is a valid answer here.
 pub fn layout(setup: anchor.host.Setup) -> anchor.model.Layout needs { anchor.ax.Ax, std.sys.Process } fails { anchor.Problem } {
     let out = anchor.host.run_all([
@@ -43,7 +52,12 @@ pub fn layout(setup: anchor.host.Setup) -> anchor.model.Layout needs { anchor.ax
         anchor.host.osascript(.AppleScript, anchor.script.WINDOWS, [])
     ])
     let monitors = parse_monitors(out[0])?
-    let open = windows(out[1]) catch { anchor.Problem { message } => {
+    let listed = out[1].clone()
+    for _ in 1..TRIES {
+        if !interrupted(listed) { break }
+        listed = anchor.host.run(anchor.host.osascript(.AppleScript, anchor.script.WINDOWS, []))
+    }
+    let open = windows(listed) catch { anchor.Problem { message } => {
         if anchor.permissions.refused(message) {
             fail anchor.Problem {
                 message: "Permission denied: Please allow ${setup.app} to control all apps in System Settings > ${anchor.permissions.PAGE}"

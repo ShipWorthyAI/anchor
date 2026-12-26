@@ -9,6 +9,8 @@ pub enum Ask {
     Anchor { name: str }
     CurrentWindows
     Apps
+    /// Where the apps in the saved anchors are.
+    Icons
     Monitors
     Windows
     RequestPermission
@@ -43,13 +45,15 @@ pub enum Answer {
     Restored { name: str, adjusted: u64 }
     Layout { layout: anchor.model.Layout }
     Apps { names: Vec<str> }
+    /// The paths of the apps on this Mac, by the name that anchors have.
+    Icons { paths: Map<str, str> }
     Monitors { rows: Vec<anchor.model.SavedMonitor> }
     Windows { windows: Vec<anchor.model.Window> }
     Done
     Failed { message: str }
 }
 
-pub bundle Needs = { anchor.host.Needs, anchor.dates.Dates }
+pub bundle Needs = { anchor.host.Needs, anchor.dates.Dates, anchor.desktop.apps.Apps }
 
 priv fn go(setup: anchor.host.Setup, ask: Ask) -> Answer needs { Needs } fails { anchor.Problem } {
     match ask {
@@ -61,6 +65,7 @@ priv fn go(setup: anchor.host.Setup, ask: Ask) -> Answer needs { Needs } fails {
         .Anchor { name } => .Anchor { anchor: anchor.anchors.get(setup, name)? }
         .CurrentWindows => .Layout { layout: anchor.anchors.current(setup)? }
         .Apps => .Apps { names: anchor.anchors.apps(setup)? }
+        .Icons => .Icons { paths: anchor.desktop.apps.paths(anchor.anchors.apps(setup)?) }
         .Monitors => .Monitors { rows: anchor.anchors.monitors(setup)? }
         .Windows => .Windows { windows: anchor.anchors.windows(setup)? }
         .RequestPermission => .Permission { granted: anchor.anchors.request_permission()? }

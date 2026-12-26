@@ -56,6 +56,7 @@ pub enum Call {
     GetAnchor
     CurrentWindows
     ListApps
+    ListIcons
     ListMonitors
     ListWindows
     TrayAnchors
@@ -111,6 +112,12 @@ pub enum Msg {
     CloseAnchor
     ToggleGroup { key: str }
     ToggleMenu { key: str }
+    /// Shows one display on the open anchor's map. `by_key` says that the keyboard did it.
+    OpenMonitor { id: str, by_key: bool }
+    /// Shows all displays on the map again.
+    CloseMonitor { by_key: bool }
+    /// Puts a window in front of the others on the map. `index` is its place in the anchor.
+    RaiseWindow { index: u64 }
 
     OpenPermissions
     OpenLocation { anchor: str }
@@ -154,6 +161,8 @@ pub struct State {
     pub apps: Query<Vec<str>>
     pub monitors: Query<Vec<anchor.model.SavedMonitor>>
     pub windows: Query<Vec<anchor.model.Window>>
+    /// Where the apps in the saved anchors are, by name, for their icons.
+    pub icons: Query<Map<str, str>>
 
     pub dialog: Option<Dialog> = .None
     pub draft: Option<Draft> = .None
@@ -163,6 +172,10 @@ pub struct State {
     pub card: str = ""
     /// The keys of the groups that are unfolded.
     pub unfolded: Vec<str> = []
+    /// The ID of the display that's open on the map, or empty for all of them.
+    pub monitor: str = ""
+    /// The window that was pressed on the map, which is in front of the others.
+    pub front: Option<u64> = .None
     pub toasts: ui.kit.ToastQueue = ui.kit.ToastQueue.new()
 
     pub visible: bool = false
@@ -183,6 +196,7 @@ pub fn State.new() -> State {
         apps: Query.new()
         monitors: Query.new()
         windows: Query.new()
+        icons: Query.new()
     }
     s.effects.push(.SetMenu { items: anchor.desktop.tray.menu([]) })
     s.refresh_all()
@@ -259,6 +273,7 @@ priv fn State.refresh(mut s: State) {
             if !s.open_anchor.is_empty() {
                 s.load_detail()
                 s.load_current()
+                s.icons.request = s.ask(.ListIcons, .Icons)
             }
         }
         .Monitors => {
@@ -317,6 +332,13 @@ priv fn State.go(mut s: State, section: Section, move open_anchor: str, move app
     s.menu = ""
     s.card = ""
     s.unfolded = []
+    s.show_monitor("")
+}
+
+/// Opens one display on the map, or all if `id` is empty.
+priv fn State.show_monitor(mut s: State, move id: str) {
+    s.monitor = move id
+    s.front = .None
 }
 
 priv fn State.show_anchors(mut s: State, move dialog: Option<Dialog>) {
@@ -349,6 +371,7 @@ priv fn State.answered(mut s: State, id: u64, move call: Call, move answer: anch
             s.show()
         }
         .Apps { names } => s.apps.settle(id, move names)
+        .Icons { paths } => s.icons.settle(id, move paths)
         .Monitors { rows } => s.monitors.settle(id, move rows)
         .Windows { windows } => s.windows.settle(id, move windows)
         .Anchor { anchor } => s.changed(id, move call, move anchor)
@@ -425,6 +448,8 @@ priv fn State.changed(mut s: State, id: u64, move call: Call, move a: anchor.mod
         .RemoveWindow { title } => s.toast(.Success, "Removed $title from ${a.name}.")
         _ => s.toast(.Success, "Saved current layout to ${a.name}.")
     }
+    // Its windows may have new indexes.
+    s.front = .None
     s.refresh_all()
 }
 
@@ -432,7 +457,7 @@ priv fn State.changed(mut s: State, id: u64, move call: Call, move a: anchor.mod
 /// anything the user asked for says so in a toast.
 priv fn State.failed(mut s: State, move call: Call, message: str) {
     match move call {
-        .ListAnchors | .CheckPermission | .GetAnchor | .CurrentWindows | .ListApps | .ListMonitors | .ListWindows => {}
+        .ListAnchors | .CheckPermission | .GetAnchor | .CurrentWindows | .ListApps | .ListIcons | .ListMonitors | .ListWindows => {}
         .TrayAnchors => s.toast(.Error, anchor.model.or(message, "Unable to refresh the menu"))
         .RequestPermission => {
             s.toast(.Error, message.clone())
@@ -469,6 +494,7 @@ priv fn State.fail_reads(mut s: State, id: u64, message: str) {
     s.apps.fail(id, message)
     s.monitors.fail(id, message)
     s.windows.fail(id, message)
+    s.icons.fail(id, message)
 }
 
 priv fn State.take_pending(mut s: State, id: u64) -> Option<Call> {
@@ -551,6 +577,15 @@ pub fn State.update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if s.unfolded.len() == had { s.unfolded.push(move key) }
         }
         .ToggleMenu { key } => s.menu = if s.menu == key { "" } else { move key }
+        .OpenMonitor { id, by_key } => {
+            s.show_monitor(move id)
+            if by_key { cmds.focus(anchor.desktop.map.back_button()) }
+        }
+        .CloseMonitor { by_key } => {
+            if by_key { cmds.focus(anchor.desktop.map.screen_button(s.monitor)) }
+            s.show_monitor("")
+        }
+        .RaiseWindow { index } => s.front = .Some(index)
 
         .OpenPermissions => {
             if !s.waits_for(.RequestPermission) { s.act(.RequestPermission, .RequestPermission) }
