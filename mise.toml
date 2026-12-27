@@ -1,9 +1,9 @@
 [tools]
 "github:anomalyco/blood" = { version = "0.0.25", os = ["linux", "macos/arm64"] }
-hk = "2.14.0"
-jactionlint = "2.6.0"
-pkl = "0.33.1"
-shellcheck = "0.11.0"
+hk = "2.18.0"
+jactionlint = "2.7.2"
+pkl = "0.33.2"
+shellcheck = "0.12.0"
 taplo = "0.10.0"
 
 [env]
