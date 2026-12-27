@@ -24,7 +24,7 @@ fn shell(s: anchor.desktop.state.State, mut sh: ui.app.Shell<ui.app.Main, anchor
 
 /// Does what the state asked for. The answers come back later, see `messages`.
 fn act(mut s: anchor.desktop.state.State, jobs: std.sync.Channel<anchor.desktop.crew.Job>) needs { anchor.desktop.native.Desktop } {
-    for e in std.mem.replace(mut s.effects, []) {
+    for e in move std.mem.replace(mut s.effects, []) {
         match move e {
             .Ask { id, ask } => { let _ = jobs.send(anchor.desktop.crew.Job { id, ask: move ask }) }
             .SetMenu { items } => anchor.desktop.native.set_menu(items)

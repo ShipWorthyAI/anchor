@@ -76,7 +76,7 @@ To see the app's screens without a Mac or without clicking through them, draw th
 mise run preview-desktop
 ```
 
-On Linux, first set up `wgpu-native` the way Blood's [`ui` README](https://github.com/anomalyco/blood/blob/v0.0.23/pkg/ui/README.md) describes.
+On Linux, first set up `wgpu-native` the way Blood's [`ui` README](https://github.com/anomalyco/blood/blob/v0.0.24/pkg/ui/README.md) describes.
 
 ## Available Tasks
 
