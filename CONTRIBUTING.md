@@ -19,6 +19,7 @@ anchor/
 │   └── desktop/          # Anchor.app: the window and the menu bar icon
 │       ├── src/app/      # Blood
 │       ├── src/native/   # The Objective-C for what Blood's `ui` package doesn't have
+│       ├── test/         # The app's tests
 │       ├── macos/        # Info.plist and entitlements
 │       └── assets/       # Icons
 ├── packages/
@@ -108,13 +109,13 @@ blood test packages/core
 blood test apps/desktop -k "dialog"
 ```
 
-Tests don't need macOS. They replace everything outside Anchor, such as `osascript`, the clock, the disk and the window, with stand-ins: see `packages/core/src/fakes_tests.blood` for the core and the command, and `Bench` in `apps/desktop/src/app/view_tests.blood` for the app's window. [`packages/core/fixtures`](packages/core/fixtures/README.md) holds the expected results that came from Anchor's earlier TypeScript version.
+Tests don't need macOS. They replace everything outside Anchor, such as `osascript`, the clock, the disk and the window, with stand-ins: see `packages/core/test/fakes_tests.blood` for the core and the command, and `Bench` in `apps/desktop/test/view_tests.blood` for the app's window. [`packages/core/test/fixtures`](packages/core/test/fixtures/README.md) holds the expected results that came from Anchor's earlier TypeScript version.
 
 `mise run check-desktop` tests what the others can't: that the built app starts on a real Mac, shows its icon, menu and window, and quits. CI runs it for every pull request. It captures and restores windows only if your terminal may control all apps.
 
 ### Writing Tests
 
-Put tests in a `*_tests.blood` file next to the code:
+Put tests in a `*_tests.blood` file in the `test/` folder of the package, not next to the code. `src/` is only for the source:
 
 ```blood
 /// What this file checks.

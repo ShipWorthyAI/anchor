@@ -1,6 +1,6 @@
 # Fixtures
 
-What the TypeScript version of Anchor (0.2.2, commit `59958ea`) answered, so that the Blood version can be checked against it. `src/fixtures_tests.blood` reads the files here, and `packages/cli/src/cli_tests.blood` reads `packages/cli/fixtures/runs.json`.
+What the TypeScript version of Anchor (0.2.2, commit `59958ea`) answered, so that the Blood version can be checked against it. `test/fixtures_tests.blood` reads the files here, and `packages/cli/test/cli_tests.blood` reads `packages/cli/test/fixtures/runs.json`.
 
 They were made on Linux by running the old code under Bun 1.4.5 over a list of inputs and writing down each input with its answer. The old code is gone, so nothing here can be made again without checking out that commit. If Anchor is meant to behave differently one day, change the expected value by hand and say why in the commit.
 

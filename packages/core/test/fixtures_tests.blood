@@ -4,8 +4,8 @@ namespace anchor.fixtures
 
 /// The cases of one fixture file, wherever the tests are run from.
 fn cases(name: str) -> std.json.Value needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
-    let path = "packages/core/fixtures/$name.json"
-    let text = if std.sys.Fs.exists(path)? { std.sys.Fs.read_text(path)? } else { std.sys.Fs.read_text("fixtures/$name.json")? }
+    let path = "packages/core/test/fixtures/$name.json"
+    let text = if std.sys.Fs.exists(path)? { std.sys.Fs.read_text(path)? } else { std.sys.Fs.read_text("test/fixtures/$name.json")? }
     std.json.Value.parse(text)?
 }
 

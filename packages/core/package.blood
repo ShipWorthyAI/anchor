@@ -4,7 +4,6 @@
 Package {
     name: "anchor"
     version: "0.4.0"
-    src: "src"
     ffi: Ffi {
         symbols: [
             "anchor_ax_all_apps"
