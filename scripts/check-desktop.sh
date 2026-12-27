@@ -67,7 +67,7 @@ for program in "$app/Contents/MacOS/anchor-desktop" "$release/anchor"; do
   if [[ "$(lipo -archs "$program")" != "arm64" ]]; then
     fail "Expected arm64: $(lipo -info "$program")"
   fi
-  if ! vtool -show-build "$program" | grep -qw "minos $minimum"; then
+  if ! grep -qw "minos $minimum" <<<"$(vtool -show-build "$program")"; then
     fail "Expected a program for macOS $minimum or later: $(vtool -show-build "$program")"
   fi
 done
