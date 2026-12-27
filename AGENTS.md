@@ -7,5 +7,6 @@
 - Keep `AGENTS.md` as a bulleted list of rules, with no large paragraphs.
 - Put only source files in `src/`.
 - Put only test files, with their fixtures and stand-ins, in the `test/` folder of the package they test.
+- Name every Blood file in `test/` `*_tests.blood`, stand-ins and helpers too. Blood goes by the name, not the folder, to leave tests out of builds.
 - Put only end-to-end tests in `test/e2e/`.
 - Do not store ADRs (architecture decision records) in the repository. Put what contributors need to know in the normal docs.
