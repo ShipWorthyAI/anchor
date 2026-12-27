@@ -1,7 +1,6 @@
 /// Anchor's macOS menu bar app: a window and a tray menu over the core.
 Package {
     name: "anchor.desktop"
-    src: "src"
     entry: "anchor.desktop.main"
     deps: [
         Dep { name: "anchor", allow_ffi: true }
