@@ -1,5 +1,6 @@
 # Rules
 
+- Before you plan or build anything, look for what already does the same job: features of the desktop app, commands, settings, docs and open pull requests. Improve that where you can, instead of adding a second one next to it. In the pull request, say what exists today and what changes.
 - Inspect the checkout and Git status before editing; preserve unrelated changes.
 - Work in the worktree where this thread was created. Create or switch worktrees only when the user explicitly instructs you to.
 - Do not switch branches in the primary checkout unless explicitly instructed by the human. In a separate worktree, agents may create or switch branches unless the human specifies otherwise.
