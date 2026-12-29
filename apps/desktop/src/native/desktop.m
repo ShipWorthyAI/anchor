@@ -43,8 +43,8 @@ void anchor_desktop_wake(void) {
     return [super setActivationPolicy:policy];
 }
 
-// Command-Q, logging out and `osascript -e 'quit app "Anchor"'`. `ui` would treat these as closing
-// the window, which only hides it.
+// Command-Q, see `anchor_desktop_show`. Quits at once, like Quit in the menu bar. On logging out and
+// `osascript -e 'quit app "Anchor"'`, `ui` ends the loop in `main`, which waits for work under way.
 - (void)terminate:(id)sender {
     anchor_desktop_quit();
 }
@@ -172,7 +172,7 @@ static NSScreen *screen_with_pointer(void) {
 
 void anchor_desktop_show(void) {
     @autoreleasepool {
-        // Command-Q goes to `ui`, which closes the window. See `terminate:`.
+        // Command-Q goes to `ui`, which would wait for work under way. See `terminate:`.
         for (NSMenuItem *top in NSApp.mainMenu.itemArray) {
             for (NSMenuItem *item in top.submenu.itemArray) {
                 if (![item.keyEquivalent isEqualToString:@"q"]) continue;
