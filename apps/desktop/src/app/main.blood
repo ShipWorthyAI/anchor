@@ -8,8 +8,8 @@ const TITLE: str = "Anchor"
 fn shell(s: anchor.desktop.state.State, mut sh: ui.app.Shell<ui.app.Main, anchor.desktop.state.Msg>, events: i32) {
     sh.window_with(ui.app.MAIN, TITLE, ui.app.WindowSpec {
         kind: .Standard {
-            initial_size: ui.app.Size.new(800.0, 600.0)
-            min: .Some(ui.app.Size.new(640.0, 400.0))
+            initial_size: ui.Size.new(800.0, 600.0)
+            min: .Some(ui.Size.new(640.0, 400.0))
             close: .Hide
             visible: s.visible
         }
