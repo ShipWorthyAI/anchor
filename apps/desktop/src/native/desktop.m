@@ -37,12 +37,6 @@ void anchor_desktop_wake(void) {
 @end
 
 @implementation AnchorApplication
-// `ui` makes its app a regular one when it opens a window, which would flash a Dock icon.
-- (BOOL)setActivationPolicy:(NSApplicationActivationPolicy)policy {
-    if (policy == NSApplicationActivationPolicyRegular) policy = NSApplicationActivationPolicyAccessory;
-    return [super setActivationPolicy:policy];
-}
-
 // Command-Q, see `anchor_desktop_show`. Quits at once, like Quit in the menu bar. On logging out and
 // `osascript -e 'quit app "Anchor"'`, `ui` ends the loop in `main`, which waits for work under way.
 - (void)terminate:(id)sender {
@@ -93,6 +87,7 @@ void anchor_desktop_start(void) {
         // The first call decides the class of `NSApp`, so it has to come before `ui`'s.
         [AnchorApplication sharedApplication];
         prompt_accessibility();
+        // No Dock icon. `ui` keeps this when it opens a window.
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
 
         desktop = [AnchorDesktop new];
