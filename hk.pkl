@@ -19,7 +19,7 @@ steps {
   }
   ["shellcheck"] = Builtins.shellcheck
   ["taplo"] = Builtins.taplo
-  ["jactionlint"] = Builtins.jactionlint
+  ["arbitre"] = Builtins.arbitre
   ["pkl"] = Builtins.pkl
   ["pkl-format"] = Builtins.pkl_format
   ["check-merge-conflict"] = Builtins.check_merge_conflict
