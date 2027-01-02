@@ -50,7 +50,7 @@ mise install
 mise run setup
 ```
 
-This installs the locked toolchain, fetches the Blood packages in `package.lock`, and installs the repository's [hk](https://hk.jdx.dev) pre-commit hook. The hook checks staged files, applies fixes, and stages the results while preserving unstaged changes. It runs `blood check`, ShellCheck, Taplo TOML validation, GitHub Actions linting with JActionlint, Pkl validation and formatting, and file hygiene checks (merge markers, case conflicts, private keys, trailing whitespace, and final newlines).
+This installs the locked toolchain, fetches the Blood packages in `package.lock`, and installs the repository's [hk](https://hk.jdx.dev) pre-commit hook. The hook checks staged files, applies fixes, and stages the results while preserving unstaged changes. It runs `blood check`, ShellCheck, Taplo TOML validation, GitHub Actions linting with Arbitre, Pkl validation and formatting, and file hygiene checks (merge markers, case conflicts, private keys, trailing whitespace, and final newlines).
 
 ## Development
 
